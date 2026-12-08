@@ -1,0 +1,29 @@
+# HageDesk Coturn Configuration Template
+# Copy to ./coturn/turnserver.conf and fill in external-ip and static-auth-secret.
+
+listening-port=3478
+min-port=50000
+max-port=60000
+fingerprint
+use-auth-secret
+static-auth-secret=CHANGE_ME_GENERATE_RANDOM_32_HEX
+realm=turn.hage.pw
+
+# Anti-SSRF: forbid relaying traffic to loopback, RFC1918 LAN, or cloud metadata.
+no-loopback-peers
+no-multicast-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=::1
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+
+no-cli
+no-tlsv1
+no-tlsv1_1
+stale-nonce=600

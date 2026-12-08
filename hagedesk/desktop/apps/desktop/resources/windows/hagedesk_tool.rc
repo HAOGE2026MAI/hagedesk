@@ -1,0 +1,6 @@
+IDI_ICON1 ICON "crossdesk.ico"
+
+#define CROSSDESK_FILE_DESCRIPTION "HageDesk Component"
+#define CROSSDESK_ORIGINAL_FILENAME "HageDesk.exe"
+
+#include "version_info.rcinc"

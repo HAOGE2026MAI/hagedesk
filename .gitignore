@@ -1,0 +1,23 @@
+# Private keys, credentials, and environment secrets
+hagedesk/keys/
+*.key
+*.env
+.env
+.env.*
+hagedesk.server.json
+turnserver.conf
+
+# Build outputs, releases, caches, and logs
+hagedesk/release/
+hagedesk/server/dist/
+hagedesk/desktop/build/
+hagedesk/.github-sync/
+.xmake/
+__pycache__/
+*.pyc
+logs/
+*.exe
+*.dll
+*.lib
+*.pdb
+*.zip

@@ -1,0 +1,17 @@
+{
+  "zh-CN": [
+    "【100% 复刻 UU 远程顶部栏】移除与悬浮球重复的顶部展开控制栏按钮，采用冷银灰标题栏、左侧「设备名 + 安全盾牌」、底部外翻凹圆角纯白显示器标签页、裸计时器及右侧「控制中心」快捷入口。",
+    "【新增安全状态与网络延时弹窗】点击顶部安全盾牌可一站式管理防窥模式、被控静音与断开自动锁屏；点击信号柱可查看网络延时、帧延时、带宽、丢包率、P2P/中继通道、双端 IP 及硬件编解码详情。",
+    "【修复 Session Helper 管道鉴权告警】修复标准用户会话下 `hagedesk_session_helper` 校验本地 `SYSTEM` 服务轮询时因无权 `OpenProcess` 导致的误拒与周期告警。"
+  ],
+  "zh-Hant": [
+    "【100% 復刻 UU 遠端頂部列】移除與懸浮球重複的頂部展開控制列按鈕，採用冷銀灰標題列、左側「裝置名 + 安全盾牌」、底部外翻凹圓角純白顯示器分頁、裸計時器及右側「控制中心」捷徑入口。",
+    "【新增安全狀態與網路延遲彈窗】點擊頂部安全盾牌可一站式管理防窺模式、被控靜音與中斷自動鎖屏；點擊訊號柱可檢視網路延遲、影格延遲、頻寬、封包遺失率、P2P/中繼通道、雙端 IP 與硬體編解碼詳情。",
+    "【修復 Session Helper 管道鑑權告警】修復標準使用者工作階段下 `hagedesk_session_helper` 校驗本機 `SYSTEM` 服務輪詢時因無權 `OpenProcess` 導致的誤拒與週期告警。"
+  ],
+  "en-US": [
+    "[UU-style remote titlebar] Removed the redundant top-left control-bar button, adopted the #d7dce0 cool-silver titlebar with device name + security shield, concave-fillet white display tabs, clean session timer, and right-side Control Center button.",
+    "[Security Status & Network Latency popups] Added the top-bar Security Status popup (Privacy Screen, Remote Mute, Auto-Lock on Disconnect) and Network Latency diagnostics popup (RTT, frame latency, FPS, bandwidth, loss, P2P/Relay channel, endpoints, and codec details).",
+    "[Session Helper pipe auth fix] Verified NT AUTHORITY\\SYSTEM service callers via named-pipe token impersonation in standard-user sessions, eliminating periodic false rejection warnings."
+  ]
+}

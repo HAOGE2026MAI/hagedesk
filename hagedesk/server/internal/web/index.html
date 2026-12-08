@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>HageDesk 控制台</title>
+<style>
+  :root{--bg:#f4f6fb;--card:#fff;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--brand:#2563eb;--brand-hover:#1d4ed8;--ok:#10b981;--warn:#f59e0b;--err:#ef4444;--r:12px}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+  .wrap{max-width:1120px;margin:0 auto;padding:24px}
+  .topbar{display:flex;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 20px;margin-bottom:20px;box-shadow:0 1px 3px rgba(0,0,0,.03)}
+  .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
+  .logo-badge{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;display:grid;place-items:center;font-weight:800}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap}
+  .tab{padding:7px 14px;border-radius:8px;border:1px solid transparent;background:transparent;cursor:pointer;font-weight:500;color:var(--muted)}
+  .tab.active{background:#eff6ff;color:var(--brand);border-color:#bfdbfe}
+  .btn{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer;font-weight:500;color:var(--ink)}
+  .btn:hover{background:#f9fafb}
+  .btn-primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .btn-primary:hover{background:var(--brand-hover)}
+  .btn-danger{color:var(--err);border-color:#fecaca}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:20px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+  .stat .k{color:var(--muted);font-size:12px;margin-bottom:6px}
+  .stat .v{font-size:24px;font-weight:700}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;margin-bottom:16px}
+  .card h3{margin:0 0 14px;font-size:15px}
+  input,select,textarea{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;font-family:inherit}
+  textarea{min-height:110px;font-family:ui-monospace,Consolas,monospace}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .token-box{background:#0f172a;color:#e2e8f0;padding:12px 14px;border-radius:10px;font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all;line-height:1.5}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:13px}
+  th{color:var(--muted);font-weight:600;background:#f9fafb}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+  .dot.on{background:var(--ok)} .dot.off{background:#cbd5e1}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;background:#f1f5f9;color:#334155}
+  .login-box{max-width:380px;margin:90px auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px;box-shadow:0 8px 30px rgba(0,0,0,.06)}
+  .field{margin-bottom:14px} .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+  .toast{position:fixed;right:20px;bottom:20px;background:#111827;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;display:none;z-index:99}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<div id="loginView" class="login-box">
+  <div class="logo" style="margin-bottom:18px"><div class="logo-badge">H</div><div>HageDesk 自托管控制台</div></div>
+  <div class="field"><label>管理员账号</label><input id="uInput" value="admin" autocomplete="username" /></div>
+  <div class="field"><label>密码</label><input id="pInput" type="password" autocomplete="current-password" /></div>
+  <button class="btn btn-primary" style="width:100%" onclick="doLogin()">登录控制台</button>
+  <p id="loginErr" style="color:var(--err);font-size:12px;margin-top:10px"></p>
+</div>
+
+<div id="appView" class="wrap hide">
+  <div class="topbar">
+    <div class="logo"><div class="logo-badge">H</div><span id="srvTitle">HageDesk</span><span class="pill" id="tlsBadge">TLS</span></div>
+    <div class="tabs">
+      <button class="tab active" onclick="showTab('overview',this)">概览与零配置接入</button>
+      <button class="tab" onclick="showTab('devices',this)">设备管理</button>
+      <button class="tab" onclick="showTab('users',this)">账号与邀请码</button>
+      <button class="tab" onclick="showTab('settings',this)">参数与黑名单</button>
+      <button class="btn" onclick="doLogout()">退出</button>
+    </div>
+  </div>
+
+  <div id="tab-overview">
+    <div class="grid">
+      <div class="stat"><div class="k">在线设备 / 总设备</div><div class="v" id="stDev">-</div></div>
+      <div class="stat"><div class="k">活跃远控会话</div><div class="v" id="stSess">-</div></div>
+      <div class="stat"><div class="k">注册账号数</div><div class="v" id="stUsers">-</div></div>
+      <div class="stat"><div class="k">服务端内存占用</div><div class="v" id="stMem">-</div></div>
+      <div class="stat"><div class="k">中继码率上限</div><div class="v" id="stRelay">-</div></div>
+    </div>
+    <div class="card">
+      <h3>一键客户端配置口令（零 IP / 零端口 / 免导系统根证书）</h3>
+      <p style="color:var(--muted);margin:0 0 10px">在任意 HageDesk 客户端点击「切换服务器 → 粘贴配置口令」，1 秒接入本服务器（纯 IP 自签模式自动启用内存 CA 钉扎）：</p>
+      <div class="token-box" id="cfgToken">加载中...</div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn btn-primary" onclick="copyToken()">复制配置口令</button>
+        <a id="dlWin" class="btn" href="/api/v1/client/download/windows-x64" target="_blank">导出专属 Windows 客户端（免编译盖章）</a>
+      </div>
+    </div>
+    <div class="card">
+      <h3>最近远控会话审计</h3>
+      <table><thead><tr><th>时间</th><th>控制端</th><th>被控端</th><th>模式</th><th>链路</th></tr></thead><tbody id="sessBody"></tbody></table>
+    </div>
+  </div>
+
+  <div id="tab-devices" class="hide">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h3 style="margin:0">全部已注册设备</h3>
+        <button class="btn" onclick="loadAll()">刷新</button>
+      </div>
+      <table><thead><tr><th>状态</th><th>设备 ID</th><th>名称</th><th>系统 / GPU</th><th>最近在线</th><th>操作</th></tr></thead><tbody id="devBody"></tbody></table>
+    </div>
+  </div>
+
+  <div id="tab-users" class="hide">
+    <div class="card">
+      <h3>生成注册邀请码（给家人 / 团队成员开户）</h3>
+      <div class="row">
+        <input id="invMax" type="number" value="5" style="width:120px" placeholder="可用次数" />
+        <input id="invHours" type="number" value="72" style="width:140px" placeholder="有效小时" />
+        <button class="btn btn-primary" onclick="createInvite()">生成邀请码</button>
+      </div>
+      <table style="margin-top:14px"><thead><tr><th>邀请码</th><th>已用 / 上限</th><th>过期时间</th></tr></thead><tbody id="invBody"></tbody></table>
+    </div>
+    <div class="card">
+      <h3>账号列表</h3>
+      <div class="row" style="margin-bottom:12px">
+        <input id="newUser" placeholder="新用户名" style="width:180px" />
+        <input id="newPass" type="password" placeholder="初始密码（至少6位）" style="width:200px" />
+        <button class="btn btn-primary" onclick="createUser()">直接创建账号</button>
+      </div>
+      <table><thead><tr><th>ID</th><th>用户名</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody id="usrBody"></tbody></table>
+    </div>
+  </div>
+
+  <div id="tab-settings" class="hide">
+    <div class="card">
+      <h3>核心运行参数（实时生效，无需重启）</h3>
+      <div class="field"><label>服务器显示名称</label><input id="setName" /></div>
+      <div class="field"><label>注册策略</label>
+        <select id="setReg">
+          <option value="invite">邀请码注册（推荐，防外人白嫖流量）</option>
+          <option value="closed">关闭公开注册（仅管理员后台建号）</option>
+          <option value="open">开放注册</option>
+        </select>
+      </div>
+      <div class="field"><label>中继带宽上限（bps，华为 2M VPS 建议 1400000，高配 VPS 可设 8000000+）</label><input id="setRelay" type="number" /></div>
+      <div class="field"><label>GPU 硬解/硬编黑名单 JSON（客户端自动热拉取）</label><textarea id="setGpu"></textarea></div>
+      <button class="btn btn-primary" onclick="saveSettings()">保存并立即生效</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+<script>
+// Admin console authenticates via HttpOnly SameSite=Strict session cookie (zero localStorage JWT).
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',2600)}
+async function api(path,opt={}){
+  const headers={'Content-Type':'application/json',...(opt.headers||{})};
+  const r=await fetch(path,{credentials:'same-origin',...opt,headers});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+  return d;
+}
+function showTab(id,el){
+  ['overview','devices','users','settings'].forEach(k=>document.getElementById('tab-'+k).classList.toggle('hide',k!==id));
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+  if(el) el.classList.add('active');
+}
+async function doLogin(){
+  document.getElementById('loginErr').textContent='';
+  try{
+    const d=await api('/api/v1/auth/login',{method:'POST',body:JSON.stringify({username:uInput.value.trim(),password:pInput.value})});
+    if(d.user.role!=='admin') throw new Error('该账号不是管理员');
+    pInput.value='';
+    enterApp();
+  }catch(e){document.getElementById('loginErr').textContent=e.message;}
+}
+async function doLogout(){
+  try{await api('/api/v1/auth/logout',{method:'POST',body:'{}'});}catch(_){}
+  appView.classList.add('hide');loginView.classList.remove('hide');
+}
+function fmtTime(ts){if(!ts)return '-';return new Date(ts*1000).toLocaleString();}
+function el(tag,attrs={},children=[]){
+  const node=document.createElement(tag);
+  for(const [k,v] of Object.entries(attrs)){
+    if(k==='class') node.className=v;
+    else if(k==='text') node.textContent=String(v);
+    else if(k==='style') node.setAttribute('style',v);
+    else if(k.startsWith('on') && typeof v==='function') node.addEventListener(k.slice(2),v);
+    else node.setAttribute(k,String(v));
+  }
+  for(const ch of children){
+    if(ch!==null && ch!==undefined) node.appendChild(typeof ch==='string'?document.createTextNode(ch):ch);
+  }
+  return node;
+}
+function renderEmptyRow(tbody,cols,msg){
+  tbody.replaceChildren(el('tr',{},[el('td',{colspan:cols,style:'color:var(--muted)',text:msg})]));
+}
+async function loadAll(){
+  const [ov,devs,usrs,invs,sess,sets]=await Promise.all([
+    api('/api/v1/admin/overview'),api('/api/v1/admin/devices'),api('/api/v1/admin/users'),
+    api('/api/v1/admin/invites'),api('/api/v1/admin/sessions'),api('/api/v1/admin/settings')
+  ]);
+  srvTitle.textContent=ov.server_name||'HageDesk';
+  tlsBadge.textContent=ov.tls_mode==='acme'?'Let\'s Encrypt TLS':'内置 CA 钉扎 TLS';
+  stDev.textContent=`${ov.online_devices} / ${ov.total_devices}`;
+  stSess.textContent=ov.active_sessions;
+  stUsers.textContent=ov.total_users;
+  stMem.textContent=ov.mem_alloc_mb.toFixed(1)+' MB';
+  stRelay.textContent=(ov.relay_max_bitrate_bps/1e6).toFixed(2)+' Mbps';
+  cfgToken.textContent=ov.config_token;
+
+  const sessList=sess.sessions||[];
+  if(!sessList.length){renderEmptyRow(sessBody,5,'暂无会话记录');}
+  else{
+    sessBody.replaceChildren(...sessList.map(s=>el('tr',{},[
+      el('td',{text:fmtTime(s.started_at)}),
+      el('td',{text:s.controller_device_id||'-'}),
+      el('td',{text:s.target_device_id||'-'}),
+      el('td',{},[el('span',{class:'pill',text:s.mode||'-'})]),
+      el('td',{text:s.transport||'-'})
+    ])));
+  }
+
+  const devList=devs.devices||[];
+  if(!devList.length){renderEmptyRow(devBody,6,'暂无设备');}
+  else{
+    devBody.replaceChildren(...devList.map(d=>{
+      const actionCell=el('td');
+      if(d.online){
+        actionCell.appendChild(el('button',{class:'btn btn-danger',text:'断开',onclick:()=>kickDev(d.device_id)}));
+      }else{
+        actionCell.textContent='-';
+      }
+      return el('tr',{},[
+        el('td',{},[el('span',{class:'dot '+(d.online?'on':'off')}),d.online?'在线':'离线']),
+        el('td',{},[el('code',{text:d.device_id||''})]),
+        el('td',{text:d.alias||'-'}),
+        el('td',{text:(d.os_type||'-')+' / '+(d.gpu_name||'-')}),
+        el('td',{text:fmtTime(d.last_seen_at)}),
+        actionCell
+      ]);
+    }));
+  }
+
+  const invList=invs.invites||[];
+  if(!invList.length){renderEmptyRow(invBody,3,'暂无邀请码');}
+  else{
+    invBody.replaceChildren(...invList.map(i=>el('tr',{},[
+      el('td',{},[el('code',{text:i.code||''})]),
+      el('td',{text:`${i.used_count} / ${i.max_uses}`}),
+      el('td',{text:i.expires_at?fmtTime(i.expires_at):'永不过期'})
+    ])));
+  }
+
+  const usrList=usrs.users||[];
+  usrBody.replaceChildren(...usrList.map(u=>{
+    const actionCell=el('td');
+    if(u.role!=='admin'){
+      actionCell.appendChild(el('button',{class:'btn',text:u.disabled?'启用':'禁用',onclick:()=>toggleUser(u.id,!u.disabled)}));
+    }else{
+      actionCell.textContent='-';
+    }
+    return el('tr',{},[
+      el('td',{text:String(u.id)}),
+      el('td',{text:u.username||''}),
+      el('td',{},[el('span',{class:'pill',text:u.role||''})]),
+      el('td',{text:u.disabled?'已禁用':'正常'}),
+      actionCell
+    ]);
+  }));
+
+  setName.value=sets.server_name||''; setReg.value=sets.register_mode||'invite';
+  setRelay.value=sets.relay_max_bitrate_bps||1400000; setGpu.value=sets.gpu_blacklist_json||'{}';
+}
+async function enterApp(){
+  try{await loadAll();loginView.classList.add('hide');appView.classList.remove('hide');}
+  catch(_){appView.classList.add('hide');loginView.classList.remove('hide');}
+}
+async function copyToken(){await navigator.clipboard.writeText(cfgToken.textContent);toast('已复制一键配置口令');}
+async function kickDev(id){await api('/api/v1/admin/devices/'+encodeURIComponent(id)+'/kick',{method:'POST'});toast('已断开 '+id);loadAll();}
+async function createInvite(){
+  const r=await api('/api/v1/admin/invites',{method:'POST',body:JSON.stringify({max_uses:+invMax.value||1,ttl_hours:+invHours.value||72})});
+  toast('已生成邀请码: '+r.invite.code); loadAll();
+}
+async function createUser(){
+  await api('/api/v1/admin/users',{method:'POST',body:JSON.stringify({username:newUser.value.trim(),password:newPass.value})});
+  newUser.value=''; newPass.value=''; toast('账号已创建'); loadAll();
+}
+async function toggleUser(id,dis){await api('/api/v1/admin/users/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({disabled:dis})});toast('已更新状态');loadAll();}
+async function saveSettings(){
+  await api('/api/v1/admin/settings',{method:'PUT',body:JSON.stringify({server_name:setName.value.trim(),register_mode:setReg.value,relay_max_bitrate_bps:+setRelay.value,gpu_blacklist_json:setGpu.value})});
+  toast('参数已保存并实时生效'); loadAll();
+}
+enterApp();
+</script>
+</body>
+</html>

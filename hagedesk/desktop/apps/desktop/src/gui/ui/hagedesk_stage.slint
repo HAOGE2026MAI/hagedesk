@@ -1,0 +1,1923 @@
+import { ScrollView, LineEdit, TextEdit } from "std-widgets.slint";
+import { FontAwesomeIcons } from "common.slint";
+
+export struct HageDeviceItem {
+    device-id: string,
+    alias: string,
+    group-name: string,
+    os-type: string,
+    gpu-name: string,
+    online: bool,
+    is-favorite: bool,
+    has-thumbnail: bool,
+    thumbnail: image,
+    last-seen: string,
+}
+
+export struct HageQuickAppItem {
+    name: string,
+    command: string,
+}
+
+export struct HageTunnelItem {
+    local-port: int,
+    remote-host: string,
+    remote-port: int,
+}
+
+export component HageDeskStage inherits Rectangle {
+    // Device fleet & selection
+    in property <[HageDeviceItem]> devices;
+    in-out property <int> selected-index: 0;
+    in-out property <int> nav-mode: 0; // 0: device stage, 1: remote assist, 2: favorites
+
+    // Local device & server identity
+    in property <string> local-id: "";
+    in property <string> local-password: "";
+    in property <string> server-label: "desk.hage.pw";
+    in property <bool> signal-online: false;
+    in property <string> account-username: "";
+    in property <string> status-toast: "";
+    in property <bool> update-available: false;
+    in property <int> controller-count: 0;
+
+    // Quick-launch apps for selected device
+    in property <[HageQuickAppItem]> quick-apps;
+
+    // Bind code & hub feedback
+    in property <string> generated-bind-code: "";
+    in property <string> hub-feedback: "";
+
+    // Live ConPTY remote terminal modal state
+    in-out property <bool> terminal-open: false;
+    in property <string> terminal-target-name: "";
+    in property <string> terminal-output: "";
+
+    // Live TCP port-forwarding modal state
+    in-out property <bool> tunnel-open: false;
+    in property <string> tunnel-target-name: "";
+    in property <[HageTunnelItem]> tunnel-rules;
+
+    // Account, LAN direct & zero-config server modal state
+    in-out property <bool> account-modal-open: false;
+    in-out property <bool> quick-app-modal-open: false;
+    in-out property <bool> device-more-open: false;
+    in-out property <bool> lan-direct-modal-open: false;
+
+    // LAN IP direct state passed from MainWindow
+    in property <bool> ip-direct-enabled: false;
+    in property <bool> lan-listening: false;
+    in property <string> lan-listener-address: "";
+    in property <string> lan-connect-error: "";
+    in property <bool> lan-password-open: false;
+    changed lan-password-open => {
+        if root.lan-password-open {
+            root.lan-direct-modal-open = false;
+        }
+    }
+
+    // Local draft inputs
+    private property <string> direct-id-draft: "";
+    private property <string> lan-address-draft: "";
+    private property <string> server-token-draft: "";
+    private property <string> login-user-draft: "";
+    private property <string> login-pass-draft: "";
+    private property <string> login-invite-draft: "";
+    private property <string> bind-code-draft: "";
+    private property <string> terminal-cmd-draft: "";
+    private property <string> tunnel-local-port-draft: "8080";
+    private property <string> tunnel-remote-host-draft: "127.0.0.1";
+    private property <string> tunnel-remote-port-draft: "80";
+    private property <string> quick-app-name-draft: "";
+    private property <string> quick-app-cmd-draft: "";
+    private property <bool> my-devices-expanded: true;
+    private property <bool> assist-section-expanded: true;
+
+    // Callbacks wired to GuiApplication
+    callback connect-device(string, bool);           // (device_id, view_only)
+    callback open-device-files(string);              // (device_id)
+    callback open-device-terminal(string, string);   // (device_id, shell)
+    callback send-terminal-line(string);             // (command line)
+    callback close-terminal();
+    callback open-device-tunnel(string);             // (device_id)
+    callback add-tunnel-rule(string, string, string, string); // (device_id, local_port, remote_host, remote_port)
+    callback stop-tunnel-rule(int);                  // (local_port)
+    callback trigger-wol(string);                    // (device_id)
+    callback toggle-favorite(string);                // (device_id)
+    callback launch-quick-app(string, string);       // (device_id, command)
+    callback add-quick-app(string, string, string);  // (device_id, name, command)
+    callback connect-direct-id(string);              // (9-digit id)
+    callback copy-local-id();
+    callback copy-local-password();
+    callback refresh-local-password();
+    callback apply-server-token(string);             // (hagedesk://srv/...)
+    callback hub-login(string, string);              // (username, password)
+    callback hub-register(string, string, string);   // (username, password, invite)
+    callback generate-bind-code();
+    callback bind-this-device(string);               // (bind_code)
+    callback refresh-hub-devices();
+    callback open-all-devices-wall();
+    callback open-settings();
+    callback open-about();
+    callback open-controllers();
+    callback connect-lan-endpoint(string);
+    callback copy-lan-address(string);
+    callback clear-lan-error();
+
+    private property <bool> has-selected:
+        root.devices.length > 0 && root.selected-index >= 0 && root.selected-index < root.devices.length;
+    private property <HageDeviceItem> active-device: root.has-selected
+        ? root.devices[root.selected-index]
+        : {
+            device-id: "",
+            alias: "暂无设备",
+            group-name: "",
+            os-type: "windows",
+            gpu-name: "",
+            online: false,
+            is-favorite: false,
+            has-thumbnail: false,
+            last-seen: "",
+        };
+
+    background: #f4f6f9;
+
+    // Full-surface backdrop guard so stray clicks/hovers never leak behind HageDeskStage.
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // ==================== UNIFIED TOP HEADER BAR (EXACT UU REMOTE STYLE) ====================
+        Rectangle {
+            height: 48px;
+            background: #f4f6f9;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 10px;
+
+                // Left Brand Identity
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    Image {
+                        width: 26px;
+                        height: 26px;
+                        y: 11px;
+                        source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+                        image-fit: contain;
+                    }
+
+                    Text {
+                        text: "HageDesk 远程";
+                        color: #111827;
+                        font-size: 14px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                // Right Utility Pills & Icons (matching UU Remote top-right toolbar)
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    // Server status & account pill
+                    Rectangle {
+                        y: 9px;
+                        height: 30px;
+                        width: hdr-srv-row.preferred-width + 20px;
+                        border-radius: 15px;
+                        background: hdr-srv-touch.has-hover ? #e2e8f0 : #e9eef5;
+                        hdr-srv-row := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            alignment: center;
+                            Rectangle {
+                                width: 7px;
+                                height: 7px;
+                                y: 11.5px;
+                                border-radius: 3.5px;
+                                background: root.signal-online ? #22c55e : #f59e0b;
+                            }
+                            Text {
+                                text: root.account-username != ""
+                                    ? root.account-username + " · " + root.server-label
+                                    : root.server-label + " · 登录/切服";
+                                color: #334155;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        hdr-srv-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.account-modal-open = true; }
+                        }
+                    }
+
+                    // LAN Direct IP button
+                    Rectangle {
+                        y: 9px;
+                        height: 30px;
+                        width: 82px;
+                        border-radius: 8px;
+                        background: hdr-lan-touch.has-hover ? #e2e8f0 : transparent;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 5px;
+                            Text {
+                                text: FontAwesomeIcons.network-wired;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                color: #475569;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "IP 直连";
+                                color: #475569;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        hdr-lan-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.clear-lan-error();
+                                root.lan-direct-modal-open = true;
+                            }
+                        }
+                    }
+
+                    // About & Check Updates button (with blue dot when update available)
+                    Rectangle {
+                        y: 9px;
+                        height: 30px;
+                        width: 86px;
+                        border-radius: 8px;
+                        background: hdr-about-touch.has-hover ? #e2e8f0 : transparent;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 5px;
+                            if root.update-available: Rectangle {
+                                width: 7px;
+                                height: 7px;
+                                y: 11.5px;
+                                border-radius: 3.5px;
+                                background: #2563eb;
+                            }
+                            if !root.update-available: Text {
+                                text: FontAwesomeIcons.circle-info;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                color: #475569;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.update-available ? "发现更新" : "关于/更新";
+                                color: root.update-available ? #2563eb : #475569;
+                                font-size: 12px;
+                                font-weight: root.update-available ? 600 : 400;
+                                vertical-alignment: center;
+                            }
+                        }
+                        hdr-about-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-about(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ==================== MAIN TWO-COLUMN BODY (UU REMOTE PROPORTIONS) ====================
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+
+            // ==================== LEFT NAVIGATION SIDEBAR ====================
+            Rectangle {
+                width: 228px;
+                background: #f4f6f9;
+
+                VerticalLayout {
+                    padding-top: 6px;
+                    padding-bottom: 10px;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 3px;
+
+                    // Section: 我的设备 (outside ScrollView so all FontAwesome icons & chevrons always paint crisply)
+                    Rectangle {
+                        height: 32px;
+                        border-radius: 8px;
+                        background: mydev-hdr-touch.has-hover ? #e8edf4 : transparent;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            Text {
+                                text: FontAwesomeIcons.display;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                font-size: 13px;
+                                color: #475569;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "我的设备";
+                                color: #1e293b;
+                                font-size: 13px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: root.my-devices-expanded ? FontAwesomeIcons.angle-up : FontAwesomeIcons.angle-down;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                color: #94a3b8;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        mydev-hdr-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.my-devices-expanded = !root.my-devices-expanded; }
+                        }
+                    }
+
+                    // Device list: auto-sized when <= 6 devices (zero wasted gap!), smoothly scrolls when > 6 devices
+                    if root.my-devices-expanded && root.devices.length > 0: ScrollView {
+                        height: min(root.devices.length * 40px, 240px);
+                        VerticalLayout {
+                            spacing: 2px;
+                            alignment: start;
+
+                            for dev[idx] in root.devices: Rectangle {
+                                height: 38px;
+                                border-radius: 8px;
+                                background: (root.nav-mode == 0 && root.selected-index == idx)
+                                    ? #e5ebf3
+                                    : dev-touch.has-hover ? #ebeff5 : transparent;
+
+                                // Active blue left accent bar (matches UU Remote screenshot)
+                                if root.nav-mode == 0 && root.selected-index == idx: Rectangle {
+                                    x: 0px;
+                                    y: 9px;
+                                    width: 3px;
+                                    height: 20px;
+                                    border-radius: 1.5px;
+                                    background: #2563eb;
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+
+                                    Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        y: 16px;
+                                        border-radius: 3px;
+                                        background: dev.online ? #22c55e : #cbd5e1;
+                                    }
+
+                                    Rectangle {
+                                        width: 22px;
+                                        height: 22px;
+                                        y: 8px;
+                                        border-radius: 5px;
+                                        background: dev.online ? #2563eb : #94a3b8;
+                                        Text {
+                                            text: FontAwesomeIcons.display;
+                                            font-family: "Font Awesome 6 Free";
+                                            font-weight: 900;
+                                            color: white;
+                                            font-size: 11px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    Text {
+                                        text: dev.alias != "" ? dev.alias : dev.device-id;
+                                        color: dev.online ? #111827 : #64748b;
+                                        font-size: 13px;
+                                        font-weight: (root.nav-mode == 0 && root.selected-index == idx) ? 600 : 400;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+
+                                dev-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.selected-index = idx;
+                                        root.nav-mode = 0;
+                                        root.device-more-open = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 全部设备 (DeskHub Wall)
+                    if root.my-devices-expanded: Rectangle {
+                        height: 36px;
+                        border-radius: 8px;
+                        background: wall-touch.has-hover ? #ebeff5 : transparent;
+                        HorizontalLayout {
+                            padding-left: 26px;
+                            spacing: 9px;
+                            alignment: start;
+                            Text {
+                                text: FontAwesomeIcons.table-cells-large;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                color: #2563eb;
+                                font-size: 14px;
+                                width: 18px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "全部设备";
+                                color: #334155;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        wall-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-all-devices-wall(); }
+                        }
+                    }
+
+                    // Subtle section gap (exact UU Remote proportions)
+                    Rectangle { height: 10px; }
+
+                    // Section: 远程协助 (collapsible, tightly below 全部设备!)
+                    Rectangle {
+                        height: 32px;
+                        border-radius: 8px;
+                        background: assist-hdr-touch.has-hover ? #e8edf4 : transparent;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            Text {
+                                text: FontAwesomeIcons.bolt;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                font-size: 12px;
+                                color: #475569;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "远程协助";
+                                color: #1e293b;
+                                font-size: 13px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: root.assist-section-expanded ? FontAwesomeIcons.angle-up : FontAwesomeIcons.angle-down;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                color: #94a3b8;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        assist-hdr-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.assist-section-expanded = !root.assist-section-expanded; }
+                        }
+                    }
+
+                    if root.assist-section-expanded: VerticalLayout {
+                        spacing: 2px;
+                        alignment: start;
+
+                        // 开始协助
+                        Rectangle {
+                            height: 36px;
+                            border-radius: 8px;
+                            background: (root.nav-mode == 1 || (root.nav-mode == 0 && !root.has-selected))
+                                ? #e5ebf3
+                                : assist-nav-touch.has-hover ? #ebeff5 : transparent;
+                            if root.nav-mode == 1 || (root.nav-mode == 0 && !root.has-selected): Rectangle {
+                                x: 0px;
+                                y: 8px;
+                                width: 3px;
+                                height: 20px;
+                                border-radius: 1.5px;
+                                background: #2563eb;
+                            }
+                            HorizontalLayout {
+                                padding-left: 26px;
+                                spacing: 9px;
+                                alignment: start;
+                                Text {
+                                    text: FontAwesomeIcons.key;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    color: #2563eb;
+                                    font-size: 13px;
+                                    width: 18px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "开始协助";
+                                    color: (root.nav-mode == 1 || (root.nav-mode == 0 && !root.has-selected)) ? #1d4ed8 : #334155;
+                                    font-size: 13px;
+                                    font-weight: (root.nav-mode == 1 || (root.nav-mode == 0 && !root.has-selected)) ? 600 : 400;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            assist-nav-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.nav-mode = 1; }
+                            }
+                        }
+
+                        // 收藏设备
+                        Rectangle {
+                            height: 36px;
+                            border-radius: 8px;
+                            background: root.nav-mode == 2 ? #e5ebf3 : fav-nav-touch.has-hover ? #ebeff5 : transparent;
+                            if root.nav-mode == 2: Rectangle {
+                                x: 0px;
+                                y: 8px;
+                                width: 3px;
+                                height: 20px;
+                                border-radius: 1.5px;
+                                background: #2563eb;
+                            }
+                            HorizontalLayout {
+                                padding-left: 26px;
+                                spacing: 9px;
+                                alignment: start;
+                                Text {
+                                    text: FontAwesomeIcons.star;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    color: #2563eb;
+                                    font-size: 13px;
+                                    width: 18px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "收藏设备";
+                                    color: root.nav-mode == 2 ? #1d4ed8 : #334155;
+                                    font-size: 13px;
+                                    font-weight: root.nav-mode == 2 ? 600 : 400;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            fav-nav-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.nav-mode = 2; }
+                            }
+                        }
+                    }
+
+                    // Natural flexible breathing space above bottom Settings row (exact UU Remote!)
+                    Rectangle { vertical-stretch: 1; }
+
+                    // Live incoming controller pill when this PC is being controlled
+                    if root.controller-count > 0: Rectangle {
+                        height: 32px;
+                        border-radius: 8px;
+                        background: ctrl-pill-touch.has-hover ? #fde68a : #fef3c7;
+                        border-width: 1px;
+                        border-color: #f59e0b;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            alignment: start;
+                            Rectangle {
+                                width: 7px; height: 7px; y: 12.5px; border-radius: 3.5px;
+                                background: #d97706;
+                            }
+                            Text {
+                                text: "正在被控制 · " + root.controller-count;
+                                color: #92400e;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        ctrl-pill-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-controllers(); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: #e2e8f0; }
+
+                    // Bottom Pinned Settings Row (exact UU Remote bottom-left)
+                    Rectangle {
+                        height: 36px;
+                        border-radius: 8px;
+                        background: set-touch.has-hover ? #e5ebf3 : transparent;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            spacing: 9px;
+                            alignment: start;
+                            Text {
+                                text: FontAwesomeIcons.gear;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                color: #475569;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+                            Text { text: "设置"; color: #334155; font-size: 13px; vertical-alignment: center; }
+                        }
+                        set-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-settings(); }
+                        }
+                    }
+                }
+            }
+
+            // Hairline vertical divider
+            Rectangle { width: 1px; background: #e6ebf2; }
+
+            // ==================== RIGHT WORKSPACE STAGE ====================
+            Rectangle {
+                horizontal-stretch: 1;
+                background: white;
+                border-width: 0px;
+
+                // Top hairline separating unified header from white stage
+                Rectangle {
+                    x: 0px; y: 0px; width: parent.width; height: 1px;
+                    background: #e6ebf2;
+                    z: 2;
+                }
+
+                // --- VIEW 0: SELECTED DEVICE STAGE (UU REMOTE STYLE) ---
+                if root.nav-mode == 0 && root.has-selected: VerticalLayout {
+                    alignment: start;
+                    padding-top: 22px;
+                    padding-left: 36px;
+                    padding-right: 36px;
+                    padding-bottom: 20px;
+                    spacing: 16px;
+
+                // Top Device Header Row
+                HorizontalLayout {
+                    height: 36px;
+                    spacing: 12px;
+
+                    // Dark Online/Offline Pill (exact UU style)
+                    Rectangle {
+                        width: 62px;
+                        height: 26px;
+                        y: 5px;
+                        border-radius: 13px;
+                        background: root.active-device.online ? #111827 : #e2e8f0;
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            spacing: 5px;
+                            alignment: center;
+                            Rectangle {
+                                width: 7px;
+                                height: 7px;
+                                y: 9.5px;
+                                border-radius: 3.5px;
+                                background: root.active-device.online ? #22c55e : #94a3b8;
+                            }
+                            Text {
+                                text: root.active-device.online ? "在线" : "离线";
+                                color: root.active-device.online ? white : #475569;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: root.active-device.alias != "" ? root.active-device.alias : root.active-device.device-id;
+                        color: #0f172a;
+                        font-size: 22px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    // More button (exact UU Remote ⋮ style)
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        y: 4px;
+                        border-radius: 7px;
+                        background: more-touch.has-hover ? #f1f5f9 : transparent;
+                        Text {
+                            text: FontAwesomeIcons.ellipsis-vertical;
+                            font-family: "Font Awesome 6 Free";
+                            font-weight: 900;
+                            color: #475569;
+                            font-size: 15px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        more-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.device-more-open = !root.device-more-open; }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                // Inline quick actions drawer when ⋮ clicked
+                if root.device-more-open: Rectangle {
+                    height: 38px;
+                    border-radius: 10px;
+                    background: #f8fafc;
+                    border-width: 1px;
+                    border-color: #e2e8f0;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        alignment: start;
+
+                        Text {
+                            text: "设备码: " + root.active-device.device-id;
+                            color: #64748b;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            width: 84px; height: 26px; y: 6px; border-radius: 6px;
+                            background: wol-t.has-hover ? #dbeafe : #eff6ff;
+                            Text { text: "⚡ WOL唤醒"; color: #1d4ed8; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            wol-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.trigger-wol(root.active-device.device-id); root.device-more-open = false; }
+                            }
+                        }
+                        Rectangle {
+                            width: 78px; height: 26px; y: 6px; border-radius: 6px;
+                            background: fav-t.has-hover ? #fef3c7 : #fffbeb;
+                            Text {
+                                text: root.active-device.is-favorite ? "★ 取消收藏" : "☆ 收藏";
+                                color: #b45309; font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            fav-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-favorite(root.active-device.device-id); root.device-more-open = false; }
+                            }
+                        }
+                        Rectangle {
+                            width: 72px; height: 26px; y: 6px; border-radius: 6px;
+                            background: ref-t.has-hover ? #e2e8f0 : #f1f5f9;
+                            Text { text: "↻ 刷新"; color: #334155; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            ref-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.refresh-hub-devices(); root.device-more-open = false; }
+                            }
+                        }
+                    }
+                }
+
+                // HERO CARD + FUSED 5-BUTTON QUICK ACTION BAR
+                Rectangle {
+                    border-radius: 14px;
+                    background: white;
+                    border-width: 1px;
+                    border-color: #e5e7eb;
+                    clip: true;
+
+                    VerticalLayout {
+                        spacing: 0px;
+
+                        // Rounded Hero Desktop Preview Area
+                        Rectangle {
+                            height: 250px;
+                            background: @linear-gradient(135deg, #1e3a8a 0%, #2563eb 48%, #0f172a 100%);
+                            clip: true;
+
+                            if root.active-device.has-thumbnail: Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: root.active-device.thumbnail;
+                                image-fit: cover;
+                            }
+
+                            // Subtle bottom gradient scrim for legible CTA
+                            Rectangle {
+                                width: parent.width;
+                                height: parent.height;
+                                background: @linear-gradient(180deg, #00000010 0%, #00000058 100%);
+                            }
+
+                            // GPU / Hardware badge at top-left
+                            if root.active-device.gpu-name != "": Rectangle {
+                                x: 14px;
+                                y: 12px;
+                                width: gpu-lbl.preferred-width + 18px;
+                                height: 24px;
+                                border-radius: 12px;
+                                background: #0f172a99;
+                                gpu-lbl := Text {
+                                    text: root.active-device.gpu-name;
+                                    color: #e2e8f0;
+                                    font-size: 11px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            // Centered prominent "进入桌面 →" CTA (exact UU Remote hero button!)
+                            Rectangle {
+                                x: (parent.width - self.width) / 2;
+                                y: parent.height - 78px;
+                                width: 164px;
+                                height: 42px;
+                                border-radius: 21px;
+                                background: enter-touch.pressed ? #1d4ed8
+                                          : enter-touch.has-hover ? #2563ebe8 : #0f172a88;
+                                border-width: 1px;
+                                border-color: #ffffff44;
+
+                                Text {
+                                    text: "进入桌面  →";
+                                    color: white;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                enter-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.connect-device(root.active-device.device-id, false); }
+                                }
+                            }
+                        }
+
+                        // Fused 5-Button Quick Action Bar (文件传输 | 观看模式 | 终端 | 端口映射 | ⊞)
+                        Rectangle {
+                            height: 52px;
+                            background: white;
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 0px;
+
+                                // 1. 文件传输
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    background: act-file.has-hover ? #f8fafc : transparent;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        spacing: 7px;
+                                        Text {
+                                            text: FontAwesomeIcons.folder-open;
+                                            font-family: "Font Awesome 6 Free";
+                                            font-weight: 900;
+                                            color: #334155;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text { text: "文件传输"; color: #1e293b; font-size: 13px; vertical-alignment: center; }
+                                    }
+                                    act-file := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.open-device-files(root.active-device.device-id); }
+                                    }
+                                }
+                                Rectangle { width: 1px; y: 14px; height: 24px; background: #e5e7eb; }
+
+                                // 2. 观看模式 (View-Only)
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    background: act-view.has-hover ? #f8fafc : transparent;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        spacing: 7px;
+                                        Text {
+                                            text: FontAwesomeIcons.eye;
+                                            font-family: "Font Awesome 6 Free";
+                                            font-weight: 900;
+                                            color: #334155;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text { text: "观看模式"; color: #1e293b; font-size: 13px; vertical-alignment: center; }
+                                    }
+                                    act-view := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.connect-device(root.active-device.device-id, true); }
+                                    }
+                                }
+                                Rectangle { width: 1px; y: 14px; height: 24px; background: #e5e7eb; }
+
+                                // 3. 终端 (ConPTY)
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    background: act-term.has-hover ? #f8fafc : transparent;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        spacing: 7px;
+                                        Text {
+                                            text: FontAwesomeIcons.code;
+                                            font-family: "Font Awesome 6 Free";
+                                            font-weight: 900;
+                                            color: #334155;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text { text: "终端"; color: #1e293b; font-size: 13px; vertical-alignment: center; }
+                                    }
+                                    act-term := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.open-device-terminal(root.active-device.device-id, "cmd"); }
+                                    }
+                                }
+                                Rectangle { width: 1px; y: 14px; height: 24px; background: #e5e7eb; }
+
+                                // 4. 端口映射 (TCP Mux)
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    background: act-tun.has-hover ? #f8fafc : transparent;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        spacing: 7px;
+                                        Text {
+                                            text: FontAwesomeIcons.arrow-up-right-from-square;
+                                            font-family: "Font Awesome 6 Free";
+                                            font-weight: 900;
+                                            color: #334155;
+                                            font-size: 12px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text { text: "端口映射"; color: #1e293b; font-size: 13px; vertical-alignment: center; }
+                                    }
+                                    act-tun := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.open-device-tunnel(root.active-device.device-id); }
+                                    }
+                                }
+                                Rectangle { width: 1px; y: 14px; height: 24px; background: #e5e7eb; }
+
+                                // 5. 更多
+                                Rectangle {
+                                    width: 56px;
+                                    background: act-more.has-hover ? #f8fafc : transparent;
+                                    Text {
+                                        text: FontAwesomeIcons.table-cells-large;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        color: #475569;
+                                        font-size: 14px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    act-more := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.device-more-open = !root.device-more-open; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 快速启动 Section (exact UU bottom row!)
+                VerticalLayout {
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        height: 24px;
+                        Text {
+                            text: "快速启动";
+                            color: #111827;
+                            font-size: 14px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Rectangle {
+                            width: 82px;
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 5px;
+                                Text {
+                                    text: FontAwesomeIcons.table-cells-large;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    color: #64748b;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "应用管理";
+                                    color: #64748b;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.quick-app-modal-open = true; }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 20px;
+                        alignment: start;
+
+                        for qa[qidx] in root.quick-apps: Rectangle {
+                            width: 74px;
+                            height: 80px;
+                            VerticalLayout {
+                                spacing: 6px;
+                                alignment: center;
+                                Rectangle {
+                                    x: 13px;
+                                    width: 48px;
+                                    height: 48px;
+                                    border-radius: 13px;
+                                    background: qa-touch.has-hover ? #1d4ed8
+                                              : mod(qidx, 3) == 0 ? #2563eb
+                                              : mod(qidx, 3) == 1 ? #0f172a : #0284c7;
+                                    Text {
+                                        text: mod(qidx, 3) == 1 ? FontAwesomeIcons.code : FontAwesomeIcons.arrow-up-right-from-square;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        color: white;
+                                        font-size: 16px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    qa-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.launch-quick-app(root.active-device.device-id, qa.command); }
+                                    }
+                                }
+                                Text {
+                                    text: qa.name;
+                                    color: #334155;
+                                    font-size: 12px;
+                                    overflow: elide;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+
+                        // "+ 添加" circular quick-app button (exact UU screenshot)
+                        Rectangle {
+                            width: 74px;
+                            height: 80px;
+                            VerticalLayout {
+                                spacing: 6px;
+                                alignment: center;
+                                Rectangle {
+                                    x: 13px;
+                                    width: 48px;
+                                    height: 48px;
+                                    border-radius: 24px;
+                                    background: add-qa-touch.has-hover ? #e2e8f0 : #f1f5f9;
+                                    Text {
+                                        text: "+";
+                                        color: #475569;
+                                        font-size: 22px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    add-qa-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.quick-app-modal-open = true; }
+                                    }
+                                }
+                                Text {
+                                    text: "添加";
+                                    color: #64748b;
+                                    font-size: 12px;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+                // --- EMPTY DEVICE STATE OR REMOTE ASSIST (VIEW 1 - COMPACT UU STYLE, ZERO STRETCH HOLES) ---
+                if root.nav-mode == 1 || (root.nav-mode == 0 && !root.has-selected): VerticalLayout {
+                    alignment: start;
+                    padding-top: 24px;
+                    padding-left: 36px;
+                    padding-right: 36px;
+                    padding-bottom: 24px;
+                    spacing: 16px;
+
+                    // Page Header Row
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 10px;
+                        Text {
+                            text: "远程协助";
+                            color: #0f172a;
+                            font-size: 20px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            y: 5px;
+                            height: 22px;
+                            width: 72px;
+                            border-radius: 11px;
+                            background: root.signal-online ? #dcfce7 : #fef3c7;
+                            Text {
+                                text: root.signal-online ? "● 已就绪" : "● 连接中";
+                                color: root.signal-online ? #15803d : #b45309;
+                                font-size: 11px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+
+                    // Card 1: 本机设备（被控端）- Fixed natural height, zero empty void!
+                    Rectangle {
+                        height: 120px;
+                        border-radius: 12px;
+                        background: #f8fafc;
+                        border-width: 1px;
+                        border-color: #e6ebf2;
+
+                        VerticalLayout {
+                            alignment: start;
+                            padding-top: 16px;
+                            padding-bottom: 16px;
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 12px;
+
+                            Text {
+                                height: 18px;
+                                text: "允许他人协助本机";
+                                color: #334155;
+                                font-size: 13px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+
+                            // Two aligned credential columns
+                            HorizontalLayout {
+                                height: 54px;
+                                spacing: 28px;
+
+                                VerticalLayout {
+                                    alignment: start;
+                                    spacing: 4px;
+                                    horizontal-stretch: 1;
+                                    Text { height: 16px; text: "本机 9 位设备码"; color: #64748b; font-size: 12px; }
+                                    HorizontalLayout {
+                                        height: 32px;
+                                        spacing: 10px;
+                                        alignment: start;
+                                        Text {
+                                            text: root.local-id != "" ? root.local-id : "正在连接...";
+                                            color: #0f172a;
+                                            font-size: 22px;
+                                            font-weight: 700;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            width: 48px; height: 26px; y: 3px; border-radius: 6px;
+                                            background: cpy-id.has-hover ? #dbeafe : #eff6ff;
+                                            Text { text: "复制"; color: #2563eb; font-size: 12px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+                                            cpy-id := TouchArea { mouse-cursor: pointer; clicked => { root.copy-local-id(); } }
+                                        }
+                                    }
+                                }
+
+                                Rectangle { width: 1px; y: 4px; height: 46px; background: #e2e8f0; }
+
+                                VerticalLayout {
+                                    alignment: start;
+                                    spacing: 4px;
+                                    horizontal-stretch: 1;
+                                    Text { height: 16px; text: "临时访问密码"; color: #64748b; font-size: 12px; }
+                                    HorizontalLayout {
+                                        height: 32px;
+                                        spacing: 8px;
+                                        alignment: start;
+                                        Text {
+                                            text: root.local-password != "" ? root.local-password : "------";
+                                            color: #0f172a;
+                                            font-size: 21px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            width: 48px; height: 26px; y: 3px; border-radius: 6px;
+                                            background: cpy-pw.has-hover ? #e2e8f0 : white;
+                                            border-width: 1px;
+                                            border-color: #dce4ee;
+                                            Text { text: "复制"; color: #334155; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                            cpy-pw := TouchArea { mouse-cursor: pointer; clicked => { root.copy-local-password(); } }
+                                        }
+                                        Rectangle {
+                                            width: 48px; height: 26px; y: 3px; border-radius: 6px;
+                                            background: ref-pw.has-hover ? #e2e8f0 : white;
+                                            border-width: 1px;
+                                            border-color: #dce4ee;
+                                            Text { text: "刷新"; color: #334155; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                            ref-pw := TouchArea { mouse-cursor: pointer; clicked => { root.refresh-local-password(); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Card 2: 控制远端设备 - Compact natural height!
+                    Rectangle {
+                        height: 102px;
+                        border-radius: 12px;
+                        background: white;
+                        border-width: 1px;
+                        border-color: #e6ebf2;
+
+                        VerticalLayout {
+                            alignment: start;
+                            padding-top: 16px;
+                            padding-bottom: 16px;
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 12px;
+
+                            Text {
+                                height: 18px;
+                                text: "控制远端设备";
+                                color: #0f172a;
+                                font-size: 14px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+
+                            HorizontalLayout {
+                                height: 38px;
+                                spacing: 10px;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    height: 38px;
+                                    placeholder-text: "输入远端 9 位设备码";
+                                    text <=> root.direct-id-draft;
+                                    accepted => { root.connect-direct-id(root.direct-id-draft); }
+                                }
+                                Rectangle {
+                                    width: 112px; height: 38px; border-radius: 8px;
+                                    background: go-id.has-hover ? #1d4ed8 : #2563eb;
+                                    Text { text: "连接设备"; color: white; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                    go-id := TouchArea { mouse-cursor: pointer; clicked => { root.connect-direct-id(root.direct-id-draft); } }
+                                }
+                            }
+                        }
+                    }
+
+                    // Card 3: Multi-device account sync prompt (when not logged in yet)
+                    if root.account-username == "": Rectangle {
+                        height: 62px;
+                        border-radius: 12px;
+                        background: #f0f6ff;
+                        border-width: 1px;
+                        border-color: #dbeafe;
+
+                        HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 16px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: "登录账号 · 统一管理你的多台常用设备";
+                                    color: #1e3a8a;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: "绑定后在左侧「我的设备」一键进入桌面、文件传输、终端与端口映射";
+                                    color: #3b82f6;
+                                    font-size: 11.5px;
+                                }
+                            }
+                            Rectangle {
+                                y: 15px;
+                                width: 106px;
+                                height: 32px;
+                                border-radius: 8px;
+                                background: cta-acct.has-hover ? #1d4ed8 : #2563eb;
+                                Text {
+                                    text: "登录 / 绑定";
+                                    color: white;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                cta-acct := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.account-modal-open = true; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+            // --- VIEW 2: FAVORITES LIST ---
+            if root.nav-mode == 2: VerticalLayout {
+                padding: 32px;
+                spacing: 16px;
+                Text { text: "收藏设备"; color: #0f172a; font-size: 20px; font-weight: 700; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for dev[idx] in root.devices: Rectangle {
+                            visible: dev.is-favorite;
+                            height: dev.is-favorite ? 56px : 0px;
+                            border-radius: 10px;
+                            background: #f8fafc;
+                            border-width: dev.is-favorite ? 1px : 0px;
+                            border-color: #e2e8f0;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 12px;
+                                Rectangle {
+                                    width: 8px; height: 8px; y: 24px; border-radius: 4px;
+                                    background: dev.online ? #22c55e : #94a3b8;
+                                }
+                                Text {
+                                    text: dev.alias != "" ? dev.alias : dev.device-id;
+                                    color: #0f172a; font-size: 14px; font-weight: 600;
+                                    vertical-alignment: center; horizontal-stretch: 1;
+                                }
+                                Rectangle {
+                                    width: 96px; height: 32px; y: 12px; border-radius: 8px;
+                                    background: #2563eb;
+                                    Text { text: "进入桌面"; color: white; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.connect-device(dev.device-id, false); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom status toast if any
+            if root.status-toast != "": Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - 46px;
+                width: min(parent.width - 40px, toast-lbl.preferred-width + 28px);
+                height: 32px;
+                border-radius: 16px;
+                background: #0f172ae0;
+                z: 20;
+                toast-lbl := Text {
+                    text: root.status-toast;
+                    color: white;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        }
+    }
+
+    // ==================== MODAL: ACCOUNT & ZERO-CONFIG SERVER SWITCHER ====================
+    if root.account-modal-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #0f172a66;
+        z: 50;
+        TouchArea { clicked => { root.account-modal-open = false; } }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 48px, 500px);
+            height: 460px;
+            border-radius: 14px;
+            background: white;
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    Text { text: "账号与零配置自建服务器"; color: #0f172a; font-size: 16px; font-weight: 700; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 28px; height: 28px; border-radius: 14px; background: #f1f5f9;
+                        Text { text: "✕"; color: #475569; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.account-modal-open = false; } }
+                    }
+                }
+
+                Text { text: "1. 一键切换服务器（粘贴 hagedesk://srv/... 口令，免填IP端口与证书）"; color: #475569; font-size: 12px; font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        height: 34px;
+                        placeholder-text: "hagedesk://srv/...";
+                        text <=> root.server-token-draft;
+                    }
+                    Rectangle {
+                        width: 84px; height: 34px; border-radius: 8px; background: #2563eb;
+                        Text { text: "一键切换"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.apply-server-token(root.server-token-draft); } }
+                    }
+                }
+
+                Rectangle { height: 1px; background: #e5e7eb; }
+
+                Text { text: "2. 账号登录 / 注册（同账号多终端免密直连）"; color: #475569; font-size: 12px; font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { horizontal-stretch: 1; height: 34px; placeholder-text: "用户名"; text <=> root.login-user-draft; }
+                    LineEdit { horizontal-stretch: 1; height: 34px; placeholder-text: "密码"; input-type: password; text <=> root.login-pass-draft; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { horizontal-stretch: 1; height: 34px; placeholder-text: "邀请码（注册时填写）"; text <=> root.login-invite-draft; }
+                    Rectangle {
+                        width: 72px; height: 34px; border-radius: 8px; background: #2563eb;
+                        Text { text: "登录"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.hub-login(root.login-user-draft, root.login-pass-draft); } }
+                    }
+                    Rectangle {
+                        width: 72px; height: 34px; border-radius: 8px; background: #0f172a;
+                        Text { text: "注册"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft); } }
+                    }
+                }
+
+                Rectangle { height: 1px; background: #e5e7eb; }
+
+                Text { text: "3. 绑定终端到账号（6位绑定码）"; color: #475569; font-size: 12px; font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        width: 120px; height: 34px; border-radius: 8px; background: #eff6ff;
+                        Text { text: "生成 6 位绑定码"; color: #1d4ed8; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.generate-bind-code(); } }
+                    }
+                    LineEdit { horizontal-stretch: 1; height: 34px; placeholder-text: "在本机输入绑定码加入账号"; text <=> root.bind-code-draft; }
+                    Rectangle {
+                        width: 80px; height: 34px; border-radius: 8px; background: #16a34a;
+                        Text { text: "绑定本机"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.bind-this-device(root.bind-code-draft); } }
+                    }
+                }
+
+                if root.generated-bind-code != "": Text {
+                    text: "新设备绑定码: " + root.generated-bind-code + " (5分钟有效)";
+                    color: #16a34a; font-size: 13px; font-weight: 700;
+                }
+                if root.hub-feedback != "": Text {
+                    text: root.hub-feedback;
+                    color: #2563eb; font-size: 12px; wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // ==================== MODAL: CONPTY REMOTE TERMINAL ====================
+    if root.terminal-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #0f172a88;
+        z: 55;
+        TouchArea {}
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 40px, 760px);
+            height: min(parent.height - 40px, 500px);
+            border-radius: 12px;
+            background: #0f172a;
+            border-width: 1px;
+            border-color: #334155;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: ">_ 远程终端 (ConPTY) · " + root.terminal-target-name;
+                        color: #f8fafc; font-size: 14px; font-weight: 600;
+                        vertical-alignment: center; horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: 82px; height: 26px; border-radius: 6px; background: #1e293b;
+                        Text { text: "PowerShell"; color: #93c5fd; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.open-device-terminal(root.active-device.device-id, "powershell"); } }
+                    }
+                    Rectangle {
+                        width: 58px; height: 26px; border-radius: 6px; background: #dc2626;
+                        Text { text: "关闭"; color: white; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.close-terminal(); root.terminal-open = false; } }
+                    }
+                }
+
+                TextEdit {
+                    vertical-stretch: 1;
+                    read-only: true;
+                    wrap: word-wrap;
+                    font-size: 13px;
+                    text: root.terminal-output;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        height: 34px;
+                        placeholder-text: "输入命令后按 Enter 发送到远端终端...";
+                        text <=> root.terminal-cmd-draft;
+                        accepted => {
+                            root.send-terminal-line(root.terminal-cmd-draft);
+                            root.terminal-cmd-draft = "";
+                        }
+                    }
+                    Rectangle {
+                        width: 72px; height: 34px; border-radius: 8px; background: #2563eb;
+                        Text { text: "发送"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.send-terminal-line(root.terminal-cmd-draft);
+                                root.terminal-cmd-draft = "";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== MODAL: TCP PORT FORWARDING MUX ====================
+    if root.tunnel-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #0f172a66;
+        z: 55;
+        TouchArea { clicked => { root.tunnel-open = false; } }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 48px, 560px);
+            height: 400px;
+            border-radius: 14px;
+            background: white;
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    Text { text: "⇄ 端口映射 (TCP Mux 256通道) · " + root.tunnel-target-name; color: #0f172a; font-size: 15px; font-weight: 700; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 28px; height: 28px; border-radius: 14px; background: #f1f5f9;
+                        Text { text: "✕"; color: #475569; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.tunnel-open = false; } }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { width: 88px; height: 34px; placeholder-text: "本地端口"; text <=> root.tunnel-local-port-draft; }
+                    Text { text: "→"; color: #64748b; vertical-alignment: center; }
+                    LineEdit { horizontal-stretch: 1; height: 34px; placeholder-text: "远端主机 (127.0.0.1)"; text <=> root.tunnel-remote-host-draft; }
+                    LineEdit { width: 88px; height: 34px; placeholder-text: "远端端口"; text <=> root.tunnel-remote-port-draft; }
+                    Rectangle {
+                        width: 78px; height: 34px; border-radius: 8px; background: #2563eb;
+                        Text { text: "添加映射"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.add-tunnel-rule(
+                                    root.active-device.device-id,
+                                    root.tunnel-local-port-draft,
+                                    root.tunnel-remote-host-draft,
+                                    root.tunnel-remote-port-draft
+                                );
+                            }
+                        }
+                    }
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        for r in root.tunnel-rules: Rectangle {
+                            height: 40px;
+                            border-radius: 8px;
+                            background: #f8fafc;
+                            border-width: 1px;
+                            border-color: #e2e8f0;
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 10px; spacing: 8px;
+                                Text {
+                                    text: "127.0.0.1:" + r.local-port + "  →  " + r.remote-host + ":" + r.remote-port;
+                                    color: #0f172a; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1;
+                                }
+                                Rectangle {
+                                    width: 58px; height: 26px; y: 7px; border-radius: 6px; background: #fee2e2;
+                                    Text { text: "停止"; color: #b91c1c; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.stop-tunnel-rule(r.local-port); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== MODAL: ADD QUICK-LAUNCH APP ====================
+    if root.quick-app-modal-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #0f172a66;
+        z: 55;
+        TouchArea { clicked => { root.quick-app-modal-open = false; } }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 420px;
+            height: 220px;
+            border-radius: 14px;
+            background: white;
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text { text: "添加快速启动应用"; color: #0f172a; font-size: 15px; font-weight: 700; }
+                LineEdit { height: 34px; placeholder-text: "应用名称（如：VS Code / 模拟器）"; text <=> root.quick-app-name-draft; }
+                LineEdit { height: 34px; placeholder-text: "远端启动命令或路径（如：notepad.exe）"; text <=> root.quick-app-cmd-draft; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 72px; height: 32px; border-radius: 8px; background: #f1f5f9;
+                        Text { text: "取消"; color: #334155; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.quick-app-modal-open = false; } }
+                    }
+                    Rectangle {
+                        width: 72px; height: 32px; border-radius: 8px; background: #2563eb;
+                        Text { text: "保存"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.add-quick-app(root.active-device.device-id, root.quick-app-name-draft, root.quick-app-cmd-draft);
+                                root.quick-app-name-draft = "";
+                                root.quick-app-cmd-draft = "";
+                                root.quick-app-modal-open = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== MODAL: LAN IP DIRECT CONNECT ====================
+    if root.lan-direct-modal-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #0f172a66;
+        z: 55;
+        TouchArea {
+            clicked => {
+                root.clear-lan-error();
+                root.lan-direct-modal-open = false;
+            }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 48px, 440px);
+            height: root.lan-connect-error != "" ? 284px : 254px;
+            border-radius: 14px;
+            background: white;
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    Text {
+                        text: "局域网 IP 直连";
+                        color: #0f172a;
+                        font-size: 16px;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: #f1f5f9;
+                        Text {
+                            text: "✕";
+                            color: #475569;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.clear-lan-error();
+                                root.lan-direct-modal-open = false;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 44px;
+                    border-radius: 8px;
+                    background: #f8fafc;
+                    border-width: 1px;
+                    border-color: #e2e8f0;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Text {
+                            text: root.ip-direct-enabled && root.lan-listening && root.lan-listener-address != ""
+                                ? "本机地址: " + root.lan-listener-address
+                                : root.ip-direct-enabled
+                                    ? "IP 直连已开启（等待监听就绪）"
+                                    : "未开启 IP 直连，请在「设置」中启用";
+                            color: #334155;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if root.ip-direct-enabled && root.lan-listening && root.lan-listener-address != "": Rectangle {
+                            width: 52px;
+                            height: 26px;
+                            y: 9px;
+                            border-radius: 6px;
+                            background: lan-copy-touch.has-hover ? #dbeafe : #eff6ff;
+                            Text {
+                                text: "复制";
+                                color: #2563eb;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            lan-copy-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.copy-lan-address(root.lan-listener-address); }
+                            }
+                        }
+                        if !root.ip-direct-enabled: Rectangle {
+                            width: 72px;
+                            height: 26px;
+                            y: 9px;
+                            border-radius: 6px;
+                            background: #eff6ff;
+                            Text {
+                                text: "前往设置";
+                                color: #2563eb;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.lan-direct-modal-open = false;
+                                    root.open-settings();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                LineEdit {
+                    height: 36px;
+                    enabled: root.ip-direct-enabled;
+                    placeholder-text: "输入远端 IP 或 IP:端口（如 192.168.1.100:52888）";
+                    text <=> root.lan-address-draft;
+                    accepted => {
+                        if root.ip-direct-enabled && root.lan-address-draft != "" {
+                            root.connect-lan-endpoint(root.lan-address-draft);
+                        }
+                    }
+                }
+
+                if root.lan-connect-error != "": Text {
+                    text: root.lan-connect-error;
+                    color: #dc2626;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 72px;
+                        height: 34px;
+                        border-radius: 8px;
+                        background: #f1f5f9;
+                        Text {
+                            text: "取消";
+                            color: #334155;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.clear-lan-error();
+                                root.lan-direct-modal-open = false;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 96px;
+                        height: 34px;
+                        border-radius: 8px;
+                        background: root.ip-direct-enabled && root.lan-address-draft != "" ? #2563eb : #94a3b8;
+                        Text {
+                            text: "下一步连接";
+                            color: white;
+                            font-size: 12px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            mouse-cursor: root.ip-direct-enabled && root.lan-address-draft != ""
+                                ? MouseCursor.pointer : MouseCursor.default;
+                            clicked => {
+                                if root.ip-direct-enabled && root.lan-address-draft != "" {
+                                    root.connect-lan-endpoint(root.lan-address-draft);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

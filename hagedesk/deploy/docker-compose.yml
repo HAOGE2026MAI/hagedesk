@@ -1,0 +1,72 @@
+services:
+  crossdesk-server:
+    image: crossdesk/crossdesk-server:v1.1.38
+    container_name: hagedesk-signal
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./certs:/crossdesk-server/certs
+      - ./signal-db:/crossdesk-server/db
+      - ./signal-logs:/crossdesk-server/logs
+    environment:
+      EXTERNAL_IP: "${HAGEDESK_PUBLIC_IP}"
+      INTERNAL_IP: "${HAGEDESK_PRIVATE_IP:-}"
+      CROSSDESK_SERVER_PORT: "${HAGEDESK_SIGNAL_PORT:-9099}"
+      COTURN_PORT: "${HAGEDESK_TURN_PORT:-3478}"
+      MIN_PORT: "${HAGEDESK_TURN_MIN_PORT:-50000}"
+      MAX_PORT: "${HAGEDESK_TURN_MAX_PORT:-60000}"
+    mem_limit: 256m
+
+  coturn:
+    image: coturn/coturn:latest
+    container_name: hagedesk-coturn
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./certs:/certs:ro
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    mem_limit: 128m
+
+  hagedesk-hub:
+    build:
+      context: ../server
+      dockerfile: ../deploy/Dockerfile
+    container_name: hagedesk-hub
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./hub-data:/data
+      - ./certs:/shared-certs:ro
+      - ./signal-db:/crossdesk-db:ro
+    environment:
+      HAGEDESK_SERVER_NAME: "${HAGEDESK_SERVER_NAME:-HageDesk}"
+      HAGEDESK_DOMAIN: "${HAGEDESK_DOMAIN:-}"
+      HAGEDESK_EXTRA_DOMAINS: "${HAGEDESK_EXTRA_DOMAINS:-}"
+      HAGEDESK_TURN_DOMAIN: "${HAGEDESK_TURN_DOMAIN:-}"
+      HAGEDESK_TURN_SECRET: "${HAGEDESK_TURN_SECRET:-}"
+      HAGEDESK_EXTRA_STUN: "${HAGEDESK_EXTRA_STUN:-}"
+      HAGEDESK_JWT_SECRET: "${HAGEDESK_JWT_SECRET:-}"
+      HAGEDESK_SIGNAL_HOST: "${HAGEDESK_SIGNAL_HOST:-}"
+      HAGEDESK_SIGNAL_PORT: "${HAGEDESK_SIGNAL_PORT:-9099}"
+      HAGEDESK_PUBLIC_IP: "${HAGEDESK_PUBLIC_IP:-}"
+      HAGEDESK_PRIVATE_IP: "${HAGEDESK_PRIVATE_IP:-}"
+      HAGEDESK_HTTP_PORT: "${HAGEDESK_HTTP_PORT:-0}"
+      HAGEDESK_HTTPS_PORT: "${HAGEDESK_HTTPS_PORT:-9443}"
+      HAGEDESK_ALT_HTTPS_PORT: "${HAGEDESK_ALT_HTTPS_PORT:-8443}"
+      HAGEDESK_TLS_MODE: "${HAGEDESK_TLS_MODE:-auto}"
+      HAGEDESK_TLS_CERT_FILE: "${HAGEDESK_TLS_CERT_FILE:-/shared-certs/fullchain.pem}"
+      HAGEDESK_TLS_KEY_FILE: "${HAGEDESK_TLS_KEY_FILE:-/shared-certs/key.pem}"
+      HAGEDESK_TURN_PORT: "${HAGEDESK_TURN_PORT:-3478}"
+      HAGEDESK_RELAY_MAX_BITRATE_BPS: "${HAGEDESK_RELAY_MAX_BITRATE_BPS:-1400000}"
+      HAGEDESK_REGISTER_MODE: "${HAGEDESK_REGISTER_MODE:-invite}"
+      HAGEDESK_ADMIN_USER: "${HAGEDESK_ADMIN_USER:-admin}"
+      HAGEDESK_ADMIN_PASS: "${HAGEDESK_ADMIN_PASS:-}"
+      HAGEDESK_DATA_DIR: "/data"
+      HAGEDESK_CROSSDESK_DB_PATH: "/crossdesk-db/crossdesk-server.db"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    mem_limit: 256m
