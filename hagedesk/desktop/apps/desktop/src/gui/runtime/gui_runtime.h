@@ -40,6 +40,7 @@ namespace crossdesk::unlock { struct HostExchange; }
 #include "runtime/privacy_session_policy.h"
 #include "runtime/trusted_devices.h"
 #include "hagedesk/hub_client.h"
+#include "hagedesk/machine_identity.h"
 #include "hagedesk/permissions_guard.h"
 #include "hagedesk/port_forward_mux.h"
 #include "hagedesk/server_bootstrap.h"
@@ -90,6 +91,10 @@ class GuiRuntime : protected gui_detail::GuiState {
   int SendControllerData(const std::string& id, const char* data, size_t size,
                          const char* label);
   void InitializeHageDeskSubsystems();
+  bool IsSelfDevice(const std::string& raw_device_id,
+                    const std::string& machine_id = {}) const;
+  bool IsSelfLanTarget(const std::string& address, unsigned port) const;
+  std::vector<std::string> CombinedPresenceIds() const;
   int SendHageDeskControlFrame(const std::string& peer_id,
                                const std::string& json_payload);
   std::shared_ptr<PeerEventHandler> ControllerEvents(const std::string& id);
@@ -404,27 +409,37 @@ class GuiRuntime : protected gui_detail::GuiState {
     std::string hub_ca_pem;
     std::string hub_pin_hex;
     std::string hub_access_token;
+    std::string hub_refresh_token;
     std::mutex gpu_mutex;
     std::string probe_primary_gpu;
     std::mutex ui_tasks_mutex;
     std::deque<std::function<void()>> ui_tasks;
     std::atomic<bool> shutting_down{false};
 
-    hagedesk::HubClient MakeClientSnapshot(std::string* out_url = nullptr) {
+    hagedesk::HubClient MakeClientSnapshot(std::string* out_url = nullptr,
+                                           std::string* out_refresh = nullptr) {
       std::lock_guard<std::mutex> lock(hub_config_mutex);
       if (out_url) *out_url = hub_url;
+      if (out_refresh) *out_refresh = hub_refresh_token;
       hagedesk::HubClient cli(hub_url, hub_ca_pem, hub_pin_hex);
       if (!hub_access_token.empty()) cli.SetAccessToken(hub_access_token);
       return cli;
     }
 
-    void UpdateAccessTokenIfSameUrl(const std::string& expected_url,
-                                    const std::string& token) {
-      if (token.empty()) return;
+    void UpdateTokensIfSameUrl(const std::string& expected_url,
+                               const std::string& access_token,
+                               const std::string& refresh_token) {
       std::lock_guard<std::mutex> lock(hub_config_mutex);
       if (hub_url == expected_url) {
-        hub_access_token = token;
+        if (!access_token.empty()) hub_access_token = access_token;
+        if (!refresh_token.empty()) hub_refresh_token = refresh_token;
       }
+    }
+
+    void ClearTokens() {
+      std::lock_guard<std::mutex> lock(hub_config_mutex);
+      hub_access_token.clear();
+      hub_refresh_token.clear();
     }
 
     void PostUiTask(std::function<void()> task) {
@@ -437,9 +452,19 @@ class GuiRuntime : protected gui_detail::GuiState {
   void StopHageDeskAsyncWork();
   std::shared_ptr<HageAsyncState> hage_async_state_ =
       std::make_shared<HageAsyncState>();
+  std::string local_machine_id_;
   std::string hub_account_username_;
+  std::string hub_account_role_;
   std::string hub_account_secret_;
-  std::mutex hub_devices_mutex_;
+  std::string hub_registered_device_id_;
+  std::string hub_registered_password_snapshot_;
+  bool hub_device_bound_ = false;
+  bool hub_auth_busy_ = false;
+  bool hub_device_register_inflight_ = false;
+  bool hub_session_restore_attempted_ = false;
+  std::chrono::steady_clock::time_point hub_next_device_refresh_{};
+  std::vector<std::string> hub_presence_ids_;
+  mutable std::mutex hub_devices_mutex_;
   std::vector<hagedesk::HubDevice> hub_devices_;
   std::atomic<uint64_t> hub_devices_revision_{0};
   std::string active_terminal_remote_id_;

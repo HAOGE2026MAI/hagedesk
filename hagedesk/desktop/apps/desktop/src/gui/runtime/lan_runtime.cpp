@@ -173,6 +173,11 @@ void GuiRuntime::ConnectLan(const std::string& address, unsigned port,
                             std::string password, bool remember_password, bool background) {
   if (!LanAvailable() || (lan_connecting_ && !lan_connecting_->closing))
     return;
+  if (IsSelfLanTarget(address, port)) {
+    LOG_WARN("Blocked LAN self-connection attempt to {}:{}", address, port);
+    lan_error_ = "不能远程连接本机设备";
+    return;
+  }
   try {
     auto props = std::make_shared<RemoteSession>();
     props->wall_managed_ = background;

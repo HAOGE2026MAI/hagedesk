@@ -545,6 +545,10 @@ void SessionManager::Message(const SessionPtr& s, const std::string& text) {
     Check(Id(j.at("session_id")) && Id(j.at("host_peer_id")) &&
           Id(j.at("controller_peer_id")) &&
           j.at("controller_peer_id") != j.at("host_peer_id"));
+    if (!s->incoming && j.at("host_peer_id") == identity_.id()) {
+      Close(s, "不能远程连接本机设备");
+      return;
+    }
     s->target.device_id = j.at("host_peer_id");
     s->session_id = j.at("session_id");
     s->local_id = j.at("controller_peer_id");

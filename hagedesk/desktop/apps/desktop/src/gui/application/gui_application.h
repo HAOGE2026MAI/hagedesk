@@ -68,8 +68,15 @@ private:
   void SyncHageDeskStage();
   void PostHageUiTask(std::function<void()> task);
   void ShowHageToast(const std::string& msg);
-  void RefreshHubDevicesAsync();
-  void RegisterThisDeviceToHubAsync(const std::string& bind_code = {});
+  void RefreshHubDevicesAsync(bool silent = false);
+  void RegisterThisDeviceToHubAsync(const std::string& bind_code = {},
+                                    bool silent = false);
+  void RestoreHubSessionAsync();
+  void LogoutHubAccountAsync();
+  void SaveHubSession(const std::string& hub_url, const std::string& username,
+                      const std::string& refresh_token,
+                      const std::string& vault_secret);
+  void ClearHubSession(const std::string& hub_url);
   void ConnectHageDevice(const std::string& device_id, bool view_only);
   void BindTrustedDeviceCallbacks(bool gallery_window = false);
   void BindStreamCallbacks(StreamView& view);

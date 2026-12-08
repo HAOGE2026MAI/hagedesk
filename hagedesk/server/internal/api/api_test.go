@@ -2,11 +2,14 @@ package api
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+
+	_ "modernc.org/sqlite"
 
 	"github.com/hagedesk/hagedesk-server/internal/auth"
 	"github.com/hagedesk/hagedesk-server/internal/config"
@@ -190,5 +193,164 @@ func TestHubEndToEndWorkflow(t *testing.T) {
 	}
 	if rec.Header().Get("Access-Control-Allow-Origin") == "*" {
 		t.Fatalf("wildcard CORS must not be emitted")
+	}
+}
+
+func TestMachineIdDeduplicationAndSelfExclusion(t *testing.T) {
+	_, handler, adminToken := newTestServer(t)
+
+	// 1. Register PC-A (first install) with machine_id = m1-pc-a and mark favorite + custom alias.
+	regA1, _ := json.Marshal(map[string]any{
+		"device_id":          "111222333",
+		"pubkey_ed25519":     "pubkey-a1",
+		"machine_id":         "m1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"alias":              "Office-PC",
+		"os_type":            "windows",
+		"encrypted_password": "e2e:v1:iv:ct1:tag",
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/devices/register", bytes.NewReader(regA1))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("register PC-A first install => %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Customize PC-A alias, favorite, and quick_apps.
+	patchA, _ := json.Marshal(map[string]any{
+		"alias":       "My-Renamed-Office-PC",
+		"is_favorite": true,
+		"quick_apps":  []map[string]string{{"name": "VS Code", "command": "code.exe"}},
+	})
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPatch, "/api/v1/devices/111222333", bytes.NewReader(patchA))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch PC-A => %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Register PC-B (distinct machine_id).
+	regB, _ := json.Marshal(map[string]any{
+		"device_id":      "444555666",
+		"pubkey_ed25519": "pubkey-b1",
+		"machine_id":     "m1-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"alias":          "Home-Workstation",
+		"os_type":        "windows",
+	})
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/devices/register", bytes.NewReader(regB))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("register PC-B => %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Simulate full reinstall on PC-A with brand-new 9-digit device_id and pubkey,
+	//    but the SAME hardware machine_id. Must merge into 1 row and keep metadata!
+	regA2, _ := json.Marshal(map[string]any{
+		"device_id":          "777888999",
+		"pubkey_ed25519":     "pubkey-a2-reinstalled",
+		"machine_id":         "m1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"alias":              "DESKTOP-DEFAULT",
+		"os_type":            "windows",
+		"encrypted_password": "e2e:v1:iv:ct2:tag",
+	})
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/devices/register", bytes.NewReader(regA2))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("re-register PC-A after reinstall => %d: %s", rec.Code, rec.Body.String())
+	}
+	var regResp struct {
+		Device            store.Device `json:"device"`
+		ReplacedDeviceIDs []string     `json:"replaced_device_ids"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &regResp); err != nil {
+		t.Fatalf("decode reg response: %v", err)
+	}
+	if len(regResp.ReplacedDeviceIDs) != 1 || regResp.ReplacedDeviceIDs[0] != "111222333" {
+		t.Fatalf("expected replaced_device_ids=[111222333], got %+v", regResp.ReplacedDeviceIDs)
+	}
+	if regResp.Device.DeviceID != "777888999" {
+		t.Fatalf("expected active device_id=777888999, got %s", regResp.Device.DeviceID)
+	}
+	if regResp.Device.Alias != "My-Renamed-Office-PC" || !regResp.Device.IsFavorite {
+		t.Fatalf("expected preserved alias and favorite after reinstall, got %+v", regResp.Device)
+	}
+
+	// 4. Listing all devices must have exactly 2 devices (no duplicate PC-A!).
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil)
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	var listAll struct {
+		Devices []store.Device `json:"devices"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listAll)
+	if len(listAll.Devices) != 2 {
+		t.Fatalf("expected 2 total devices after reinstall dedup, got %d: %+v", len(listAll.Devices), listAll.Devices)
+	}
+
+	// 5. Listing with exclude_machine_id=PC-A must return ONLY PC-B!
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/devices?exclude_machine_id=m1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", nil)
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	var listNonSelf struct {
+		Devices []store.Device `json:"devices"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listNonSelf)
+	if len(listNonSelf.Devices) != 1 || listNonSelf.Devices[0].DeviceID != "444555666" {
+		t.Fatalf("expected only PC-B (444555666) when excluding PC-A, got %+v", listNonSelf.Devices)
+	}
+}
+
+func TestLegacySchemaMigrationAddsMachineID(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "legacy.db")
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	_, err = rawDB.Exec(`CREATE TABLE devices (
+		device_id TEXT PRIMARY KEY,
+		owner_user_id INTEGER NOT NULL DEFAULT 0,
+		pubkey_ed25519 TEXT NOT NULL,
+		alias TEXT NOT NULL DEFAULT '',
+		group_name TEXT NOT NULL DEFAULT '默认分组',
+		is_favorite INTEGER NOT NULL DEFAULT 0,
+		os_type TEXT NOT NULL DEFAULT '',
+		os_version TEXT NOT NULL DEFAULT '',
+		gpu_name TEXT NOT NULL DEFAULT '',
+		monitors_json TEXT NOT NULL DEFAULT '[]',
+		lan_ips_json TEXT NOT NULL DEFAULT '[]',
+		mac_addrs_json TEXT NOT NULL DEFAULT '[]',
+		quick_apps_json TEXT NOT NULL DEFAULT '[]',
+		thumbnail_path TEXT NOT NULL DEFAULT '',
+		app_version TEXT NOT NULL DEFAULT '',
+		last_seen_at INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL
+	);`)
+	if err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+	_ = rawDB.Close()
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open on legacy schema failed: %v", err)
+	}
+	defer st.Close()
+	if _, err := st.UpsertDeviceByMachine(&store.Device{
+		DeviceID:      "123456789",
+		OwnerUserID:   1,
+		PubKeyEd25519: "pk",
+		MachineID:     "m1-1234567890abcdef1234567890abcdef",
+		Alias:         "Migrated-PC",
+	}); err != nil {
+		t.Fatalf("UpsertDeviceByMachine after legacy migration: %v", err)
 	}
 }

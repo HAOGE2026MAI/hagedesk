@@ -35,19 +35,20 @@ type InviteCode struct {
 }
 
 type Device struct {
-	DeviceID      string          `json:"device_id"`
-	OwnerUserID   int64           `json:"owner_user_id"`
-	PubKeyEd25519 string          `json:"pubkey_ed25519"`
-	Alias         string          `json:"alias"`
-	GroupName     string          `json:"group_name"`
-	IsFavorite    bool            `json:"is_favorite"`
-	OSType        string          `json:"os_type"`
-	OSVersion     string          `json:"os_version"`
-	GPUName       string          `json:"gpu_name"`
-	Monitors      json.RawMessage `json:"monitors"`
-	LANIPs        json.RawMessage `json:"lan_ips"`
-	MACAddrs      json.RawMessage `json:"mac_addrs"`
-	QuickApps     json.RawMessage `json:"quick_apps"`
+	DeviceID          string          `json:"device_id"`
+	OwnerUserID       int64           `json:"owner_user_id"`
+	PubKeyEd25519     string          `json:"pubkey_ed25519"`
+	MachineID         string          `json:"machine_id"`
+	Alias             string          `json:"alias"`
+	GroupName         string          `json:"group_name"`
+	IsFavorite        bool            `json:"is_favorite"`
+	OSType            string          `json:"os_type"`
+	OSVersion         string          `json:"os_version"`
+	GPUName           string          `json:"gpu_name"`
+	Monitors          json.RawMessage `json:"monitors"`
+	LANIPs            json.RawMessage `json:"lan_ips"`
+	MACAddrs          json.RawMessage `json:"mac_addrs"`
+	QuickApps         json.RawMessage `json:"quick_apps"`
 	ThumbnailPath     string          `json:"thumbnail_url"`
 	AppVersion        string          `json:"app_version"`
 	EncryptedPassword string          `json:"encrypted_password,omitempty"`
@@ -142,6 +143,7 @@ CREATE TABLE IF NOT EXISTS devices (
 	device_id TEXT PRIMARY KEY,
 	owner_user_id INTEGER NOT NULL DEFAULT 0,
 	pubkey_ed25519 TEXT NOT NULL,
+	machine_id TEXT NOT NULL DEFAULT '',
 	alias TEXT NOT NULL DEFAULT '',
 	group_name TEXT NOT NULL DEFAULT '默认分组',
 	is_favorite INTEGER NOT NULL DEFAULT 0,
@@ -190,6 +192,8 @@ CREATE INDEX IF NOT EXISTS idx_session_logs_started ON session_logs(started_at D
 	// Idempotent migrations for pre-existing databases.
 	_, _ = s.db.Exec(`ALTER TABLE devices ADD COLUMN encrypted_password TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE pair_assist_codes ADD COLUMN ephemeral_password TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE devices ADD COLUMN machine_id TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_devices_owner_machine ON devices(owner_user_id, machine_id)`)
 	return nil
 }
 
@@ -406,6 +410,30 @@ func defaultRawJSON(raw json.RawMessage, fallback string) string {
 	return string(raw)
 }
 
+const deviceUpsertSQL = `
+INSERT INTO devices(
+	device_id, owner_user_id, pubkey_ed25519, machine_id, alias, group_name, is_favorite,
+	os_type, os_version, gpu_name, monitors_json, lan_ips_json, mac_addrs_json,
+	quick_apps_json, thumbnail_path, app_version, encrypted_password, last_seen_at, created_at
+) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(device_id) DO UPDATE SET
+	owner_user_id = CASE WHEN excluded.owner_user_id != 0 THEN excluded.owner_user_id ELSE devices.owner_user_id END,
+	pubkey_ed25519 = CASE WHEN excluded.pubkey_ed25519 != '' THEN excluded.pubkey_ed25519 ELSE devices.pubkey_ed25519 END,
+	machine_id = CASE WHEN excluded.machine_id != '' THEN excluded.machine_id ELSE devices.machine_id END,
+	alias = CASE WHEN excluded.alias != '' THEN excluded.alias ELSE devices.alias END,
+	os_type = CASE WHEN excluded.os_type != '' THEN excluded.os_type ELSE devices.os_type END,
+	os_version = CASE WHEN excluded.os_version != '' THEN excluded.os_version ELSE devices.os_version END,
+	gpu_name = CASE WHEN excluded.gpu_name != '' THEN excluded.gpu_name ELSE devices.gpu_name END,
+	monitors_json = CASE WHEN excluded.monitors_json != '[]' THEN excluded.monitors_json ELSE devices.monitors_json END,
+	lan_ips_json = CASE WHEN excluded.lan_ips_json != '[]' THEN excluded.lan_ips_json ELSE devices.lan_ips_json END,
+	mac_addrs_json = CASE WHEN excluded.mac_addrs_json != '[]' THEN excluded.mac_addrs_json ELSE devices.mac_addrs_json END,
+	quick_apps_json = CASE WHEN excluded.quick_apps_json != '[]' THEN excluded.quick_apps_json ELSE devices.quick_apps_json END,
+	thumbnail_path = CASE WHEN excluded.thumbnail_path != '' THEN excluded.thumbnail_path ELSE devices.thumbnail_path END,
+	app_version = CASE WHEN excluded.app_version != '' THEN excluded.app_version ELSE devices.app_version END,
+	encrypted_password = CASE WHEN excluded.encrypted_password != '' THEN excluded.encrypted_password ELSE devices.encrypted_password END,
+	last_seen_at = excluded.last_seen_at
+`
+
 func (s *Store) UpsertDevice(d *Device) error {
 	now := time.Now().Unix()
 	if d.CreatedAt == 0 {
@@ -421,28 +449,8 @@ func (s *Store) UpsertDevice(d *Device) error {
 	if d.IsFavorite {
 		fav = 1
 	}
-	_, err := s.db.Exec(`
-INSERT INTO devices(
-	device_id, owner_user_id, pubkey_ed25519, alias, group_name, is_favorite,
-	os_type, os_version, gpu_name, monitors_json, lan_ips_json, mac_addrs_json,
-	quick_apps_json, thumbnail_path, app_version, encrypted_password, last_seen_at, created_at
-) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(device_id) DO UPDATE SET
-	owner_user_id = CASE WHEN excluded.owner_user_id != 0 THEN excluded.owner_user_id ELSE devices.owner_user_id END,
-	pubkey_ed25519 = CASE WHEN excluded.pubkey_ed25519 != '' THEN excluded.pubkey_ed25519 ELSE devices.pubkey_ed25519 END,
-	alias = CASE WHEN excluded.alias != '' THEN excluded.alias ELSE devices.alias END,
-	os_type = CASE WHEN excluded.os_type != '' THEN excluded.os_type ELSE devices.os_type END,
-	os_version = CASE WHEN excluded.os_version != '' THEN excluded.os_version ELSE devices.os_version END,
-	gpu_name = CASE WHEN excluded.gpu_name != '' THEN excluded.gpu_name ELSE devices.gpu_name END,
-	monitors_json = CASE WHEN excluded.monitors_json != '[]' THEN excluded.monitors_json ELSE devices.monitors_json END,
-	lan_ips_json = CASE WHEN excluded.lan_ips_json != '[]' THEN excluded.lan_ips_json ELSE devices.lan_ips_json END,
-	mac_addrs_json = CASE WHEN excluded.mac_addrs_json != '[]' THEN excluded.mac_addrs_json ELSE devices.mac_addrs_json END,
-	quick_apps_json = CASE WHEN excluded.quick_apps_json != '[]' THEN excluded.quick_apps_json ELSE devices.quick_apps_json END,
-	app_version = CASE WHEN excluded.app_version != '' THEN excluded.app_version ELSE devices.app_version END,
-	encrypted_password = CASE WHEN excluded.encrypted_password != '' THEN excluded.encrypted_password ELSE devices.encrypted_password END,
-	last_seen_at = excluded.last_seen_at
-`,
-		d.DeviceID, d.OwnerUserID, d.PubKeyEd25519, d.Alias, d.GroupName, fav,
+	_, err := s.db.Exec(deviceUpsertSQL,
+		d.DeviceID, d.OwnerUserID, d.PubKeyEd25519, d.MachineID, d.Alias, d.GroupName, fav,
 		d.OSType, d.OSVersion, d.GPUName,
 		defaultRawJSON(d.Monitors, "[]"),
 		defaultRawJSON(d.LANIPs, "[]"),
@@ -453,12 +461,111 @@ ON CONFLICT(device_id) DO UPDATE SET
 	return err
 }
 
+// UpsertDeviceByMachine atomically merges any previous rows belonging to the
+// same (owner_user_id, machine_id) into d.DeviceID so reinstalling or moving a
+// portable client on the same physical PC never creates duplicate device entries.
+func (s *Store) UpsertDeviceByMachine(d *Device) ([]string, error) {
+	now := time.Now().Unix()
+	if d.CreatedAt == 0 {
+		d.CreatedAt = now
+	}
+	if d.LastSeenAt == 0 {
+		d.LastSeenAt = now
+	}
+	if d.GroupName == "" {
+		d.GroupName = "默认分组"
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var replaced []string
+	if d.OwnerUserID > 0 && d.MachineID != "" {
+		rows, err := tx.Query(
+			`SELECT `+deviceSelectCols+` FROM devices WHERE owner_user_id = ? AND machine_id = ? ORDER BY last_seen_at DESC`,
+			d.OwnerUserID, d.MachineID,
+		)
+		if err != nil {
+			return nil, err
+		}
+		var prev []Device
+		for rows.Next() {
+			dev, err := scanDevice(rows)
+			if err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			prev = append(prev, *dev)
+		}
+		_ = rows.Close()
+
+		for _, old := range prev {
+			if old.DeviceID == d.DeviceID {
+				continue
+			}
+			replaced = append(replaced, old.DeviceID)
+			// Preserve user-customized metadata from the most recently active record of this PC.
+			if old.Alias != "" && len(replaced) == 1 {
+				d.Alias = old.Alias
+			}
+			if old.GroupName != "" && old.GroupName != "默认分组" && d.GroupName == "默认分组" {
+				d.GroupName = old.GroupName
+			}
+			if old.IsFavorite {
+				d.IsFavorite = true
+			}
+			if (len(d.QuickApps) == 0 || string(d.QuickApps) == "[]" || string(d.QuickApps) == "null") &&
+				len(old.QuickApps) > 0 && string(old.QuickApps) != "[]" && string(old.QuickApps) != "null" {
+				d.QuickApps = old.QuickApps
+			}
+			if d.ThumbnailPath == "" && old.ThumbnailPath != "" {
+				d.ThumbnailPath = old.ThumbnailPath
+			}
+			if old.CreatedAt > 0 && old.CreatedAt < d.CreatedAt {
+				d.CreatedAt = old.CreatedAt
+			}
+		}
+		if len(replaced) > 0 {
+			if _, err := tx.Exec(
+				`DELETE FROM devices WHERE owner_user_id = ? AND machine_id = ? AND device_id != ?`,
+				d.OwnerUserID, d.MachineID, d.DeviceID,
+			); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	fav := 0
+	if d.IsFavorite {
+		fav = 1
+	}
+	if _, err := tx.Exec(deviceUpsertSQL,
+		d.DeviceID, d.OwnerUserID, d.PubKeyEd25519, d.MachineID, d.Alias, d.GroupName, fav,
+		d.OSType, d.OSVersion, d.GPUName,
+		defaultRawJSON(d.Monitors, "[]"),
+		defaultRawJSON(d.LANIPs, "[]"),
+		defaultRawJSON(d.MACAddrs, "[]"),
+		defaultRawJSON(d.QuickApps, "[]"),
+		d.ThumbnailPath, d.AppVersion, d.EncryptedPassword, d.LastSeenAt, d.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return replaced, nil
+}
+
 func scanDevice(scanner interface{ Scan(dest ...any) error }) (*Device, error) {
 	var d Device
 	var fav int
 	var mon, lan, mac, apps string
 	err := scanner.Scan(
-		&d.DeviceID, &d.OwnerUserID, &d.PubKeyEd25519, &d.Alias, &d.GroupName, &fav,
+		&d.DeviceID, &d.OwnerUserID, &d.PubKeyEd25519, &d.MachineID, &d.Alias, &d.GroupName, &fav,
 		&d.OSType, &d.OSVersion, &d.GPUName, &mon, &lan, &mac, &apps,
 		&d.ThumbnailPath, &d.AppVersion, &d.EncryptedPassword, &d.LastSeenAt, &d.CreatedAt,
 	)
@@ -473,7 +580,7 @@ func scanDevice(scanner interface{ Scan(dest ...any) error }) (*Device, error) {
 	return &d, nil
 }
 
-const deviceSelectCols = `device_id, owner_user_id, pubkey_ed25519, alias, group_name, is_favorite,
+const deviceSelectCols = `device_id, owner_user_id, pubkey_ed25519, machine_id, alias, group_name, is_favorite,
 	os_type, os_version, gpu_name, monitors_json, lan_ips_json, mac_addrs_json,
 	quick_apps_json, thumbnail_path, app_version, encrypted_password, last_seen_at, created_at`
 

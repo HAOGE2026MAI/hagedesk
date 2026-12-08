@@ -141,7 +141,7 @@ void GuiRuntime::HandleConnectionStatusChange() {
   last_presence_request_attempt_at_ = now;
   const auto message =
       BuildDevicePresenceRequest(client_id_, recent_connection_ids_, true, {},
-                                 gallery_presence_ids_).dump();
+                                 CombinedPresenceIds()).dump();
   if (PeerSendSignalMessage(peer_, message.data(), message.size()) == 0) {
     next_presence_refresh_at_ = now + kPresenceRefreshInterval;
   } else {
@@ -363,7 +363,7 @@ int GuiRuntime::RequestSingleDevicePresence(const std::string& remote_id,
 
   const auto s = BuildDevicePresenceRequest(
                      client_id_, recent_connection_ids_, false, remote_id,
-                     gallery_presence_ids_)
+                     CombinedPresenceIds())
                      .dump();
 
   int ret = PeerSendSignalMessage(peer_, s.data(), s.size());
@@ -741,6 +741,14 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
                           bool remember_password, bool bypass_presence_check,
                           bool background, bool force_h264_fallback) {
   if (!IdConnectionsAllowed()) return -1;
+  if (IsSelfDevice(remote_id)) {
+    LOG_WARN("Blocked self-connection attempt to device_id={}", remote_id);
+    if (!background) {
+      offline_warning_text_ = "不能远程连接本机设备";
+      show_offline_warning_window_ = true;
+    }
+    return -1;
+  }
   // Do not recreate a failed peer or send another probe during a server cooldown.
   if (const auto current = FindRemoteSession(remote_id);
       current && current->connection_auth_.Get().retry_after > 0) {

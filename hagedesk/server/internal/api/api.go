@@ -724,6 +724,7 @@ func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		DeviceID          string          `json:"device_id"`
 		PubKeyEd25519     string          `json:"pubkey_ed25519"`
+		MachineID         string          `json:"machine_id"`
 		Alias             string          `json:"alias"`
 		OSType            string          `json:"os_type"`
 		OSVersion         string          `json:"os_version"`
@@ -743,6 +744,11 @@ func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 	req.PubKeyEd25519 = strings.TrimSpace(req.PubKeyEd25519)
 	if req.PubKeyEd25519 == "" || len(req.PubKeyEd25519) > 128 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pubkey_ed25519 required"})
+		return
+	}
+	req.MachineID = strings.TrimSpace(req.MachineID)
+	if len(req.MachineID) > 128 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid machine_id"})
 		return
 	}
 	if len(req.Alias) > 128 {
@@ -795,7 +801,10 @@ func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "device already owned by another account"})
 				return
 			}
-			if existing.PubKeyEd25519 != "" && existing.PubKeyEd25519 != req.PubKeyEd25519 {
+			sameMachineRebind := existing.OwnerUserID == ownerID &&
+				req.MachineID != "" &&
+				(existing.MachineID == "" || existing.MachineID == req.MachineID)
+			if !sameMachineRebind && existing.PubKeyEd25519 != "" && existing.PubKeyEd25519 != req.PubKeyEd25519 {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "device_id public key mismatch"})
 				return
 			}
@@ -806,6 +815,7 @@ func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 		DeviceID:          deviceID,
 		OwnerUserID:       ownerID,
 		PubKeyEd25519:     req.PubKeyEd25519,
+		MachineID:         req.MachineID,
 		Alias:             req.Alias,
 		OSType:            req.OSType,
 		OSVersion:         req.OSVersion,
@@ -817,15 +827,19 @@ func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 		EncryptedPassword: req.EncryptedPassword,
 		AppVersion:        req.AppVersion,
 	}
-	if err := s.Store.UpsertDevice(dev); err != nil {
+	replacedIDs, err := s.Store.UpsertDeviceByMachine(dev)
+	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
+	}
+	for _, oldID := range replacedIDs {
+		s.Hub.DisconnectDevice(oldID)
 	}
 	saved, _ := s.Store.GetDevice(deviceID)
 	if saved != nil {
 		saved.Online = s.Hub.IsDeviceOnline(deviceID)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"device": saved})
+	writeJSON(w, http.StatusOK, map[string]any{"device": saved, "replaced_device_ids": replacedIDs})
 }
 
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -834,16 +848,23 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request, u *st
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	for i := range list {
-		list[i].Online = s.Hub.IsDeviceOnline(list[i].DeviceID)
-		if list[i].ThumbnailPath != "" {
-			list[i].ThumbnailPath = "/api/v1/devices/" + list[i].DeviceID + "/thumbnail"
+	excludeMachineID := strings.TrimSpace(r.URL.Query().Get("exclude_machine_id"))
+	excludeDeviceID := strings.TrimSpace(r.URL.Query().Get("exclude_device_id"))
+	filtered := make([]store.Device, 0, len(list))
+	for _, item := range list {
+		if excludeMachineID != "" && item.MachineID != "" && item.MachineID == excludeMachineID {
+			continue
 		}
+		if excludeDeviceID != "" && item.DeviceID == excludeDeviceID {
+			continue
+		}
+		item.Online = s.Hub.IsDeviceOnline(item.DeviceID)
+		if item.ThumbnailPath != "" {
+			item.ThumbnailPath = "/api/v1/devices/" + item.DeviceID + "/thumbnail"
+		}
+		filtered = append(filtered, item)
 	}
-	if list == nil {
-		list = []store.Device{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"devices": list})
+	writeJSON(w, http.StatusOK, map[string]any{"devices": filtered})
 }
 
 func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request, u *store.User) {

@@ -3,6 +3,7 @@
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -105,6 +106,9 @@ void GuiRuntime::StopHageDeskAsyncWork() {
 }
 
 void GuiRuntime::InitializeHageDeskSubsystems() {
+  if (local_machine_id_.empty()) {
+    local_machine_id_ = hagedesk::GetMachineId();
+  }
   // 1. Check zero-config server bootstrap (adjacent hagedesk.server.json or
   //    HageDesk-srv=<token>.exe filename) before creating HubClient / signaling.
 #ifdef _WIN32
@@ -200,6 +204,7 @@ void GuiRuntime::InitializeHageDeskSubsystems() {
       hage_async_state_->hub_ca_pem = ca_pem;
       hage_async_state_->hub_pin_hex = pin;
       hage_async_state_->hub_access_token.clear();
+      hage_async_state_->hub_refresh_token.clear();
     }
     if (official_host) {
       SetUpdateServerTlsConfig(hub_url, ca_pem);
@@ -215,6 +220,76 @@ void GuiRuntime::InitializeHageDeskSubsystems() {
       [this](const std::string& peer_id, const std::string& payload) {
         SendHageDeskControlFrame(peer_id, payload);
       });
+}
+
+bool GuiRuntime::IsSelfDevice(const std::string& raw_device_id,
+                              const std::string& machine_id) const {
+  if (!machine_id.empty() && !local_machine_id_.empty() &&
+      machine_id == local_machine_id_) {
+    return true;
+  }
+  auto compact_digits = [](const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char c : s) {
+      if (!std::isspace(c)) out.push_back(static_cast<char>(c));
+    }
+    return out;
+  };
+  const std::string target_id = compact_digits(raw_device_id);
+  const std::string local_id = compact_digits(std::string(client_id_));
+  if (!target_id.empty() && !local_id.empty() && target_id == local_id) {
+    return true;
+  }
+  if (!target_id.empty() && !local_machine_id_.empty()) {
+    std::lock_guard<std::mutex> lock(hub_devices_mutex_);
+    for (const auto& d : hub_devices_) {
+      if (compact_digits(d.device_id) == target_id &&
+          !d.machine_id.empty() && d.machine_id == local_machine_id_) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool GuiRuntime::IsSelfLanTarget(const std::string& address,
+                                 unsigned port) const {
+  std::string norm = address;
+  while (!norm.empty() && std::isspace(static_cast<unsigned char>(norm.front()))) {
+    norm.erase(norm.begin());
+  }
+  while (!norm.empty() && std::isspace(static_cast<unsigned char>(norm.back()))) {
+    norm.pop_back();
+  }
+  if (norm.size() >= 2 && norm.front() == '[' && norm.back() == ']') {
+    norm = norm.substr(1, norm.size() - 2);
+  }
+  std::string lower = norm;
+  std::transform(lower.begin(), lower.end(), lower.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (lower == "localhost" || lower == "127.0.0.1" || lower == "::1" ||
+      lower == "0.0.0.0" || lower.rfind("127.", 0) == 0) {
+    return true;
+  }
+  if (lan_) {
+    for (const auto& iface : lan_->interfaces()) {
+      if (iface.address == norm && port == lan_->PortFor(iface.address)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+std::vector<std::string> GuiRuntime::CombinedPresenceIds() const {
+  std::vector<std::string> out = gallery_presence_ids_;
+  for (const auto& id : hub_presence_ids_) {
+    if (std::find(out.begin(), out.end(), id) == out.end()) {
+      out.push_back(id);
+    }
+  }
+  return out;
 }
 
 int GuiRuntime::SendHageDeskControlFrame(const std::string& peer_id,

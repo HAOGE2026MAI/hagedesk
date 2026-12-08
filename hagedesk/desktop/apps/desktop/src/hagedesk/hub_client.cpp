@@ -198,6 +198,7 @@ httplib::Headers AuthHeaders(const std::string& token) {
 HubDevice ParseDevice(const json& d) {
   HubDevice out;
   out.device_id = d.value("device_id", std::string());
+  out.machine_id = d.value("machine_id", std::string());
   out.alias = d.value("alias", std::string());
   out.group_name = d.value("group_name", std::string());
   out.is_favorite = d.value("is_favorite", false);
@@ -344,11 +345,65 @@ std::optional<AuthSession> HubClient::Register(const std::string& username,
   return sess;
 }
 
-std::vector<HubDevice> HubClient::ListDevices(std::string* error_out) {
+std::optional<AuthSession> HubClient::RefreshSession(
+    const std::string& refresh_token, std::string* error_out) {
+  if (refresh_token.empty()) {
+    if (error_out) *error_out = "missing refresh_token";
+    return std::nullopt;
+  }
+  httplib::Client cli(hub_url_);
+  ConfigureClient(cli, hub_url_, custom_ca_pem_, leaf_spki_pin_hex_);
+  const json body = {{"refresh_token", refresh_token}};
+  auto res = cli.Post("/api/v1/auth/refresh", body.dump(), "application/json");
+  if (!res || res->status != 200) {
+    if (error_out) *error_out = ExtractError(res);
+    return std::nullopt;
+  }
+  const auto j = json::parse(res->body, nullptr, false);
+  if (!j.is_object() || !j.contains("access_token")) return std::nullopt;
+  AuthSession sess;
+  sess.access_token = j.value("access_token", std::string());
+  sess.refresh_token = j.value("refresh_token", std::string());
+  if (j.contains("user") && j["user"].is_object()) {
+    sess.user_id = j["user"].value("id", int64_t{0});
+    sess.username = j["user"].value("username", std::string());
+    sess.role = j["user"].value("role", std::string());
+  }
+  access_token_ = sess.access_token;
+  return sess;
+}
+
+bool HubClient::Logout(const std::string& refresh_token,
+                       std::string* error_out) {
+  httplib::Client cli(hub_url_);
+  ConfigureClient(cli, hub_url_, custom_ca_pem_, leaf_spki_pin_hex_);
+  const json body = {{"refresh_token", refresh_token}};
+  auto res = cli.Post("/api/v1/auth/logout", AuthHeaders(access_token_),
+                      body.dump(), "application/json");
+  access_token_.clear();
+  if (!res || res->status != 200) {
+    if (error_out) *error_out = ExtractError(res);
+    return false;
+  }
+  return true;
+}
+
+std::vector<HubDevice> HubClient::ListDevices(
+    std::string* error_out, const std::string& exclude_machine_id,
+    const std::string& exclude_device_id) {
   std::vector<HubDevice> devices;
   httplib::Client cli(hub_url_);
   ConfigureClient(cli, hub_url_, custom_ca_pem_, leaf_spki_pin_hex_);
-  auto res = cli.Get("/api/v1/devices", AuthHeaders(access_token_));
+  std::string path = "/api/v1/devices";
+  std::string sep = "?";
+  if (!exclude_machine_id.empty()) {
+    path += sep + "exclude_machine_id=" + UrlEncodePathSegment(exclude_machine_id);
+    sep = "&";
+  }
+  if (!exclude_device_id.empty()) {
+    path += sep + "exclude_device_id=" + UrlEncodePathSegment(exclude_device_id);
+  }
+  auto res = cli.Get(path, AuthHeaders(access_token_));
   if (!res || res->status != 200) {
     if (error_out) *error_out = ExtractError(res);
     return devices;
@@ -387,6 +442,7 @@ bool HubClient::RegisterDevice(const HubDevice& device,
   json body = {
       {"device_id", device.device_id},
       {"pubkey_ed25519", effective_pubkey},
+      {"machine_id", device.machine_id},
       {"alias", device.alias},
       {"os_type", device.os_type},
       {"os_version", device.os_version},

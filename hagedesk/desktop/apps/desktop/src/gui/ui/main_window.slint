@@ -453,10 +453,17 @@ export component MainWindow inherits Window {
     in-out property <int> hage-selected-index: 0;
     in property <[HageQuickAppItem]> hage-quick-apps;
     in property <[HageTunnelItem]> hage-tunnel-rules;
+    in property <string> hage-local-machine-id: "";
     in property <string> hage-account-username: "";
+    in property <string> hage-account-role: "";
+    in property <bool> hage-auth-busy: false;
+    in property <bool> hage-device-bound: false;
     in property <string> hage-server-label: "desk.hage.pw";
     in property <string> hage-status-toast: "";
     in property <string> hage-hub-feedback: "";
+    in property <bool> hage-hub-feedback-error: false;
+    in property <string> hage-server-feedback: "";
+    in property <bool> hage-server-feedback-error: false;
     in property <string> hage-bind-code: "";
     in-out property <bool> hage-terminal-open: false;
     in property <string> hage-terminal-target: "";
@@ -478,6 +485,9 @@ export component MainWindow inherits Window {
     callback hage-apply-token(string);
     callback hage-login(string, string);
     callback hage-register(string, string, string);
+    callback hage-logout();
+    callback hage-copy-machine-id();
+    callback hage-clear-hub-feedback();
     callback hage-gen-bind();
     callback hage-bind-self(string);
     callback hage-refresh-devices();
@@ -1592,15 +1602,22 @@ export component MainWindow inherits Window {
             selected-index <=> root.hage-selected-index;
             local-id: root.local-id;
             local-password: root.local-password;
+            local-machine-id: root.hage-local-machine-id;
             server-label: root.hage-server-label;
             signal-online: root.signal-connected;
             account-username: root.hage-account-username;
+            account-role: root.hage-account-role;
+            auth-busy: root.hage-auth-busy;
+            device-bound: root.hage-device-bound;
             status-toast: root.hage-status-toast;
             update-available: root.update-available;
             controller-count: root.controllers.length;
             quick-apps: root.hage-quick-apps;
             generated-bind-code: root.hage-bind-code;
             hub-feedback: root.hage-hub-feedback;
+            hub-feedback-error: root.hage-hub-feedback-error;
+            server-feedback: root.hage-server-feedback;
+            server-feedback-error: root.hage-server-feedback-error;
             ip-direct-enabled: root.ip-direct-enabled;
             lan-listening: root.lan-listening;
             lan-listener-address: root.lan-listener-address;
@@ -1627,10 +1644,13 @@ export component MainWindow inherits Window {
             connect-direct-id(id) => { root.connect-requested(id); }
             copy-local-id() => { root.copy-local-id(); }
             copy-local-password() => { root.copy-password(root.local-password); }
+            copy-machine-id() => { root.hage-copy-machine-id(); }
             refresh-local-password() => { root.refresh-password(); }
             apply-server-token(tok) => { root.hage-apply-token(tok); }
             hub-login(u, p) => { root.hage-login(u, p); }
             hub-register(u, p, inv) => { root.hage-register(u, p, inv); }
+            hub-logout() => { root.hage-logout(); }
+            clear-hub-feedback() => { root.hage-clear-hub-feedback(); }
             generate-bind-code() => { root.hage-gen-bind(); }
             bind-this-device(code) => { root.hage-bind-self(code); }
             refresh-hub-devices() => { root.hage-refresh-devices(); }

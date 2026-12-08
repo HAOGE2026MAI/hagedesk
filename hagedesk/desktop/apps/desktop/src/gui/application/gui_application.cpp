@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "credential_store.h"
 #include "crossdesk_ui.h"
 #include "fa_solid_900.h"
 #include "features/about/about_catalog.h"
@@ -66,6 +67,7 @@
 #include "rendering/slint_video_presenter.h"
 #include "rendering/video_geometry.h"
 #include "rendering/video_frame_diagnostics.h"
+#include "hagedesk/machine_identity.h"
 #include "hagedesk/server_bootstrap.h"
 #include "hagedesk/wol_sender.h"
 #include "runtime/privacy_control_state.h"
@@ -1575,6 +1577,10 @@ int GuiApplication::Run(bool login_launch) {
                                      "announcement_reads");
   if (!config_center_)
     config_center_ = std::make_unique<ConfigCenter>(cache_path_ + "/config.ini");
+  local_machine_id_ = hagedesk::GetMachineId();
+  hagedesk::PrepareMachineIdentityStorage(path_manager_->GetConfigPath(),
+                                          path_manager_->GetCachePath(),
+                                          local_machine_id_);
 #if defined(__linux__) && !defined(__OHOS__)
   if (config_center_->IsIpDirectOnly() &&
       (HeadlessConsole::Instance().active() || std::getenv("CROSSDESK_HEADLESS_ACTIVE"))) {
@@ -1625,6 +1631,9 @@ int GuiApplication::Run(bool login_launch) {
   }
 #endif
   InitializeTrustedDevices(path_manager_->GetConfigPath() / "trusted-devices");
+  hagedesk::BackupMachineIdentityFiles(path_manager_->GetConfigPath(),
+                                       path_manager_->GetCachePath(),
+                                       local_machine_id_);
 #ifdef __APPLE__
   StartMacPermissionMigration(false);
 #endif
@@ -2025,7 +2034,10 @@ void GuiApplication::InitializeUi() {
   ui_->main->set_hage_devices(ui_->hage_devices_model);
   ui_->main->set_hage_quick_apps(ui_->hage_quick_apps_model);
   ui_->main->set_hage_tunnel_rules(ui_->hage_tunnel_model);
+  ui_->main->set_hage_local_machine_id(
+      UiText(hagedesk::FormatShortMachineId(local_machine_id_)));
   BindHageDeskCallbacks();
+  RestoreHubSessionAsync();
   InitializeSystemTray();
   UpdateLocalization();
   SyncMainWindow();
@@ -7437,6 +7449,12 @@ void GuiApplication::ConnectFromUi(const std::string& input) {
         UiText(localization::Literal("请输入有效的 9 位设备 ID", localization_language_index_)));
     return;
   }
+  if (IsSelfDevice(remote_id)) {
+    const std::string msg = "不能远程连接本机设备";
+    ui_->main->set_connection_input_error(UiText(msg));
+    ShowHageToast(msg);
+    return;
+  }
   ui_->main->set_connection_input_error("");
   session_reconnect_trackers_.erase(remote_id);
   if (auto existing = FindRemoteSession(remote_id);
@@ -8393,6 +8411,8 @@ bool GuiApplication::AddGalleryDevice(const std::string& input,
     id = gallery::Workspace::NormalizeId(input);
     if (!gallery::Workspace::ValidId(id))
       return error("请输入有效的 9 位设备 ID");
+    if (IsSelfDevice(id))
+      return error("不能添加本机设备");
     if (password.empty() || password.size() > 6 ||
         password.find_first_not_of(
             "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") !=
@@ -9905,6 +9925,10 @@ void GuiApplication::ConnectHageDevice(const std::string& raw_id, bool view_only
     ShowHageToast("请先选择一台设备或输入有效设备码");
     return;
   }
+  if (IsSelfDevice(device_id)) {
+    ShowHageToast("不能远程连接本机设备");
+    return;
+  }
   session_reconnect_trackers_.erase(device_id);
   if (auto existing = FindRemoteSession(device_id);
       existing && !existing->closing_ && existing->connection_established_) {
@@ -9956,44 +9980,228 @@ void GuiApplication::ConnectHageDevice(const std::string& raw_id, bool view_only
   }
 }
 
-void GuiApplication::RefreshHubDevicesAsync() {
-  if (!ui_ || !hage_async_state_) return;
+namespace {
+std::string HubSessionCredentialTarget(const std::string& hub_url) {
+  std::string digest = Thumbnail::Digest(hub_url.empty() ? "default" : hub_url);
+  if (digest.size() > 16) digest.resize(16);
+  return "HageDesk.HubSession." + digest;
+}
+}  // namespace
+
+void GuiApplication::SaveHubSession(const std::string& hub_url,
+                                    const std::string& username,
+                                    const std::string& refresh_token,
+                                    const std::string& vault_secret) {
+  if (hub_url.empty() || username.empty() || refresh_token.empty()) return;
+  if (!credential_store::Available(credential_store::Purpose::Connection)) return;
+  credential_store::Secret secret;
+  nlohmann::json payload = {
+      {"u", username},
+      {"r", refresh_token},
+      {"s", vault_secret},
+  };
+  secret.text = payload.dump();
+  if (!credential_store::Save(credential_store::Purpose::Connection,
+                              HubSessionCredentialTarget(hub_url), secret)) {
+    LOG_WARN("Could not persist Hub login session in system credential store");
+  }
+}
+
+void GuiApplication::ClearHubSession(const std::string& hub_url) {
+  if (hub_url.empty()) return;
+  if (!credential_store::Available(credential_store::Purpose::Connection)) return;
+  credential_store::Remove(credential_store::Purpose::Connection,
+                           HubSessionCredentialTarget(hub_url));
+}
+
+void GuiApplication::RestoreHubSessionAsync() {
+  if (!ui_ || !hage_async_state_ || hub_session_restore_attempted_) return;
+  hub_session_restore_attempted_ = true;
+  std::string hub_url;
+  {
+    std::lock_guard<std::mutex> lock(hage_async_state_->hub_config_mutex);
+    hub_url = hage_async_state_->hub_url;
+  }
+  if (hub_url.empty() ||
+      !credential_store::Available(credential_store::Purpose::Connection)) {
+    return;
+  }
+  credential_store::ScopedAccess access(
+      credential_store::ScopedAccess::Mode::Background);
+  credential_store::Secret stored;
+  bool missing = false;
+  if (!credential_store::Load(credential_store::Purpose::Connection,
+                              HubSessionCredentialTarget(hub_url), stored,
+                              &missing)) {
+    return;
+  }
+  const auto j = nlohmann::json::parse(stored.text, nullptr, false);
+  if (!j.is_object()) return;
+  const std::string saved_refresh = j.value("r", std::string());
+  const std::string saved_secret = j.value("s", std::string());
+  if (saved_refresh.empty()) return;
+
+  hub_auth_busy_ = true;
+  ui_->main->set_hage_auth_busy(true);
   auto async_state = hage_async_state_;
   GuiApplication* app = this;
-  std::thread([async_state, app]() {
+  std::thread([async_state, app, saved_refresh, saved_secret]() {
+    if (async_state->shutting_down.load(std::memory_order_acquire)) return;
+    std::string err;
+    std::string req_url;
+    auto cli = async_state->MakeClientSnapshot(&req_url);
+    auto auth = cli.RefreshSession(saved_refresh, &err);
+    if (auth) {
+      async_state->UpdateTokensIfSameUrl(req_url, auth->access_token,
+                                         auth->refresh_token);
+    }
+    if (async_state->shutting_down.load(std::memory_order_acquire)) return;
+    async_state->PostUiTask([app, auth, err, req_url, saved_secret]() {
+      app->hub_auth_busy_ = false;
+      if (!app->ui_) return;
+      app->ui_->main->set_hage_auth_busy(false);
+      if (!auth) {
+        // Clear persisted token only if server explicitly rejected it; preserve
+        // across transient network/offline boots.
+        if (err.find("invalid") != std::string::npos ||
+            err.find("expired") != std::string::npos ||
+            err.find("unavailable") != std::string::npos ||
+            err.find("HTTP 401") != std::string::npos ||
+            err.find("HTTP 403") != std::string::npos) {
+          app->ClearHubSession(req_url);
+        }
+        return;
+      }
+      {
+        std::lock_guard<std::mutex> lock(app->hub_devices_mutex_);
+        app->hub_account_username_ = auth->username;
+        app->hub_account_role_ = auth->role;
+        app->hub_account_secret_ = saved_secret;
+      }
+      app->SaveHubSession(req_url, auth->username, auth->refresh_token,
+                          saved_secret);
+      app->ui_->main->set_hage_account_username(UiText(auth->username));
+      app->ui_->main->set_hage_account_role(UiText(auth->role));
+      app->ui_->main->set_hage_hub_feedback("");
+      app->ui_->main->set_hage_hub_feedback_error(false);
+      app->hub_device_bound_ = false;
+      app->ui_->main->set_hage_device_bound(false);
+      app->hub_devices_revision_.fetch_add(1, std::memory_order_relaxed);
+      app->RegisterThisDeviceToHubAsync({}, true);
+      app->RefreshHubDevicesAsync(true);
+    });
+  }).detach();
+}
+
+void GuiApplication::LogoutHubAccountAsync() {
+  if (!ui_ || !hage_async_state_) return;
+  std::string hub_url;
+  std::string refresh_token;
+  auto cli = hage_async_state_->MakeClientSnapshot(&hub_url, &refresh_token);
+  hage_async_state_->ClearTokens();
+  ClearHubSession(hub_url);
+
+  {
+    std::lock_guard<std::mutex> lock(hub_devices_mutex_);
+    hub_account_username_.clear();
+    hub_account_role_.clear();
+    hub_account_secret_.clear();
+    hub_devices_.clear();
+  }
+  hub_device_bound_ = false;
+  hub_device_register_inflight_ = false;
+  hub_registered_device_id_.clear();
+  hub_registered_password_snapshot_.clear();
+  hub_next_device_refresh_ = {};
+  if (!hub_presence_ids_.empty()) {
+    hub_presence_ids_.clear();
+    need_to_send_recent_connections_ = true;
+  }
+  hub_devices_revision_.fetch_add(1, std::memory_order_relaxed);
+
+  ui_->main->set_hage_account_username("");
+  ui_->main->set_hage_account_role("");
+  ui_->main->set_hage_device_bound(false);
+  ui_->main->set_hage_bind_code("");
+  ui_->main->set_hage_hub_feedback("");
+  ui_->main->set_hage_hub_feedback_error(false);
+  ShowHageToast("已退出登录");
+
+  if (!refresh_token.empty()) {
+    auto async_state = hage_async_state_;
+    std::thread([async_state, cli = std::move(cli), refresh_token]() mutable {
+      if (async_state->shutting_down.load(std::memory_order_acquire)) return;
+      cli.Logout(refresh_token);
+    }).detach();
+  }
+}
+
+void GuiApplication::RefreshHubDevicesAsync(bool silent) {
+  if (!ui_ || !hage_async_state_) return;
+  const std::string exclude_machine = local_machine_id_;
+  const std::string exclude_device = CompactPeerId(std::string(client_id_));
+  hub_next_device_refresh_ =
+      std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  auto async_state = hage_async_state_;
+  GuiApplication* app = this;
+  std::thread([async_state, app, silent, exclude_machine, exclude_device]() {
     if (async_state->shutting_down.load(std::memory_order_acquire)) return;
     std::string err;
     auto cli = async_state->MakeClientSnapshot();
-    std::vector<hagedesk::HubDevice> list = cli.ListDevices(&err);
+    std::vector<hagedesk::HubDevice> list =
+        cli.ListDevices(&err, exclude_machine, exclude_device);
     if (async_state->shutting_down.load(std::memory_order_acquire)) return;
     if (err.empty()) {
-      async_state->PostUiTask([app, list = std::move(list)]() mutable {
+      async_state->PostUiTask([app, list = std::move(list), silent]() mutable {
+        std::vector<std::string> next_presence;
+        next_presence.reserve(list.size());
+        for (const auto& d : list) {
+          const std::string cid = CompactPeerId(d.device_id);
+          if (!cid.empty() && !app->IsSelfDevice(cid, d.machine_id) &&
+              gallery::Workspace::ValidId(cid)) {
+            next_presence.push_back(cid);
+          }
+        }
         {
           std::lock_guard<std::mutex> lock(app->hub_devices_mutex_);
           app->hub_devices_ = std::move(list);
         }
+        if (app->hub_presence_ids_ != next_presence) {
+          app->hub_presence_ids_ = std::move(next_presence);
+          app->need_to_send_recent_connections_ = true;
+        }
         app->hub_devices_revision_.fetch_add(1, std::memory_order_relaxed);
-        app->ShowHageToast("设备列表已与 Hub 同步");
+        if (!silent) {
+          app->ShowHageToast("设备列表已与账号同步");
+        }
       });
-    } else {
+    } else if (!silent) {
       async_state->PostUiTask([app, err]() {
         if (app->ui_) {
           app->ui_->main->set_hage_hub_feedback(UiText("同步失败: " + err));
+          app->ui_->main->set_hage_hub_feedback_error(true);
         }
       });
     }
   }).detach();
 }
 
-void GuiApplication::RegisterThisDeviceToHubAsync(const std::string& bind_code) {
+void GuiApplication::RegisterThisDeviceToHubAsync(const std::string& bind_code,
+                                                  bool silent) {
   if (!ui_ || !hage_async_state_) return;
   const std::string my_id = CompactPeerId(std::string(client_id_));
   if (my_id.empty()) {
-    ShowHageToast("本机尚未获取设备码，请稍候重试");
+    if (!silent) {
+      ShowHageToast("本机尚未获取设备码，就绪后将自动绑定");
+    }
     return;
   }
+  if (bind_code.empty() && hub_device_register_inflight_) return;
+  if (bind_code.empty()) hub_device_register_inflight_ = true;
+
   hagedesk::HubDevice self_dev;
   self_dev.device_id = my_id;
+  self_dev.machine_id = local_machine_id_;
 #ifdef _WIN32
   char host_buf[256] = {};
   DWORD host_len = sizeof(host_buf);
@@ -10014,29 +10222,45 @@ void GuiApplication::RegisterThisDeviceToHubAsync(const std::string& bind_code) 
     std::lock_guard<std::mutex> lock(hage_async_state_->gpu_mutex);
     self_dev.gpu_name = hage_async_state_->probe_primary_gpu;
   }
+  const std::string pw_snapshot(password_saved_);
   {
     std::lock_guard<std::mutex> lock(hub_devices_mutex_);
-    if (!hub_account_secret_.empty() && std::strlen(password_saved_) > 0) {
+    if (!hub_account_secret_.empty() && !pw_snapshot.empty()) {
       self_dev.encrypted_password = hagedesk::HubClient::EncryptVaultPassword(
-          hub_account_secret_, my_id, std::string(password_saved_));
+          hub_account_secret_, my_id, pw_snapshot);
     }
+  }
+  std::string pubkey_hex;
+  if (trusted_devices_ && !trusted_devices_->PublicKey().empty() &&
+      trusted_devices_->PublicKey().size() <= 128) {
+    pubkey_hex = trusted_devices_->PublicKey();
   }
   auto async_state = hage_async_state_;
   GuiApplication* app = this;
-  std::thread([async_state, app, self_dev, bind_code]() {
+  std::thread([async_state, app, self_dev, pubkey_hex, bind_code, silent,
+               my_id, pw_snapshot]() {
     if (async_state->shutting_down.load(std::memory_order_acquire)) return;
     std::string err;
     auto cli = async_state->MakeClientSnapshot();
-    const bool ok = cli.RegisterDevice(self_dev, "", bind_code, &err);
+    const bool ok = cli.RegisterDevice(self_dev, pubkey_hex, bind_code, &err);
     if (async_state->shutting_down.load(std::memory_order_acquire)) return;
-    async_state->PostUiTask([app, ok, err]() {
+    async_state->PostUiTask([app, ok, err, bind_code, silent, my_id, pw_snapshot]() {
+      if (bind_code.empty()) app->hub_device_register_inflight_ = false;
       if (!app->ui_) return;
       if (ok) {
-        app->ui_->main->set_hage_hub_feedback(UiText("本机已绑定到账号并加密托管密码"));
-        app->ShowHageToast("本机已绑定到账号");
-        app->RefreshHubDevicesAsync();
-      } else {
+        app->hub_device_bound_ = true;
+        app->hub_registered_device_id_ = my_id;
+        app->hub_registered_password_snapshot_ = pw_snapshot;
+        app->ui_->main->set_hage_device_bound(true);
+        if (!silent) {
+          app->ui_->main->set_hage_hub_feedback(UiText("本机已绑定到当前账号"));
+          app->ui_->main->set_hage_hub_feedback_error(false);
+          app->ShowHageToast("本机已绑定到账号");
+        }
+        app->RefreshHubDevicesAsync(true);
+      } else if (!silent) {
         app->ui_->main->set_hage_hub_feedback(UiText("绑定失败: " + err));
+        app->ui_->main->set_hage_hub_feedback_error(true);
       }
     });
   }).detach();
@@ -10053,6 +10277,10 @@ void GuiApplication::BindHageDeskCallbacks() {
   main->on_hage_open_files([this](slint::SharedString raw_id) {
     const std::string id = CompactPeerId(std::string(raw_id));
     if (id.empty()) return;
+    if (IsSelfDevice(id)) {
+      ShowHageToast("不能远程连接本机设备");
+      return;
+    }
     if (auto s = FindRemoteSession(id);
         s && !s->closing_ && s->connection_established_) {
       OpenFileManager(id);
@@ -10067,6 +10295,10 @@ void GuiApplication::BindHageDeskCallbacks() {
       [this](slint::SharedString raw_id, slint::SharedString shell) {
         const std::string id = CompactPeerId(std::string(raw_id));
         if (id.empty()) return;
+        if (IsSelfDevice(id)) {
+          ShowHageToast("不能远程连接本机设备");
+          return;
+        }
         const std::string sh = std::string(shell).empty() ? "cmd" : std::string(shell);
         active_terminal_remote_id_ = id;
         active_terminal_session_id_ = "term-" + id;
@@ -10125,6 +10357,10 @@ void GuiApplication::BindHageDeskCallbacks() {
   main->on_hage_open_tunnel([this](slint::SharedString raw_id) {
     const std::string id = CompactPeerId(std::string(raw_id));
     if (id.empty()) return;
+    if (IsSelfDevice(id)) {
+      ShowHageToast("不能远程连接本机设备");
+      return;
+    }
     active_tunnel_remote_id_ = id;
     ui_->main->set_hage_tunnel_target(UiText(SessionDisplayName(id)));
     ui_->main->set_hage_tunnel_open(true);
@@ -10291,6 +10527,10 @@ void GuiApplication::BindHageDeskCallbacks() {
         const std::string id = CompactPeerId(std::string(raw_id));
         const std::string command = std::string(cmd);
         if (id.empty() || command.empty()) return;
+        if (IsSelfDevice(id)) {
+          ShowHageToast("不能远程连接本机设备");
+          return;
+        }
         const nlohmann::json msg = {
             {"type", "hage_quick_launch"},
             {"command", command},
@@ -10311,7 +10551,8 @@ void GuiApplication::BindHageDeskCallbacks() {
     std::string err;
     auto prof = hagedesk::ParseAndVerifyServerToken(std::string(tok), &err);
     if (!prof) {
-      ui_->main->set_hage_hub_feedback(UiText("口令校验失败: " + err));
+      ui_->main->set_hage_server_feedback(UiText("口令校验失败: " + err));
+      ui_->main->set_hage_server_feedback_error(true);
       return;
     }
     if (!config_center_) return;
@@ -10322,7 +10563,25 @@ void GuiApplication::BindHageDeskCallbacks() {
       hage_async_state_->hub_ca_pem = prof->ca_pem;
       hage_async_state_->hub_pin_hex = prof->leaf_spki_pin_hex;
       hage_async_state_->hub_access_token.clear();
+      hage_async_state_->hub_refresh_token.clear();
     }
+    // Reset active account state when switching servers and try restoring any
+    // saved session for the newly selected Hub server.
+    {
+      std::lock_guard<std::mutex> lock(hub_devices_mutex_);
+      hub_account_username_.clear();
+      hub_account_role_.clear();
+      hub_account_secret_.clear();
+      hub_devices_.clear();
+    }
+    hub_device_bound_ = false;
+    hub_registered_device_id_.clear();
+    hub_registered_password_snapshot_.clear();
+    hub_session_restore_attempted_ = false;
+    hub_devices_revision_.fetch_add(1, std::memory_order_relaxed);
+    ui_->main->set_hage_account_username("");
+    ui_->main->set_hage_account_role("");
+    ui_->main->set_hage_device_bound(false);
     // Never let an arbitrary third-party server token redirect official update downloads.
     if (prof->hub_url == "https://desk.hage.pw:8443" ||
         prof->hub_url.rfind("https://desk.hage.pw:8443/", 0) == 0 ||
@@ -10333,20 +10592,28 @@ void GuiApplication::BindHageDeskCallbacks() {
     settings_.Save();
     ApplySettingsFromConfig(true);
     ui_->main->set_hage_server_label(UiText(prof->signal_host));
-    ui_->main->set_hage_hub_feedback(
+    ui_->main->set_hage_server_feedback(
         UiText("已切换到服务器「" + prof->name + "」(" + prof->signal_host + ")"));
+    ui_->main->set_hage_server_feedback_error(false);
     ShowHageToast("已零配置切换到服务器: " + prof->name);
+    RestoreHubSessionAsync();
   });
 
   main->on_hage_login([this](slint::SharedString user, slint::SharedString pass) {
-    const std::string u = std::string(user);
+    if (hub_auth_busy_) return;
+    const std::string u = Trim(std::string(user));
     const std::string p = std::string(pass);
     if (u.empty() || p.empty()) {
-      ui_->main->set_hage_hub_feedback(UiText("请输入用户名和密码"));
+      ui_->main->set_hage_hub_feedback(UiText("请输入账号和密码"));
+      ui_->main->set_hage_hub_feedback_error(true);
       return;
     }
     auto async_state = hage_async_state_;
     if (!async_state) return;
+    hub_auth_busy_ = true;
+    ui_->main->set_hage_auth_busy(true);
+    ui_->main->set_hage_hub_feedback("");
+    ui_->main->set_hage_hub_feedback_error(false);
     GuiApplication* app = this;
     std::thread([async_state, app, u, p]() {
       if (async_state->shutting_down.load(std::memory_order_acquire)) return;
@@ -10355,38 +10622,57 @@ void GuiApplication::BindHageDeskCallbacks() {
       auto cli = async_state->MakeClientSnapshot(&req_url);
       std::optional<hagedesk::AuthSession> auth = cli.Login(u, p, &err);
       if (auth) {
-        async_state->UpdateAccessTokenIfSameUrl(req_url, auth->access_token);
+        async_state->UpdateTokensIfSameUrl(req_url, auth->access_token,
+                                           auth->refresh_token);
       }
       if (async_state->shutting_down.load(std::memory_order_acquire)) return;
-      async_state->PostUiTask([app, auth, err, p]() {
+      async_state->PostUiTask([app, auth, err, p, req_url]() {
+        app->hub_auth_busy_ = false;
         if (!app->ui_) return;
+        app->ui_->main->set_hage_auth_busy(false);
         if (!auth) {
           app->ui_->main->set_hage_hub_feedback(UiText("登录失败: " + err));
+          app->ui_->main->set_hage_hub_feedback_error(true);
           return;
         }
         {
           std::lock_guard<std::mutex> lock(app->hub_devices_mutex_);
           app->hub_account_username_ = auth->username;
+          app->hub_account_role_ = auth->role;
           app->hub_account_secret_ = p;
         }
+        app->SaveHubSession(req_url, auth->username, auth->refresh_token, p);
+        app->hub_device_bound_ = false;
+        app->ui_->main->set_hage_device_bound(false);
         app->ui_->main->set_hage_account_username(UiText(auth->username));
-        app->ui_->main->set_hage_hub_feedback(UiText("欢迎回来，" + auth->username));
-        app->RegisterThisDeviceToHubAsync();
+        app->ui_->main->set_hage_account_role(UiText(auth->role));
+        app->ui_->main->set_hage_hub_feedback("");
+        app->ui_->main->set_hage_hub_feedback_error(false);
+        app->hub_devices_revision_.fetch_add(1, std::memory_order_relaxed);
+        app->ShowHageToast("已登录账号: " + auth->username);
+        app->RegisterThisDeviceToHubAsync({}, true);
+        app->RefreshHubDevicesAsync(true);
       });
     }).detach();
   });
 
   main->on_hage_register([this](slint::SharedString user, slint::SharedString pass,
                                 slint::SharedString invite) {
-    const std::string u = std::string(user);
+    if (hub_auth_busy_) return;
+    const std::string u = Trim(std::string(user));
     const std::string p = std::string(pass);
-    const std::string inv = std::string(invite);
+    const std::string inv = Trim(std::string(invite));
     if (u.empty() || p.size() < 6) {
-      ui_->main->set_hage_hub_feedback(UiText("用户名不能为空且密码至少 6 位"));
+      ui_->main->set_hage_hub_feedback(UiText("账号不能为空且密码至少 6 位"));
+      ui_->main->set_hage_hub_feedback_error(true);
       return;
     }
     auto async_state = hage_async_state_;
     if (!async_state) return;
+    hub_auth_busy_ = true;
+    ui_->main->set_hage_auth_busy(true);
+    ui_->main->set_hage_hub_feedback("");
+    ui_->main->set_hage_hub_feedback_error(false);
     GuiApplication* app = this;
     std::thread([async_state, app, u, p, inv]() {
       if (async_state->shutting_down.load(std::memory_order_acquire)) return;
@@ -10395,25 +10681,54 @@ void GuiApplication::BindHageDeskCallbacks() {
       auto cli = async_state->MakeClientSnapshot(&req_url);
       std::optional<hagedesk::AuthSession> auth = cli.Register(u, p, inv, &err);
       if (auth) {
-        async_state->UpdateAccessTokenIfSameUrl(req_url, auth->access_token);
+        async_state->UpdateTokensIfSameUrl(req_url, auth->access_token,
+                                           auth->refresh_token);
       }
       if (async_state->shutting_down.load(std::memory_order_acquire)) return;
-      async_state->PostUiTask([app, auth, err, p]() {
+      async_state->PostUiTask([app, auth, err, p, req_url]() {
+        app->hub_auth_busy_ = false;
         if (!app->ui_) return;
+        app->ui_->main->set_hage_auth_busy(false);
         if (!auth) {
           app->ui_->main->set_hage_hub_feedback(UiText("注册失败: " + err));
+          app->ui_->main->set_hage_hub_feedback_error(true);
           return;
         }
         {
           std::lock_guard<std::mutex> lock(app->hub_devices_mutex_);
           app->hub_account_username_ = auth->username;
+          app->hub_account_role_ = auth->role;
           app->hub_account_secret_ = p;
         }
+        app->SaveHubSession(req_url, auth->username, auth->refresh_token, p);
+        app->hub_device_bound_ = false;
+        app->ui_->main->set_hage_device_bound(false);
         app->ui_->main->set_hage_account_username(UiText(auth->username));
-        app->ui_->main->set_hage_hub_feedback(UiText("注册并登录成功: " + auth->username));
-        app->RegisterThisDeviceToHubAsync();
+        app->ui_->main->set_hage_account_role(UiText(auth->role));
+        app->ui_->main->set_hage_hub_feedback("");
+        app->ui_->main->set_hage_hub_feedback_error(false);
+        app->hub_devices_revision_.fetch_add(1, std::memory_order_relaxed);
+        app->ShowHageToast("注册并登录成功: " + auth->username);
+        app->RegisterThisDeviceToHubAsync({}, true);
+        app->RefreshHubDevicesAsync(true);
       });
     }).detach();
+  });
+
+  main->on_hage_logout([this]() { LogoutHubAccountAsync(); });
+
+  main->on_hage_copy_machine_id([this]() {
+    const std::string formatted = hagedesk::FormatShortMachineId(local_machine_id_);
+    if (!formatted.empty()) {
+      clipboard_.SetLocalTextWithoutSync(formatted);
+      ShowHageToast("本机唯一识别码已复制: " + formatted);
+    }
+  });
+
+  main->on_hage_clear_hub_feedback([this]() {
+    if (!ui_) return;
+    ui_->main->set_hage_hub_feedback("");
+    ui_->main->set_hage_hub_feedback_error(false);
   });
 
   main->on_hage_gen_bind([this]() {
@@ -10433,17 +10748,18 @@ void GuiApplication::BindHageDeskCallbacks() {
           app->clipboard_.SetLocalTextWithoutSync(*code);
           app->ShowHageToast("6位绑定码已复制: " + *code);
         } else {
-          app->ui_->main->set_hage_hub_feedback(UiText("请先登录账号再生成绑定码: " + err));
+          app->ui_->main->set_hage_hub_feedback(UiText("生成绑定码失败: " + err));
+          app->ui_->main->set_hage_hub_feedback_error(true);
         }
       });
     }).detach();
   });
 
   main->on_hage_bind_self([this](slint::SharedString code) {
-    RegisterThisDeviceToHubAsync(std::string(code));
+    RegisterThisDeviceToHubAsync(Trim(std::string(code)), false);
   });
 
-  main->on_hage_refresh_devices([this]() { RefreshHubDevicesAsync(); });
+  main->on_hage_refresh_devices([this]() { RefreshHubDevicesAsync(false); });
 }
 
 void GuiApplication::SyncHageDeskStage() {
@@ -10463,6 +10779,30 @@ void GuiApplication::SyncHageDeskStage() {
         ? config_center_->GetSignalServerHost()
         : config_center_->GetDefaultServerHost();
     main->set_hage_server_label(UiText(host.empty() ? "desk.hage.pw" : host));
+  }
+
+  // Keep this PC automatically registered to the active account whenever
+  // logged in and our 9-digit device code or access password becomes ready/changes,
+  // and periodically refresh the account's non-self device list.
+  const std::string local_cid = CompactPeerId(std::string(client_id_));
+  std::string logged_in_user;
+  {
+    std::lock_guard<std::mutex> lock(hub_devices_mutex_);
+    logged_in_user = hub_account_username_;
+  }
+  const bool logged_in = !logged_in_user.empty();
+  if (logged_in) {
+    const std::string pw_now(password_saved_);
+    if (!local_cid.empty() && !hub_device_register_inflight_ &&
+        (!hub_device_bound_ || hub_registered_device_id_ != local_cid ||
+         hub_registered_password_snapshot_ != pw_now)) {
+      RegisterThisDeviceToHubAsync({}, true);
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (hub_next_device_refresh_ != std::chrono::steady_clock::time_point{} &&
+        now >= hub_next_device_refresh_) {
+      RefreshHubDevicesAsync(true);
+    }
   }
 
   // Process deferred actions once target RemoteSession finishes handshake.
@@ -10552,11 +10892,14 @@ void GuiApplication::SyncHageDeskStage() {
   }
   std::ostringstream sig;
   sig << hub_devices_revision_.load(std::memory_order_relaxed) << '|'
+      << logged_in << '|' << local_cid << '|' << local_machine_id_ << '|'
       << ui_->recent_model_signature << '|' << current_sel_idx << '|'
       << ui_->hage_selected_device_id;
   for (const auto& d : hub_snapshot) {
-    sig << '|' << d.device_id << ':' << d.online << ':' << d.is_favorite << ':'
-        << d.quick_apps.size();
+    const std::string cid = CompactPeerId(d.device_id);
+    const bool live_online = d.online || device_presence_cache_.IsOnline(cid);
+    sig << '|' << d.device_id << ':' << d.machine_id << ':' << live_online
+        << ':' << d.is_favorite << ':' << d.quick_apps.size();
   }
   const std::string cur_sig = sig.str();
   if (cur_sig == ui_->hage_devices_signature) return;
@@ -10579,7 +10922,10 @@ void GuiApplication::SyncHageDeskStage() {
 
   for (const auto& d : hub_snapshot) {
     const std::string cid = CompactPeerId(d.device_id);
-    if (cid.empty() || !seen.insert(cid).second) continue;
+    // Never list the current computer itself in "我的设备".
+    if (cid.empty() || IsSelfDevice(cid, d.machine_id) || !seen.insert(cid).second) {
+      continue;
+    }
     ui::HageDeviceItem item{};
     item.device_id = UiText(cid);
     item.alias = UiText(d.alias.empty() ? cid : d.alias);
@@ -10592,18 +10938,23 @@ void GuiApplication::SyncHageDeskStage() {
     merged.push_back(std::move(item));
   }
 
-  for (const auto& [_, rec] : recent_connections_) {
-    if (!rec.controller_id.empty() || !rec.lan.address.empty()) continue;
-    const std::string cid = CompactPeerId(rec.remote_id);
-    if (cid.empty() || !seen.insert(cid).second) continue;
-    ui::HageDeviceItem item{};
-    item.device_id = UiText(cid);
-    item.alias = UiText(settings_.RecentConnectionDisplayName(rec));
-    item.os_type = UiText(HostPlatformName(rec.platform));
-    item.online = device_presence_cache_.IsOnline(cid);
-    item.is_favorite = ui_->hage_local_favorites.count(cid) > 0;
-    item.has_thumbnail = lookup_thumb(cid, item.thumbnail);
-    merged.push_back(std::move(item));
+  // When logged in, "我的设备" displays strictly ALL non-self devices under the
+  // active account (not unowned local history). When logged out, fall back to
+  // non-self recent connections.
+  if (!logged_in) {
+    for (const auto& [_, rec] : recent_connections_) {
+      if (!rec.controller_id.empty() || !rec.lan.address.empty()) continue;
+      const std::string cid = CompactPeerId(rec.remote_id);
+      if (cid.empty() || IsSelfDevice(cid) || !seen.insert(cid).second) continue;
+      ui::HageDeviceItem item{};
+      item.device_id = UiText(cid);
+      item.alias = UiText(settings_.RecentConnectionDisplayName(rec));
+      item.os_type = UiText(HostPlatformName(rec.platform));
+      item.online = device_presence_cache_.IsOnline(cid);
+      item.is_favorite = ui_->hage_local_favorites.count(cid) > 0;
+      item.has_thumbnail = lookup_thumb(cid, item.thumbnail);
+      merged.push_back(std::move(item));
+    }
   }
 
   std::stable_partition(
@@ -10644,11 +10995,14 @@ void GuiApplication::SyncHageDeskStage() {
 
   std::ostringstream final_sig;
   final_sig << hub_devices_revision_.load(std::memory_order_relaxed) << '|'
+            << logged_in << '|' << local_cid << '|' << local_machine_id_ << '|'
             << ui_->recent_model_signature << '|' << resolved_idx << '|'
             << ui_->hage_selected_device_id;
   for (const auto& d : hub_snapshot) {
-    final_sig << '|' << d.device_id << ':' << d.online << ':' << d.is_favorite
-              << ':' << d.quick_apps.size();
+    const std::string cid = CompactPeerId(d.device_id);
+    const bool live_online = d.online || device_presence_cache_.IsOnline(cid);
+    final_sig << '|' << d.device_id << ':' << d.machine_id << ':' << live_online
+              << ':' << d.is_favorite << ':' << d.quick_apps.size();
   }
   ui_->hage_devices_signature = final_sig.str();
 

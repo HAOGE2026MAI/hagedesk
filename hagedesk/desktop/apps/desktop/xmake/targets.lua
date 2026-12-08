@@ -307,6 +307,21 @@ function setup_targets()
         add_files("apps/desktop/tests/slint_ui_smoke_test.cpp")
         add_rules("crossdesk.slint_runtime")
 
+    target("machine_identity_test")
+        set_kind("binary")
+        set_languages("c++20")
+        set_default(false)
+        add_deps("rd_log", "private_file")
+        add_packages("openssl3")
+        add_includedirs("apps/desktop/src", "apps/desktop/src/hagedesk")
+        add_files("apps/desktop/tests/machine_identity_test.cpp",
+            "apps/desktop/src/hagedesk/machine_identity.cpp")
+        if is_os("windows") then
+            add_syslinks("Advapi32", "Shell32", "Ole32")
+        elseif is_os("macosx") then
+            add_frameworks("CoreFoundation", "IOKit")
+        end
+
     if is_os("linux") then
         target("linux_x11_capture_recovery_test")
             set_kind("binary")

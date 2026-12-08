@@ -32,6 +32,7 @@
 #include "features/gallery/gallery_workspace.h"
 #include "signal_server_settings.h"
 #include "network/lan/lan_identity.h"
+#include "hagedesk/machine_identity.h"
 #include "rd_log.h"
 #include "runtime/gui_runtime.h"
 
@@ -299,6 +300,14 @@ int SettingsManager::SaveLocked() {
   if (!WriteFileAtomically(owner_.cache_path_ + "/secure_cache.enc",
                            &cache_v1_, sizeof(cache_v1_))) {
     LOG_WARN("Failed to update legacy v1 credential cache");
+  }
+
+  if (owner_.path_manager_ && !owner_.local_machine_id_.empty() &&
+      (owner_.self_hosted_id_[0] != '\0' ||
+       owner_.client_id_with_password_[0] != '\0')) {
+    hagedesk::BackupMachineIdentityFiles(owner_.path_manager_->GetConfigPath(),
+                                         owner_.path_manager_->GetCachePath(),
+                                         owner_.local_machine_id_);
   }
 
   return owner_.PublishSharedIdentity() ? 0 : -1;

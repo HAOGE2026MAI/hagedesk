@@ -20,7 +20,7 @@ Self-hosted remote desktop suite (Windows Desktop client + MiniRTC media stack +
 
 ## Synced Local Commits
 
-- `hagedesk/desktop` (`hagedesk`): `8f9b608 (2026-12-08) chore(release): bump version to v1.1.2 and update release notes`
+- `hagedesk/desktop` (`hagedesk`): `18cd09e (2026-12-09) feat: standalone UU-style account panel, permanent machine_id, self-connect guard, and non-self device list (v1.1.3)`
 - `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `2d50995 (2026-12-08) fix(minirtc): avoid WMF HEVC timeout double-counting, enforce BWE relay ceiling, and verify SPKI cert validity/SAN`
 
 ## Excluded From GitHub Mirror

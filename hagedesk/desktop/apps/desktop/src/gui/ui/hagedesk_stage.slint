@@ -1,5 +1,6 @@
 import { ScrollView, LineEdit, TextEdit } from "std-widgets.slint";
 import { FontAwesomeIcons } from "common.slint";
+import { HageAccountPanel } from "hagedesk_account_panel.slint";
 
 export struct HageDeviceItem {
     device-id: string,
@@ -34,9 +35,13 @@ export component HageDeskStage inherits Rectangle {
     // Local device & server identity
     in property <string> local-id: "";
     in property <string> local-password: "";
+    in property <string> local-machine-id: "";
     in property <string> server-label: "desk.hage.pw";
     in property <bool> signal-online: false;
     in property <string> account-username: "";
+    in property <string> account-role: "";
+    in property <bool> auth-busy: false;
+    in property <bool> device-bound: false;
     in property <string> status-toast: "";
     in property <bool> update-available: false;
     in property <int> controller-count: 0;
@@ -44,9 +49,12 @@ export component HageDeskStage inherits Rectangle {
     // Quick-launch apps for selected device
     in property <[HageQuickAppItem]> quick-apps;
 
-    // Bind code & hub feedback
+    // Bind code & hub/server feedback
     in property <string> generated-bind-code: "";
     in property <string> hub-feedback: "";
+    in property <bool> hub-feedback-error: false;
+    in property <string> server-feedback: "";
+    in property <bool> server-feedback-error: false;
 
     // Live ConPTY remote terminal modal state
     in-out property <bool> terminal-open: false;
@@ -58,8 +66,9 @@ export component HageDeskStage inherits Rectangle {
     in property <string> tunnel-target-name: "";
     in property <[HageTunnelItem]> tunnel-rules;
 
-    // Account, LAN direct & zero-config server modal state
-    in-out property <bool> account-modal-open: false;
+    // Independent account popover, server switcher, quick-app & LAN modals
+    in-out property <bool> account-panel-open: false;
+    in-out property <bool> server-modal-open: false;
     in-out property <bool> quick-app-modal-open: false;
     in-out property <bool> device-more-open: false;
     in-out property <bool> lan-direct-modal-open: false;
@@ -80,10 +89,6 @@ export component HageDeskStage inherits Rectangle {
     private property <string> direct-id-draft: "";
     private property <string> lan-address-draft: "";
     private property <string> server-token-draft: "";
-    private property <string> login-user-draft: "";
-    private property <string> login-pass-draft: "";
-    private property <string> login-invite-draft: "";
-    private property <string> bind-code-draft: "";
     private property <string> terminal-cmd-draft: "";
     private property <string> tunnel-local-port-draft: "8080";
     private property <string> tunnel-remote-host-draft: "127.0.0.1";
@@ -109,10 +114,13 @@ export component HageDeskStage inherits Rectangle {
     callback connect-direct-id(string);              // (9-digit id)
     callback copy-local-id();
     callback copy-local-password();
+    callback copy-machine-id();
     callback refresh-local-password();
     callback apply-server-token(string);             // (hagedesk://srv/...)
     callback hub-login(string, string);              // (username, password)
     callback hub-register(string, string, string);   // (username, password, invite)
+    callback hub-logout();
+    callback clear-hub-feedback();
     callback generate-bind-code();
     callback bind-this-device(string);               // (bind_code)
     callback refresh-hub-devices();
@@ -192,11 +200,11 @@ export component HageDeskStage inherits Rectangle {
                     spacing: 8px;
                     alignment: end;
 
-                    // Server status & account pill
+                    // Server status & switcher pill (decoupled from account login)
                     Rectangle {
                         y: 9px;
                         height: 30px;
-                        width: hdr-srv-row.preferred-width + 20px;
+                        width: hdr-srv-row.preferred-width + 18px;
                         border-radius: 15px;
                         background: hdr-srv-touch.has-hover ? #e2e8f0 : #e9eef5;
                         hdr-srv-row := HorizontalLayout {
@@ -212,9 +220,7 @@ export component HageDeskStage inherits Rectangle {
                                 background: root.signal-online ? #22c55e : #f59e0b;
                             }
                             Text {
-                                text: root.account-username != ""
-                                    ? root.account-username + " · " + root.server-label
-                                    : root.server-label + " · 登录/切服";
+                                text: root.server-label;
                                 color: #334155;
                                 font-size: 12px;
                                 vertical-alignment: center;
@@ -222,7 +228,10 @@ export component HageDeskStage inherits Rectangle {
                         }
                         hdr-srv-touch := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { root.account-modal-open = true; }
+                            clicked => {
+                                root.account-panel-open = false;
+                                root.server-modal-open = true;
+                            }
                         }
                     }
 
@@ -254,6 +263,7 @@ export component HageDeskStage inherits Rectangle {
                         hdr-lan-touch := TouchArea {
                             mouse-cursor: pointer;
                             clicked => {
+                                root.account-panel-open = false;
                                 root.clear-lan-error();
                                 root.lan-direct-modal-open = true;
                             }
@@ -295,7 +305,59 @@ export component HageDeskStage inherits Rectangle {
                         }
                         hdr-about-touch := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { root.open-about(); }
+                            clicked => {
+                                root.account-panel-open = false;
+                                root.open-about();
+                            }
+                        }
+                    }
+
+                    // Independent Account Trigger (UU Remote top-right user icon & popover trigger)
+                    Rectangle {
+                        y: 9px;
+                        height: 30px;
+                        width: hdr-acct-row.preferred-width + 18px;
+                        border-radius: 15px;
+                        background: root.account-panel-open ? #dbeafe
+                                  : hdr-acct-touch.has-hover ? #e2e8f0
+                                  : root.account-username != "" ? #e9eef5 : #eff6ff;
+                        border-width: 1px;
+                        border-color: root.account-panel-open ? #93c5fd
+                                    : root.account-username != "" ? #d8e1ec : #bfdbfe;
+                        hdr-acct-row := HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            alignment: center;
+                            Rectangle {
+                                y: 5px;
+                                width: 20px;
+                                height: 20px;
+                                border-radius: 10px;
+                                background: root.account-username != "" ? #2563eb : white;
+                                Text {
+                                    text: FontAwesomeIcons.user;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    color: root.account-username != "" ? white : #2563eb;
+                                    font-size: 10px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: root.account-username != "" ? root.account-username : "登录";
+                                color: root.account-username != "" ? #0f172a : #1d4ed8;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        hdr-acct-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.account-panel-open = !root.account-panel-open;
+                            }
                         }
                     }
                 }
@@ -1171,7 +1233,7 @@ export component HageDeskStage inherits Rectangle {
 
                     // Card 1: 本机设备（被控端）- Fixed natural height, zero empty void!
                     Rectangle {
-                        height: 120px;
+                        height: 152px;
                         border-radius: 12px;
                         background: #f8fafc;
                         border-width: 1px;
@@ -1179,11 +1241,11 @@ export component HageDeskStage inherits Rectangle {
 
                         VerticalLayout {
                             alignment: start;
-                            padding-top: 16px;
-                            padding-bottom: 16px;
+                            padding-top: 14px;
+                            padding-bottom: 12px;
                             padding-left: 20px;
                             padding-right: 20px;
-                            spacing: 12px;
+                            spacing: 10px;
 
                             Text {
                                 height: 18px;
@@ -1261,12 +1323,42 @@ export component HageDeskStage inherits Rectangle {
                                     }
                                 }
                             }
+
+                            Rectangle { height: 1px; background: #e6ebf2; }
+
+                            // Permanent hardware-anchored machine unique ID strip
+                            HorizontalLayout {
+                                height: 22px;
+                                spacing: 8px;
+                                Text {
+                                    text: FontAwesomeIcons.shield-halved;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    color: #2563eb;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "本机唯一识别码: " + (root.local-machine-id != "" ? root.local-machine-id : "计算中...") + "（固定绑定硬件，重装不变）";
+                                    color: #64748b;
+                                    font-size: 11.5px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                Rectangle {
+                                    width: 44px; height: 22px; border-radius: 5px;
+                                    background: cpy-mid-card.has-hover ? #dbeafe : #eff6ff;
+                                    Text { text: "复制"; color: #2563eb; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                    cpy-mid-card := TouchArea { mouse-cursor: pointer; clicked => { root.copy-machine-id(); } }
+                                }
+                            }
                         }
                     }
 
                     // Card 2: 控制远端设备 - Compact natural height!
                     Rectangle {
-                        height: 102px;
+                        height: (!root.lan-direct-modal-open && root.lan-connect-error != "") ? 124px : 102px;
                         border-radius: 12px;
                         background: white;
                         border-width: 1px;
@@ -1275,10 +1367,10 @@ export component HageDeskStage inherits Rectangle {
                         VerticalLayout {
                             alignment: start;
                             padding-top: 16px;
-                            padding-bottom: 16px;
+                            padding-bottom: 14px;
                             padding-left: 20px;
                             padding-right: 20px;
-                            spacing: 12px;
+                            spacing: 10px;
 
                             Text {
                                 height: 18px;
@@ -1297,6 +1389,7 @@ export component HageDeskStage inherits Rectangle {
                                     height: 38px;
                                     placeholder-text: "输入远端 9 位设备码";
                                     text <=> root.direct-id-draft;
+                                    edited => { root.clear-lan-error(); }
                                     accepted => { root.connect-direct-id(root.direct-id-draft); }
                                 }
                                 Rectangle {
@@ -1306,10 +1399,17 @@ export component HageDeskStage inherits Rectangle {
                                     go-id := TouchArea { mouse-cursor: pointer; clicked => { root.connect-direct-id(root.direct-id-draft); } }
                                 }
                             }
+
+                            if !root.lan-direct-modal-open && root.lan-connect-error != "": Text {
+                                text: root.lan-connect-error;
+                                color: #dc2626;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
                         }
                     }
 
-                    // Card 3: Multi-device account sync prompt (when not logged in yet)
+                    // Card 3a: Multi-device account sync prompt (when not logged in yet)
                     if root.account-username == "": Rectangle {
                         height: 62px;
                         border-radius: 12px;
@@ -1332,19 +1432,19 @@ export component HageDeskStage inherits Rectangle {
                                     font-weight: 600;
                                 }
                                 Text {
-                                    text: "绑定后在左侧「我的设备」一键进入桌面、文件传输、终端与端口映射";
+                                    text: "登录后在左侧「我的设备」自动显示账号下全部其他设备，一键直连";
                                     color: #3b82f6;
                                     font-size: 11.5px;
                                 }
                             }
                             Rectangle {
                                 y: 15px;
-                                width: 106px;
+                                width: 96px;
                                 height: 32px;
                                 border-radius: 8px;
                                 background: cta-acct.has-hover ? #1d4ed8 : #2563eb;
                                 Text {
-                                    text: "登录 / 绑定";
+                                    text: "立即登录";
                                     color: white;
                                     font-size: 12px;
                                     font-weight: 600;
@@ -1353,7 +1453,57 @@ export component HageDeskStage inherits Rectangle {
                                 }
                                 cta-acct := TouchArea {
                                     mouse-cursor: pointer;
-                                    clicked => { root.account-modal-open = true; }
+                                    clicked => { root.account-panel-open = true; }
+                                }
+                            }
+                        }
+                    }
+
+                    // Card 3b: Logged in but no other non-self devices yet
+                    if root.account-username != "" && root.devices.length == 0: Rectangle {
+                        height: 62px;
+                        border-radius: 12px;
+                        background: #f8fafc;
+                        border-width: 1px;
+                        border-color: #e2e8f0;
+
+                        HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 16px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: "已登录 " + root.account-username + " · 当前账号下暂无其他设备";
+                                    color: #0f172a;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: "本机已自动识别并隐藏，避免自己远程自己；在其他电脑登录同一账号后即可显示";
+                                    color: #64748b;
+                                    font-size: 11.5px;
+                                }
+                            }
+                            Rectangle {
+                                y: 15px;
+                                width: 88px;
+                                height: 32px;
+                                border-radius: 8px;
+                                background: cta-ref.has-hover ? #dbeafe : #eff6ff;
+                                Text {
+                                    text: "刷新设备";
+                                    color: #2563eb;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                cta-ref := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.refresh-hub-devices(); }
                                 }
                             }
                         }
@@ -1423,19 +1573,55 @@ export component HageDeskStage inherits Rectangle {
         }
     }
 
-    // ==================== MODAL: ACCOUNT & ZERO-CONFIG SERVER SWITCHER ====================
-    if root.account-modal-open: Rectangle {
+    // ==================== INDEPENDENT POPOVER: ACCOUNT LOGIN / LOGGED-IN PROFILE (UU STYLE) ====================
+    if root.account-panel-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        z: 48;
+        TouchArea {
+            clicked => { root.account-panel-open = false; }
+        }
+
+        HageAccountPanel {
+            x: max(14px, parent.width - self.width - 14px);
+            y: 50px;
+            z: 50;
+            account-username: root.account-username;
+            account-role: root.account-role;
+            local-machine-id: root.local-machine-id;
+            local-device-id: root.local-id;
+            other-device-count: root.devices.length;
+            device-bound: root.device-bound;
+            auth-busy: root.auth-busy;
+            generated-bind-code: root.generated-bind-code;
+            feedback: root.hub-feedback;
+            feedback-is-error: root.hub-feedback-error;
+            close-requested => { root.account-panel-open = false; }
+            hub-login(u, p) => { root.hub-login(u, p); }
+            hub-register(u, p, inv) => { root.hub-register(u, p, inv); }
+            hub-logout() => { root.hub-logout(); }
+            copy-machine-id() => { root.copy-machine-id(); }
+            refresh-devices() => { root.refresh-hub-devices(); }
+            generate-bind-code() => { root.generate-bind-code(); }
+            bind-this-device(code) => { root.bind-this-device(code); }
+            clear-feedback() => { root.clear-hub-feedback(); }
+        }
+    }
+
+    // ==================== INDEPENDENT MODAL: ZERO-CONFIG SERVER SWITCHER ====================
+    if root.server-modal-open: Rectangle {
         width: parent.width;
         height: parent.height;
         background: #0f172a66;
         z: 50;
-        TouchArea { clicked => { root.account-modal-open = false; } }
+        TouchArea { clicked => { root.server-modal-open = false; } }
 
         Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: min(parent.width - 48px, 500px);
-            height: 460px;
+            width: min(parent.width - 48px, 470px);
+            height: root.server-feedback != "" ? 226px : 196px;
             border-radius: 14px;
             background: white;
             TouchArea {}
@@ -1445,78 +1631,55 @@ export component HageDeskStage inherits Rectangle {
                 spacing: 12px;
 
                 HorizontalLayout {
-                    Text { text: "账号与零配置自建服务器"; color: #0f172a; font-size: 16px; font-weight: 700; horizontal-stretch: 1; }
+                    Text {
+                        text: "自建服务器配置";
+                        color: #0f172a;
+                        font-size: 16px;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                    }
                     Rectangle {
                         width: 28px; height: 28px; border-radius: 14px; background: #f1f5f9;
                         Text { text: "✕"; color: #475569; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { mouse-cursor: pointer; clicked => { root.account-modal-open = false; } }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.server-modal-open = false; } }
                     }
                 }
 
-                Text { text: "1. 一键切换服务器（粘贴 hagedesk://srv/... 口令，免填IP端口与证书）"; color: #475569; font-size: 12px; font-weight: 600; }
+                Text {
+                    text: "当前服务器: " + root.server-label + (root.signal-online ? "（在线）" : "（连接中）");
+                    color: #334155;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: "粘贴 hagedesk://srv/... 口令，一键切换自建服务器（免填 IP、端口与证书）";
+                    color: #64748b;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+
                 HorizontalLayout {
                     spacing: 8px;
                     LineEdit {
                         horizontal-stretch: 1;
-                        height: 34px;
+                        height: 36px;
                         placeholder-text: "hagedesk://srv/...";
                         text <=> root.server-token-draft;
+                        accepted => { root.apply-server-token(root.server-token-draft); }
                     }
                     Rectangle {
-                        width: 84px; height: 34px; border-radius: 8px; background: #2563eb;
-                        Text { text: "一键切换"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        width: 88px; height: 36px; border-radius: 8px; background: #2563eb;
+                        Text { text: "一键切换"; color: white; font-size: 12.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                         TouchArea { mouse-cursor: pointer; clicked => { root.apply-server-token(root.server-token-draft); } }
                     }
                 }
 
-                Rectangle { height: 1px; background: #e5e7eb; }
-
-                Text { text: "2. 账号登录 / 注册（同账号多终端免密直连）"; color: #475569; font-size: 12px; font-weight: 600; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { horizontal-stretch: 1; height: 34px; placeholder-text: "用户名"; text <=> root.login-user-draft; }
-                    LineEdit { horizontal-stretch: 1; height: 34px; placeholder-text: "密码"; input-type: password; text <=> root.login-pass-draft; }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { horizontal-stretch: 1; height: 34px; placeholder-text: "邀请码（注册时填写）"; text <=> root.login-invite-draft; }
-                    Rectangle {
-                        width: 72px; height: 34px; border-radius: 8px; background: #2563eb;
-                        Text { text: "登录"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { mouse-cursor: pointer; clicked => { root.hub-login(root.login-user-draft, root.login-pass-draft); } }
-                    }
-                    Rectangle {
-                        width: 72px; height: 34px; border-radius: 8px; background: #0f172a;
-                        Text { text: "注册"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { mouse-cursor: pointer; clicked => { root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft); } }
-                    }
-                }
-
-                Rectangle { height: 1px; background: #e5e7eb; }
-
-                Text { text: "3. 绑定终端到账号（6位绑定码）"; color: #475569; font-size: 12px; font-weight: 600; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Rectangle {
-                        width: 120px; height: 34px; border-radius: 8px; background: #eff6ff;
-                        Text { text: "生成 6 位绑定码"; color: #1d4ed8; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { mouse-cursor: pointer; clicked => { root.generate-bind-code(); } }
-                    }
-                    LineEdit { horizontal-stretch: 1; height: 34px; placeholder-text: "在本机输入绑定码加入账号"; text <=> root.bind-code-draft; }
-                    Rectangle {
-                        width: 80px; height: 34px; border-radius: 8px; background: #16a34a;
-                        Text { text: "绑定本机"; color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { mouse-cursor: pointer; clicked => { root.bind-this-device(root.bind-code-draft); } }
-                    }
-                }
-
-                if root.generated-bind-code != "": Text {
-                    text: "新设备绑定码: " + root.generated-bind-code + " (5分钟有效)";
-                    color: #16a34a; font-size: 13px; font-weight: 700;
-                }
-                if root.hub-feedback != "": Text {
-                    text: root.hub-feedback;
-                    color: #2563eb; font-size: 12px; wrap: word-wrap;
+                if root.server-feedback != "": Text {
+                    text: root.server-feedback;
+                    color: root.server-feedback-error ? #dc2626 : #16a34a;
+                    font-size: 12px;
+                    wrap: word-wrap;
                 }
             }
         }
