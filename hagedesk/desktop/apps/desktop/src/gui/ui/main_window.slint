@@ -458,6 +458,7 @@ export component MainWindow inherits Window {
     in property <string> hage-account-role: "";
     in property <bool> hage-auth-busy: false;
     in property <bool> hage-device-bound: false;
+    in property <bool> hage-device-excluded: false;
     in property <string> hage-server-label: "desk.hage.pw";
     in property <string> hage-status-toast: "";
     in property <string> hage-hub-feedback: "";
@@ -480,6 +481,8 @@ export component MainWindow inherits Window {
     callback hage-stop-tunnel(int);
     callback hage-wol(string);
     callback hage-toggle-fav(string);
+    callback hage-delete-device(string);
+    callback hage-rebind-self();
     callback hage-launch-app(string, string);
     callback hage-add-app(string, string, string);
     callback hage-apply-token(string);
@@ -1609,6 +1612,7 @@ export component MainWindow inherits Window {
             account-role: root.hage-account-role;
             auth-busy: root.hage-auth-busy;
             device-bound: root.hage-device-bound;
+            device-excluded: root.hage-device-excluded;
             status-toast: root.hage-status-toast;
             update-available: root.update-available;
             controller-count: root.controllers.length;
@@ -1639,6 +1643,8 @@ export component MainWindow inherits Window {
             stop-tunnel-rule(lp) => { root.hage-stop-tunnel(lp); }
             trigger-wol(id) => { root.hage-wol(id); }
             toggle-favorite(id) => { root.hage-toggle-fav(id); }
+            delete-device(id) => { root.hage-delete-device(id); }
+            rebind-this-device() => { root.hage-rebind-self(); }
             launch-quick-app(id, cmd) => { root.hage-launch-app(id, cmd); }
             add-quick-app(id, name, cmd) => { root.hage-add-app(id, name, cmd); }
             connect-direct-id(id) => { root.connect-requested(id); }

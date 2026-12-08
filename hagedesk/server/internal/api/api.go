@@ -736,6 +736,7 @@ func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 		EncryptedPassword string          `json:"encrypted_password"`
 		AppVersion        string          `json:"app_version"`
 		BindCode          string          `json:"bind_code"`
+		Explicit          bool            `json:"explicit"`
 	}
 	if err := readJSON(r, &req, 64*1024); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -808,6 +809,20 @@ func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "device_id public key mismatch"})
 				return
 			}
+		}
+	}
+
+	explicitOptIn := req.Explicit || strings.TrimSpace(req.BindCode) != ""
+	if explicitOptIn {
+		_ = s.Store.ClearExcludedDevice(ownerID, deviceID, req.MachineID)
+	} else {
+		if excluded, err := s.Store.IsDeviceExcluded(ownerID, deviceID, req.MachineID); err == nil && excluded {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"device":              nil,
+				"excluded":            true,
+				"replaced_device_ids": []string{},
+			})
+			return
 		}
 	}
 
@@ -900,8 +915,14 @@ func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request, u *s
 		return
 	}
 	s.Hub.DisconnectDevice(id)
-	_ = s.Store.DeleteDevice(id)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	if err := s.Store.DeleteDevice(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if d.OwnerUserID > 0 {
+		_ = s.Store.AddExcludedDevice(d.OwnerUserID, d.DeviceID, d.MachineID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted_device_id": id})
 }
 
 func (s *Server) handleGetDeviceVault(w http.ResponseWriter, r *http.Request, u *store.User) {

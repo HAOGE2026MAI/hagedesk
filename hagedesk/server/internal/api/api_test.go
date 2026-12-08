@@ -354,3 +354,103 @@ func TestLegacySchemaMigrationAddsMachineID(t *testing.T) {
 		t.Fatalf("UpsertDeviceByMachine after legacy migration: %v", err)
 	}
 }
+
+func TestDeleteDeviceExcludesSilentReRegisterUntilExplicitRebind(t *testing.T) {
+	_, handler, adminToken := newTestServer(t)
+
+	// 1. Register two devices (PC-A and PC-B).
+	for _, payload := range []map[string]any{
+		{
+			"device_id":      "111222333",
+			"pubkey_ed25519": "pk-a",
+			"machine_id":     "m1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"alias":          "PC-A",
+			"explicit":       true,
+		},
+		{
+			"device_id":      "444555666",
+			"pubkey_ed25519": "pk-b",
+			"machine_id":     "m1-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			"alias":          "PC-B",
+			"explicit":       true,
+		},
+	} {
+		raw, _ := json.Marshal(payload)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/devices/register", bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+adminToken)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("register %v => %d: %s", payload["device_id"], rec.Code, rec.Body.String())
+		}
+	}
+
+	// 2. Delete PC-B.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/444555666", nil)
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete PC-B => %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Silent background auto-register from PC-B must return excluded=true and NOT re-add it.
+	silentReg, _ := json.Marshal(map[string]any{
+		"device_id":      "444555666",
+		"pubkey_ed25519": "pk-b",
+		"machine_id":     "m1-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"alias":          "PC-B",
+		"explicit":       false,
+	})
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/devices/register", bytes.NewReader(silentReg))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("silent re-register PC-B => %d: %s", rec.Code, rec.Body.String())
+	}
+	var silentResp struct {
+		Excluded bool `json:"excluded"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &silentResp)
+	if !silentResp.Excluded {
+		t.Fatalf("expected silent re-register of deleted PC-B to return excluded=true, got %s", rec.Body.String())
+	}
+
+	// List must still only contain PC-A.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil)
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	var listResp struct {
+		Devices []store.Device `json:"devices"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listResp)
+	if len(listResp.Devices) != 1 || listResp.Devices[0].DeviceID != "111222333" {
+		t.Fatalf("expected only PC-A after deleting PC-B, got %+v", listResp.Devices)
+	}
+
+	// 4. Explicit opt-in re-bind (e.g. clicking Re-join or re-logging in on PC-B) restores PC-B.
+	explicitReg, _ := json.Marshal(map[string]any{
+		"device_id":      "444555666",
+		"pubkey_ed25519": "pk-b",
+		"machine_id":     "m1-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"alias":          "PC-B",
+		"explicit":       true,
+	})
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/devices/register", bytes.NewReader(explicitReg))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("explicit re-register PC-B => %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil)
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	_ = json.Unmarshal(rec.Body.Bytes(), &listResp)
+	if len(listResp.Devices) != 2 {
+		t.Fatalf("expected 2 devices after explicit re-bind of PC-B, got %+v", listResp.Devices)
+	}
+}

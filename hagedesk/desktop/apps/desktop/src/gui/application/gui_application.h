@@ -70,7 +70,9 @@ private:
   void ShowHageToast(const std::string& msg);
   void RefreshHubDevicesAsync(bool silent = false);
   void RegisterThisDeviceToHubAsync(const std::string& bind_code = {},
-                                    bool silent = false);
+                                    bool silent = false,
+                                    bool explicit_opt_in = false);
+  void DeleteHageDeviceAsync(const std::string& raw_device_id);
   void RestoreHubSessionAsync();
   void LogoutHubAccountAsync();
   void SaveHubSession(const std::string& hub_url, const std::string& username,

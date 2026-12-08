@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -184,6 +185,13 @@ CREATE TABLE IF NOT EXISTS session_logs (
 	ended_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_session_logs_started ON session_logs(started_at DESC);
+
+CREATE TABLE IF NOT EXISTS excluded_devices (
+	owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	device_key TEXT NOT NULL,
+	excluded_at INTEGER NOT NULL,
+	PRIMARY KEY (owner_user_id, device_key)
+);
 `
 	_, err := s.db.Exec(schema)
 	if err != nil {
@@ -703,6 +711,70 @@ func QueryCrossDeskPresence(dbPath, deviceID string) bool {
 func (s *Store) DeleteDevice(deviceID string) error {
 	_, err := s.db.Exec(`DELETE FROM devices WHERE device_id = ?`, deviceID)
 	return err
+}
+
+func excludedKeys(deviceID, machineID string) []string {
+	var keys []string
+	if m := strings.TrimSpace(machineID); m != "" {
+		keys = append(keys, "m:"+m)
+	}
+	if d := strings.TrimSpace(deviceID); d != "" {
+		keys = append(keys, "d:"+d)
+	}
+	return keys
+}
+
+func (s *Store) AddExcludedDevice(ownerUserID int64, deviceID, machineID string) error {
+	if ownerUserID <= 0 {
+		return nil
+	}
+	now := time.Now().Unix()
+	for _, k := range excludedKeys(deviceID, machineID) {
+		if _, err := s.db.Exec(
+			`INSERT INTO excluded_devices(owner_user_id, device_key, excluded_at)
+			 VALUES(?, ?, ?)
+			 ON CONFLICT(owner_user_id, device_key) DO UPDATE SET excluded_at = excluded.excluded_at`,
+			ownerUserID, k, now,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) IsDeviceExcluded(ownerUserID int64, deviceID, machineID string) (bool, error) {
+	if ownerUserID <= 0 {
+		return false, nil
+	}
+	for _, k := range excludedKeys(deviceID, machineID) {
+		var exists int
+		err := s.db.QueryRow(
+			`SELECT 1 FROM excluded_devices WHERE owner_user_id = ? AND device_key = ? LIMIT 1`,
+			ownerUserID, k,
+		).Scan(&exists)
+		if err == nil && exists == 1 {
+			return true, nil
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+func (s *Store) ClearExcludedDevice(ownerUserID int64, deviceID, machineID string) error {
+	if ownerUserID <= 0 {
+		return nil
+	}
+	for _, k := range excludedKeys(deviceID, machineID) {
+		if _, err := s.db.Exec(
+			`DELETE FROM excluded_devices WHERE owner_user_id = ? AND device_key = ?`,
+			ownerUserID, k,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // --- Pair & Assist Codes ---

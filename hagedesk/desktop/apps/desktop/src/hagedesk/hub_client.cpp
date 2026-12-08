@@ -420,7 +420,10 @@ std::vector<HubDevice> HubClient::ListDevices(
 bool HubClient::RegisterDevice(const HubDevice& device,
                                const std::string& pubkey_hex,
                                const std::string& bind_code,
-                               std::string* error_out) {
+                               std::string* error_out,
+                               bool explicit_opt_in,
+                               bool* excluded_out) {
+  if (excluded_out) *excluded_out = false;
   httplib::Client cli(hub_url_);
   ConfigureClient(cli, hub_url_, custom_ca_pem_, leaf_spki_pin_hex_);
   json quick = json::array();
@@ -452,6 +455,7 @@ bool HubClient::RegisterDevice(const HubDevice& device,
       {"quick_apps", quick},
       {"encrypted_password", device.encrypted_password},
       {"bind_code", bind_code},
+      {"explicit", explicit_opt_in},
   };
   auto res = cli.Post("/api/v1/devices/register", AuthHeaders(access_token_),
                       body.dump(), "application/json");
@@ -459,7 +463,30 @@ bool HubClient::RegisterDevice(const HubDevice& device,
     if (error_out) *error_out = ExtractError(res);
     return false;
   }
+  if (excluded_out) {
+    auto j = json::parse(res->body, nullptr, false);
+    if (!j.is_discarded() && j.is_object()) {
+      *excluded_out = j.value("excluded", false);
+    }
+  }
   return true;
+}
+
+bool HubClient::DeleteDevice(const std::string& device_id,
+                             std::string* error_out) {
+  httplib::Client cli(hub_url_);
+  ConfigureClient(cli, hub_url_, custom_ca_pem_, leaf_spki_pin_hex_);
+  auto res = cli.Delete("/api/v1/devices/" + UrlEncodePathSegment(device_id),
+                        AuthHeaders(access_token_));
+  if (!res) {
+    if (error_out) *error_out = ExtractError(res);
+    return false;
+  }
+  if (res->status == 200 || res->status == 404) {
+    return true;
+  }
+  if (error_out) *error_out = ExtractError(res);
+  return false;
 }
 
 std::optional<std::string> HubClient::CreateBindCode(std::string* error_out) {

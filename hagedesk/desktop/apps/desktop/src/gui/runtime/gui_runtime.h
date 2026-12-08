@@ -459,6 +459,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::string hub_registered_device_id_;
   std::string hub_registered_password_snapshot_;
   bool hub_device_bound_ = false;
+  bool hub_device_excluded_ = false;
   bool hub_auth_busy_ = false;
   bool hub_device_register_inflight_ = false;
   bool hub_session_restore_attempted_ = false;

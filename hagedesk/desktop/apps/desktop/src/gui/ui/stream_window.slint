@@ -565,15 +565,15 @@ component DisplayTabs inherits Rectangle {
     private property <length> tooltip-x;
     private property <int> elapsed-seconds: 0;
     private property <[string]> digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-    private property <length> tab-top: 10px;
+    private property <length> tab-top: 6px;
     private property <length> device-label-width: root.device-name == "" ? 0px
-        : min(124px, device-name-measure.preferred-width);
-    private property <length> shield-x: 12px + 24px
-        + (root.device-label-width > 0px ? 8px + root.device-label-width + 6px : 8px);
-    private property <length> leading-width: root.shield-x + 30px + 6px;
-    private property <length> add-slot-width: root.can-open ? 40px : 0px;
-    private property <length> clock-slot-width: root.session-running ? 112px : 0px;
-    private property <length> trailing-width: root.add-slot-width + root.clock-slot-width + 8px;
+        : min(104px, device-name-measure.preferred-width);
+    private property <length> shield-x: 10px + 20px
+        + (root.device-label-width > 0px ? 8px + root.device-label-width + 5px : 6px);
+    private property <length> leading-width: root.shield-x + 24px + 5px;
+    private property <length> add-slot-width: root.can-open ? 32px : 0px;
+    private property <length> clock-slot-width: root.session-running ? 98px : 0px;
+    private property <length> trailing-width: root.add-slot-width + root.clock-slot-width + 6px;
     private property <length> tabs-width: min(strip.preferred-width, max(0px, root.width - root.leading-width - root.trailing-width));
     out property <length> content-width: root.leading-width + root.tabs-width + root.trailing-width;
     out property <length> security-anchor-x: root.shield-x;
@@ -597,16 +597,16 @@ component DisplayTabs inherits Rectangle {
     device-name-measure := Text {
         visible: false;
         text: root.device-name;
-        font-size: 14px;
-        font-weight: 500;
+        font-size: 12.5px;
+        font-weight: 400;
     }
 
     // Leading HageDesk mark
     Image {
-        x: 12px;
+        x: 10px;
         y: (root.height - self.height) / 2;
-        width: 24px;
-        height: 24px;
+        width: 20px;
+        height: 20px;
         source: @image-url("../../../resources/linux/crossdesk_128x128.png");
         image-fit: contain;
         accessible-role: none;
@@ -614,14 +614,14 @@ component DisplayTabs inherits Rectangle {
 
     // Controlled device short name (UU Remote style: e.g. G1 / DESKTOP-...)
     if root.device-name != "": Text {
-        x: 44px;
+        x: 38px;
         y: 0px;
         width: root.device-label-width;
         height: root.height;
         text: root.device-name;
         color: root.caption-text.with-alpha(0.92);
-        font-size: 14px;
-        font-weight: 500;
+        font-size: 12.5px;
+        font-weight: 400;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -630,9 +630,9 @@ component DisplayTabs inherits Rectangle {
     security-shield := Rectangle {
         x: root.shield-x;
         y: (root.height - self.height) / 2;
-        width: 30px;
-        height: 30px;
-        border-radius: 7px;
+        width: 24px;
+        height: 24px;
+        border-radius: 5px;
         background: root.security-open ? #a1a5a8
             : security-shield-touch.has-hover ? #bec4ca : transparent;
         animate background { duration: 100ms; easing: ease-out; }
@@ -644,8 +644,8 @@ component DisplayTabs inherits Rectangle {
         Path {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 18px;
-            height: 18px;
+            width: 15px;
+            height: 15px;
             viewbox-width: 16;
             viewbox-height: 16;
             commands: "M 8 1.6 L 13.4 3.7 L 13.4 8.0 C 13.4 11.4 11.1 13.7 8 14.7 C 4.9 13.7 2.6 11.4 2.6 8.0 L 2.6 3.7 Z";
@@ -657,8 +657,8 @@ component DisplayTabs inherits Rectangle {
         if !root.security-protected: Path {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 18px;
-            height: 18px;
+            width: 15px;
+            height: 15px;
             viewbox-width: 16;
             viewbox-height: 16;
             commands: "M 8.6 4.4 L 6.1 8.4 L 8.1 8.4 L 7.4 11.6 L 9.9 7.6 L 7.9 7.6 Z";
@@ -669,8 +669,8 @@ component DisplayTabs inherits Rectangle {
         if root.security-protected: Path {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 18px;
-            height: 18px;
+            width: 15px;
+            height: 15px;
             viewbox-width: 16;
             viewbox-height: 16;
             commands: "M 5.2 8.2 L 7.1 10.1 L 10.9 6.1";
@@ -707,8 +707,8 @@ component DisplayTabs inherits Rectangle {
         strip := HorizontalLayout {
             y: 0px;
             height: scroll.height;
-            padding-left: 10px;
-            padding-right: 10px;
+            padding-left: 8px;
+            padding-right: 8px;
             spacing: 4px;
             width: self.preferred-width;
             for short-label[index] in root.labels: Rectangle {
@@ -725,8 +725,8 @@ component DisplayTabs inherits Rectangle {
                     : self.current ? root.active-tab-fg : root.caption-text.with-alpha(0.76);
                 private property <color> tab-detail-color: self.contrast-highlight ? WindowsTitlebarTheme.highlight-text
                     : self.current ? root.active-tab-muted : root.caption-text.with-alpha(0.58);
-                width: max(126px, 14px + 18px + 8px + caption-measure.preferred-width
-                    + (self.show-inline-popout ? 34px : 18px));
+                width: max(122px, 14px + 15px + 7px + caption-measure.preferred-width
+                    + (self.show-inline-popout ? 30px : 18px));
                 background: transparent;
 
                 // Active Chrome/UU-style white tab: rounded top corners + flat bottom + concave outward fillets
@@ -735,37 +735,37 @@ component DisplayTabs inherits Rectangle {
                     y: root.tab-top;
                     width: parent.width;
                     height: max(0px, parent.height - root.tab-top);
-                    border-radius: 10px;
+                    border-radius: 8px;
                     background: root.active-tab-bg;
                 }
                 if self.current && !root.high-contrast: Rectangle {
                     x: 0px;
-                    y: max(root.tab-top, parent.height - 10px);
+                    y: max(root.tab-top, parent.height - 8px);
                     width: parent.width;
-                    height: min(10px, max(0px, parent.height - root.tab-top));
+                    height: min(8px, max(0px, parent.height - root.tab-top));
                     background: root.active-tab-bg;
                 }
                 // True concave bottom-left outward fillet
                 if self.current && !root.high-contrast: Path {
-                    x: -10px;
-                    y: parent.height - 10px;
-                    width: 10px;
-                    height: 10px;
-                    viewbox-width: 10;
-                    viewbox-height: 10;
-                    commands: "M 10 0 L 10 10 L 0 10 Q 10 10 10 0 Z";
+                    x: -8px;
+                    y: parent.height - 8px;
+                    width: 8px;
+                    height: 8px;
+                    viewbox-width: 8;
+                    viewbox-height: 8;
+                    commands: "M 8 0 L 8 8 L 0 8 Q 8 8 8 0 Z";
                     fill: root.active-tab-bg;
                     stroke-width: 0px;
                 }
                 // True concave bottom-right outward fillet
                 if self.current && !root.high-contrast: Path {
                     x: parent.width;
-                    y: parent.height - 10px;
-                    width: 10px;
-                    height: 10px;
-                    viewbox-width: 10;
-                    viewbox-height: 10;
-                    commands: "M 0 0 Q 0 10 10 10 L 0 10 Z";
+                    y: parent.height - 8px;
+                    width: 8px;
+                    height: 8px;
+                    viewbox-width: 8;
+                    viewbox-height: 8;
+                    commands: "M 0 0 Q 0 8 8 8 L 0 8 Z";
                     fill: root.active-tab-bg;
                     stroke-width: 0px;
                 }
@@ -776,17 +776,17 @@ component DisplayTabs inherits Rectangle {
                     y: root.tab-top;
                     width: parent.width;
                     height: max(0px, parent.height - root.tab-top);
-                    border-radius: 8px;
+                    border-radius: 6px;
                     background: WindowsTitlebarTheme.highlight;
                 }
 
                 // Inactive tab subtle hover pill
                 if !self.current && !root.high-contrast: Rectangle {
                     x: 2px;
-                    y: root.tab-top + 6px;
+                    y: root.tab-top + 2px;
                     width: max(0px, parent.width - 4px);
-                    height: max(0px, parent.height - root.tab-top - 12px);
-                    border-radius: 8px;
+                    height: max(0px, parent.height - root.tab-top - 6px);
+                    border-radius: 6px;
                     background: tab-touch.has-hover ? #c4cad0 : transparent;
                     animate background { duration: 110ms; easing: ease-out; }
                 }
@@ -794,9 +794,9 @@ component DisplayTabs inherits Rectangle {
                 // Subtle divider between adjacent inactive tabs
                 if !self.current && !self.next-current && index + 1 < root.labels.length && !root.high-contrast: Rectangle {
                     x: parent.width + 1px;
-                    y: root.tab-top + (parent.height - root.tab-top - 22px) / 2;
+                    y: root.tab-top + (parent.height - root.tab-top - 15px) / 2;
                     width: 1px;
-                    height: 22px;
+                    height: 15px;
                     background: root.caption-text.with-alpha(0.18);
                 }
 
@@ -806,33 +806,33 @@ component DisplayTabs inherits Rectangle {
                 caption-measure := Text {
                     visible: false;
                     text: parent.display-caption;
-                    font-size: 14px;
-                    font-weight: 500;
+                    font-size: 12.5px;
+                    font-weight: 400;
                 }
                 Image {
                     x: 14px;
                     y: root.tab-top + (parent.height - root.tab-top - self.height) / 2;
-                    width: 18px;
-                    height: 18px;
+                    width: 15px;
+                    height: 15px;
                     source: @image-url("icons/monitor.svg");
                     colorize: parent.tab-text.with-alpha(0.85);
                     accessible-role: none;
                 }
                 Text {
-                    x: 40px;
+                    x: 36px;
                     y: root.tab-top;
-                    width: max(0px, parent.width - 40px - (parent.show-inline-popout ? 34px : 14px));
+                    width: max(0px, parent.width - 36px - (parent.show-inline-popout ? 30px : 14px));
                     height: max(0px, parent.height - root.tab-top);
                     text: parent.display-caption;
                     vertical-alignment: center;
-                    font-size: 14px;
-                    font-weight: parent.current ? 500 : 400;
+                    font-size: 12.5px;
+                    font-weight: 400;
                     color: parent.tab-text;
                     overflow: elide;
                 }
                 tab-touch := TouchArea {
                     x: 0px;
-                    width: parent.show-inline-popout ? parent.width - 32px : parent.width;
+                    width: parent.show-inline-popout ? parent.width - 28px : parent.width;
                     mouse-cursor: pointer;
                     changed has-hover => {
                         if self.has-hover {
@@ -844,11 +844,11 @@ component DisplayTabs inherits Rectangle {
                     clicked => { root.select(index); }
                 }
                 if self.show-inline-popout: Rectangle {
-                    x: parent.width - 30px;
+                    x: parent.width - 26px;
                     y: root.tab-top + (parent.height - root.tab-top - self.height) / 2;
-                    width: 24px;
-                    height: 24px;
-                    border-radius: 5px;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 4px;
                     private property <bool> hovered: open-touch.has-hover;
                     opacity: parent.current || tab-touch.has-hover || self.hovered ? 1 : 0;
                     background: self.hovered ? parent.tab-text.with-alpha(0.10) : transparent;
@@ -859,11 +859,11 @@ component DisplayTabs inherits Rectangle {
                     Path {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        width: 14px; height: 14px;
+                        width: 12px; height: 12px;
                         viewbox-width: 16; viewbox-height: 16;
                         commands: "M 9 2 L 14 2 L 14 7 M 14 2 L 7 9 M 7 4 L 3 4 L 3 13 L 12 13 L 12 9";
                         stroke: parent.icon-color;
-                        stroke-width: 1.5px;
+                        stroke-width: 1.45px;
                     }
                     open-touch := TouchArea {
                         mouse-cursor: pointer;
@@ -883,11 +883,11 @@ component DisplayTabs inherits Rectangle {
 
     // Quick "+" button right after the tabs (UU style)
     if root.can-open: add-window-btn := Rectangle {
-        x: scroll.x + scroll.width + 4px;
+        x: scroll.x + scroll.width + 3px;
         y: (root.height - self.height) / 2;
-        width: 32px;
-        height: 32px;
-        border-radius: 7px;
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
         background: add-window-touch.has-hover ? #bec4ca : transparent;
         animate background { duration: 100ms; easing: ease-out; }
         accessible-role: button;
@@ -897,13 +897,13 @@ component DisplayTabs inherits Rectangle {
         Path {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 14px;
-            height: 14px;
+            width: 12px;
+            height: 12px;
             viewbox-width: 16;
             viewbox-height: 16;
             commands: "M 8 2.5 L 8 13.5 M 2.5 8 L 13.5 8";
             stroke: #4e5969;
-            stroke-width: 1.7px;
+            stroke-width: 1.65px;
         }
         add-window-touch := TouchArea {
             mouse-cursor: pointer;
@@ -925,8 +925,8 @@ component DisplayTabs inherits Rectangle {
     if root.session-running: signal-clock-group := Rectangle {
         x: scroll.x + scroll.width + root.add-slot-width + 4px;
         y: (root.height - self.height) / 2;
-        width: 106px;
-        height: 32px;
+        width: 92px;
+        height: 26px;
         background: transparent;
         accessible-role: button;
         accessible-label: root.stats-open ? StreamStrings.hide-stats : StreamStrings.show-stats;
@@ -936,46 +936,46 @@ component DisplayTabs inherits Rectangle {
         signal-icon-box := Rectangle {
             x: 0px;
             y: 0px;
-            width: 32px;
-            height: 32px;
-            border-radius: 7px;
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
             background: root.stats-open ? #a1a5a8
                 : signal-clock-touch.has-hover ? #bec4ca : transparent;
             animate background { duration: 100ms; easing: ease-out; }
 
             Rectangle {
-                x: 8.5px;
-                y: parent.height - 8px - self.height;
-                width: 3px;
-                height: 6px;
-                border-radius: 1.2px;
+                x: 6.5px;
+                y: parent.height - 6.5px - self.height;
+                width: 2.5px;
+                height: 5px;
+                border-radius: 1px;
                 background: root.signal-color;
             }
             Rectangle {
-                x: 14.5px;
-                y: parent.height - 8px - self.height;
-                width: 3px;
-                height: 10px;
-                border-radius: 1.2px;
+                x: 11.5px;
+                y: parent.height - 6.5px - self.height;
+                width: 2.5px;
+                height: 8.5px;
+                border-radius: 1px;
                 background: root.signal-color;
             }
             Rectangle {
-                x: 20.5px;
-                y: parent.height - 8px - self.height;
-                width: 3px;
-                height: 14px;
-                border-radius: 1.2px;
+                x: 16.5px;
+                y: parent.height - 6.5px - self.height;
+                width: 2.5px;
+                height: 12px;
+                border-radius: 1px;
                 background: root.signal-color;
             }
         }
 
         Text {
-            x: 38px;
-            width: 68px;
+            x: 32px;
+            width: 60px;
             height: parent.height;
             horizontal-alignment: left;
             vertical-alignment: center;
-            font-size: 14px;
+            font-size: 12.5px;
             font-weight: 400;
             color: #4e5969;
             text: root.two-digits(mod(round(floor(root.elapsed-seconds / 3600)), 100)) + ":"
@@ -991,7 +991,7 @@ component DisplayTabs inherits Rectangle {
                     root.hovered-open = -1;
                     root.hovered-extra-tooltip = root.stats-open
                         ? StreamStrings.hide-stats : StreamStrings.show-stats;
-                    root.tooltip-x = signal-clock-group.x + 16px;
+                    root.tooltip-x = signal-clock-group.x + 13px;
                 } else if root.hovered-extra-tooltip == StreamStrings.hide-stats
                     || root.hovered-extra-tooltip == StreamStrings.show-stats {
                     root.hovered-extra-tooltip = "";
@@ -1028,7 +1028,7 @@ export component StreamWindow inherits Window {
     in property <bool> custom-titlebar: false;
     in property <bool> windows-titlebar;
     private property <bool> draws-caption: root.custom-titlebar || root.windows-titlebar;
-    in property <length> windows-caption-height: 75px;
+    in property <length> windows-caption-height: 40px;
     in property <length> windows-buttons-width: 138px;
     out property <length> windows-tabs-width: title-tabs.visible ? title-tabs.width : 0px;
     out property <length> windows-right-action-width: right-control-center.visible ? right-control-center.width + 16px : 0px;
@@ -1554,7 +1554,7 @@ export component StreamWindow inherits Window {
     private property <length> control-press-x: 0px;
     private property <length> control-press-y: 0px;
     private property <length> titlebar-height:
-        root.fullscreen-enabled || root.native-display-tabs ? 0px : root.windows-titlebar ? root.windows-caption-height : 80px;
+        root.fullscreen-enabled || root.native-display-tabs ? 0px : root.windows-titlebar ? root.windows-caption-height : 40px;
     private property <length> window-corner-radius: 12px;
     callback begin-control-drag(length, length);
     callback move-control-drag(length, length);
@@ -1873,11 +1873,11 @@ export component StreamWindow inherits Window {
                 }
             }
             stream-minimize-button := Rectangle {
-                x: parent.width - 116px;
+                x: parent.width - 114px;
                 y: (parent.height - self.height) / 2;
-                width: 28px;
-                height: 28px;
-                border-radius: 14px;
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
                 background: stream-minimize-touch.pressed ? #c0bfbc
                           : stream-minimize-touch.has-hover ? #deddda
                           : root.window-active ? #e6e6e6
@@ -1886,10 +1886,10 @@ export component StreamWindow inherits Window {
                 accessible-label: StreamStrings.window-minimize;
                 accessible-action-default => { stream-minimize-touch.clicked(); }
                 Rectangle {
-                    x: 9px;
-                    y: 15px;
-                    width: 10px;
-                    height: 1px;
+                    x: 8px;
+                    y: 13px;
+                    width: 8px;
+                    height: 0.75px;
                     background: root.window-active
                         || stream-minimize-touch.has-hover
                         || stream-minimize-touch.pressed ? #454545 : #898989;
@@ -1899,11 +1899,11 @@ export component StreamWindow inherits Window {
                 }
             }
             stream-maximize-button := Rectangle {
-                x: parent.width - 76px;
+                x: parent.width - 74px;
                 y: (parent.height - self.height) / 2;
-                width: 28px;
-                height: 28px;
-                border-radius: 14px;
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
                 background: stream-maximize-touch.pressed ? #c0bfbc
                           : stream-maximize-touch.has-hover ? #deddda
                           : root.window-active ? #e6e6e6
@@ -1912,32 +1912,32 @@ export component StreamWindow inherits Window {
                 accessible-label: root.window-maximized ? StreamStrings.window-restore : StreamStrings.window-maximize;
                 accessible-action-default => { stream-maximize-touch.clicked(); }
                 if !root.window-maximized: Rectangle {
-                    x: 9px;
-                    y: 9px;
-                    width: 10px;
-                    height: 10px;
-                    background: transparent;
-                    border-width: 1px;
-                    border-color: root.window-active
-                        || stream-maximize-touch.has-hover
-                        || stream-maximize-touch.pressed ? #454545 : #898989;
-                }
-                if root.window-maximized: Rectangle {
-                    x: 11px;
-                    y: 8px;
-                    width: 9px;
-                    height: 9px;
-                    background: transparent;
-                    border-width: 1px;
-                    border-color: root.window-active
-                        || stream-maximize-touch.has-hover
-                        || stream-maximize-touch.pressed ? #454545 : #898989;
-                }
-                if root.window-maximized: Rectangle {
                     x: 8px;
-                    y: 11px;
-                    width: 9px;
-                    height: 9px;
+                    y: 8px;
+                    width: 8px;
+                    height: 8px;
+                    background: transparent;
+                    border-width: 1px;
+                    border-color: root.window-active
+                        || stream-maximize-touch.has-hover
+                        || stream-maximize-touch.pressed ? #454545 : #898989;
+                }
+                if root.window-maximized: Rectangle {
+                    x: 9px;
+                    y: 7px;
+                    width: 8px;
+                    height: 8px;
+                    background: transparent;
+                    border-width: 1px;
+                    border-color: root.window-active
+                        || stream-maximize-touch.has-hover
+                        || stream-maximize-touch.pressed ? #454545 : #898989;
+                }
+                if root.window-maximized: Rectangle {
+                    x: 7px;
+                    y: 9px;
+                    width: 8px;
+                    height: 8px;
                     background: stream-maximize-button.background;
                     border-width: 1px;
                     border-color: root.window-active
@@ -1949,11 +1949,11 @@ export component StreamWindow inherits Window {
                 }
             }
             stream-close-button := Rectangle {
-                x: parent.width - 36px;
+                x: parent.width - 34px;
                 y: (parent.height - self.height) / 2;
-                width: 28px;
-                height: 28px;
-                border-radius: 14px;
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
                 background: stream-close-touch.pressed ? #b2161d
                           : stream-close-touch.has-hover ? #e01b24
                           : root.window-active ? #e6e6e6
@@ -2014,10 +2014,10 @@ export component StreamWindow inherits Window {
                     accessible-label: StreamStrings.window-minimize;
                     accessible-action-default => { root.minimize-stream-window(); }
                     Rectangle {
-                        x: (parent.width - 12px) / 2;
-                        y: (parent.height - 1.25px) / 2;
-                        width: 12px;
-                        height: 1.25px;
+                        x: (parent.width - 10px) / 2;
+                        y: (parent.height - 1px) / 2;
+                        width: 10px;
+                        height: 1px;
                         background: win-caption-buttons.glyph-color;
                     }
                     win-min-touch := TouchArea {
@@ -2036,32 +2036,32 @@ export component StreamWindow inherits Window {
                     accessible-label: root.window-maximized ? StreamStrings.window-restore : StreamStrings.window-maximize;
                     accessible-action-default => { root.toggle-maximize-stream-window(); }
                     if !root.window-maximized: Rectangle {
-                        x: (parent.width - 11px) / 2;
-                        y: (parent.height - 11px) / 2;
-                        width: 11px;
-                        height: 11px;
+                        x: (parent.width - 10px) / 2;
+                        y: (parent.height - 10px) / 2;
+                        width: 10px;
+                        height: 10px;
                         background: transparent;
-                        border-width: 1.2px;
+                        border-width: 1px;
                         border-color: win-caption-buttons.glyph-color;
                     }
                     if root.window-maximized: Rectangle {
-                        x: (parent.width - 11.5px) / 2 + 2.5px;
-                        y: (parent.height - 11.5px) / 2;
-                        width: 9px;
-                        height: 9px;
+                        x: (parent.width - 10px) / 2 + 2px;
+                        y: (parent.height - 10px) / 2;
+                        width: 8px;
+                        height: 8px;
                         background: transparent;
-                        border-width: 1.2px;
+                        border-width: 1px;
                         border-color: win-caption-buttons.glyph-color;
                     }
                     if root.window-maximized: Rectangle {
-                        x: (parent.width - 11.5px) / 2;
-                        y: (parent.height - 11.5px) / 2 + 2.5px;
-                        width: 9px;
-                        height: 9px;
+                        x: (parent.width - 10px) / 2;
+                        y: (parent.height - 10px) / 2 + 2px;
+                        width: 8px;
+                        height: 8px;
                         background: win-max-touch.pressed ? win-caption-buttons.glyph-color.with-alpha(0.14)
                             : win-max-touch.has-hover ? win-caption-buttons.glyph-color.with-alpha(0.08)
                             : WindowsTitlebarTheme.caption-background(root.window-active);
-                        border-width: 1.2px;
+                        border-width: 1px;
                         border-color: win-caption-buttons.glyph-color;
                     }
                     win-max-touch := TouchArea {
@@ -2080,16 +2080,16 @@ export component StreamWindow inherits Window {
                     accessible-label: StreamStrings.window-close;
                     accessible-action-default => { root.close-stream-window(); }
                     Path {
-                        x: (parent.width - 11px) / 2;
-                        y: (parent.height - 11px) / 2;
-                        width: 11px;
-                        height: 11px;
+                        x: (parent.width - 10px) / 2;
+                        y: (parent.height - 10px) / 2;
+                        width: 10px;
+                        height: 10px;
                         viewbox-width: 10;
                         viewbox-height: 10;
                         commands: "M 0.5 0.5 L 9.5 9.5 M 9.5 0.5 L 0.5 9.5";
                         stroke: (win-close-touch.has-hover || win-close-touch.pressed)
                             ? white : win-caption-buttons.glyph-color;
-                        stroke-width: 1.2px;
+                        stroke-width: 1.1px;
                     }
                     win-close-touch := TouchArea {
                         clicked => { root.close-stream-window(); }
@@ -2140,12 +2140,12 @@ export component StreamWindow inherits Window {
             private property <color> action-color: root.windows-titlebar
                 ? WindowsTitlebarTheme.caption-text(root.window-active) : #1f2329;
             private property <length> right-reserve: root.draws-caption ? root.caption-controls-width + 8px : 10px;
-            width: 98px;
-            height: 34px;
+            width: 84px;
+            height: 26px;
             x: parent.width - self.right-reserve - self.width;
             y: (root.titlebar-height - self.height) / 2;
             z: 102;
-            border-radius: 7px;
+            border-radius: 6px;
             visible: root.titlebar-height > 0px
                 && self.x > (title-tabs.visible ? title-tabs.x + title-tabs.content-width + 12px : 12px);
             background: root.control-expanded ? #b2b8be
@@ -2160,41 +2160,41 @@ export component StreamWindow inherits Window {
 
             // Dual control-slider icon (UU Control Center icon)
             Path {
-                x: 9px;
+                x: 8px;
                 y: (parent.height - self.height) / 2;
-                width: 17px;
-                height: 17px;
+                width: 14px;
+                height: 14px;
                 viewbox-width: 16;
                 viewbox-height: 16;
                 commands: "M 2.5 5 L 13.5 5 M 2.5 11 L 13.5 11";
                 stroke: parent.action-color.with-alpha(0.86);
-                stroke-width: 1.45px;
+                stroke-width: 1.35px;
             }
             Rectangle {
-                x: 12.5px; y: (parent.height - 17px) / 2 + 2.8px;
-                width: 5.2px; height: 5.2px; border-radius: 2.6px;
+                x: 11px; y: (parent.height - 14px) / 2 + 2.5px;
+                width: 4.5px; height: 4.5px; border-radius: 2.25px;
                 background: root.control-expanded ? #b2b8be
                     : right-cc-touch.has-hover ? #bec4ca
                     : root.window-active ? #d7dce0 : #e4e8ec;
-                border-width: 1.4px;
+                border-width: 1.35px;
                 border-color: parent.action-color.with-alpha(0.86);
             }
             Rectangle {
-                x: 17.5px; y: (parent.height - 17px) / 2 + 9.0px;
-                width: 5.2px; height: 5.2px; border-radius: 2.6px;
+                x: 15px; y: (parent.height - 14px) / 2 + 7.5px;
+                width: 4.5px; height: 4.5px; border-radius: 2.25px;
                 background: root.control-expanded ? #b2b8be
                     : right-cc-touch.has-hover ? #bec4ca
                     : root.window-active ? #d7dce0 : #e4e8ec;
-                border-width: 1.4px;
+                border-width: 1.35px;
                 border-color: parent.action-color.with-alpha(0.86);
             }
             Text {
-                x: 31px;
-                width: 60px;
+                x: 26px;
+                width: 52px;
                 height: parent.height;
                 text: "控制中心";
                 vertical-alignment: center;
-                font-size: 14px;
+                font-size: 12.5px;
                 font-weight: 400;
                 color: parent.action-color.with-alpha(0.92);
             }

@@ -74,7 +74,11 @@ class HubClient {
                                      const std::string& exclude_device_id = {});
   bool RegisterDevice(const HubDevice& device, const std::string& pubkey_hex,
                       const std::string& bind_code = {},
-                      std::string* error_out = nullptr);
+                      std::string* error_out = nullptr,
+                      bool explicit_opt_in = false,
+                      bool* excluded_out = nullptr);
+  bool DeleteDevice(const std::string& device_id,
+                    std::string* error_out = nullptr);
   std::optional<std::string> CreateBindCode(std::string* error_out = nullptr);
   std::optional<std::string> CreateAssistCode(
       const std::string& device_id, const std::string& ephemeral_password,

@@ -11,6 +11,7 @@ export component HageAccountPanel inherits Rectangle {
     in property <string> local-device-id: "";
     in property <int> other-device-count: 0;
     in property <bool> device-bound: false;
+    in property <bool> device-excluded: false;
     in property <bool> auth-busy: false;
     in property <string> generated-bind-code: "";
     in property <string> feedback: "";
@@ -24,6 +25,7 @@ export component HageAccountPanel inherits Rectangle {
     callback refresh-devices();
     callback generate-bind-code();
     callback bind-this-device(string);
+    callback rebind-this-device();
     callback clear-feedback();
 
     private property <bool> is-logged-in: root.account-username != "";
@@ -241,16 +243,37 @@ export component HageAccountPanel inherits Rectangle {
                                 width: 7px;
                                 height: 7px;
                                 border-radius: 3.5px;
-                                background: root.device-bound ? #22c55e : #f59e0b;
+                                background: root.device-excluded ? #94a3b8
+                                          : root.device-bound ? #22c55e : #f59e0b;
                             }
                             Text {
-                                text: root.device-bound ? "本机已绑定 · 已隐藏自身" : "正在同步本机身份...";
+                                text: root.device-excluded ? "本机已移出远控列表"
+                                    : root.device-bound ? "本机已绑定 · 已隐藏自身" : "正在同步本机身份...";
                                 color: #334155;
                                 font-size: 11.5px;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
+                                overflow: elide;
                             }
-                            Text {
+                            if root.device-excluded: Rectangle {
+                                width: 58px;
+                                height: 22px;
+                                border-radius: 5px;
+                                background: rebind-t.has-hover ? #dbeafe : #eff6ff;
+                                Text {
+                                    text: "重新加入";
+                                    color: #2563eb;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                rebind-t := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.rebind-this-device(); }
+                                }
+                            }
+                            if !root.device-excluded: Text {
                                 text: "其他设备 " + root.other-device-count + " 台";
                                 color: #2563eb;
                                 font-size: 11.5px;

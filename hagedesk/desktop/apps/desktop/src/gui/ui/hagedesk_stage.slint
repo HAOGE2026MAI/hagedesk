@@ -42,6 +42,7 @@ export component HageDeskStage inherits Rectangle {
     in property <string> account-role: "";
     in property <bool> auth-busy: false;
     in property <bool> device-bound: false;
+    in property <bool> device-excluded: false;
     in property <string> status-toast: "";
     in property <bool> update-available: false;
     in property <int> controller-count: 0;
@@ -72,6 +73,9 @@ export component HageDeskStage inherits Rectangle {
     in-out property <bool> quick-app-modal-open: false;
     in-out property <bool> device-more-open: false;
     in-out property <bool> lan-direct-modal-open: false;
+    in-out property <bool> delete-confirm-open: false;
+    private property <string> delete-target-id: "";
+    private property <string> delete-target-name: "";
 
     // LAN IP direct state passed from MainWindow
     in property <bool> ip-direct-enabled: false;
@@ -109,6 +113,8 @@ export component HageDeskStage inherits Rectangle {
     callback stop-tunnel-rule(int);                  // (local_port)
     callback trigger-wol(string);                    // (device_id)
     callback toggle-favorite(string);                // (device_id)
+    callback delete-device(string);                  // (device_id)
+    callback rebind-this-device();                   // opt back in after deletion
     callback launch-quick-app(string, string);       // (device_id, command)
     callback add-quick-app(string, string, string);  // (device_id, name, command)
     callback connect-direct-id(string);              // (9-digit id)
@@ -447,7 +453,7 @@ export component HageDeskStage inherits Rectangle {
 
                                 HorizontalLayout {
                                     padding-left: 12px;
-                                    padding-right: 10px;
+                                    padding-right: 34px;
                                     spacing: 8px;
 
                                     Rectangle {
@@ -492,6 +498,36 @@ export component HageDeskStage inherits Rectangle {
                                         root.selected-index = idx;
                                         root.nav-mode = 0;
                                         root.device-more-open = false;
+                                    }
+                                }
+
+                                // Subtle delete icon button on hover or active row (placed above dev-touch)
+                                Rectangle {
+                                    x: parent.width - 30px;
+                                    y: 7px;
+                                    width: 24px;
+                                    height: 24px;
+                                    border-radius: 6px;
+                                    visible: dev-touch.has-hover || del-row-touch.has-hover
+                                        || (root.nav-mode == 0 && root.selected-index == idx);
+                                    background: del-row-touch.has-hover ? #fee2e2 : transparent;
+                                    Text {
+                                        text: FontAwesomeIcons.trash-can;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        font-size: 11px;
+                                        color: del-row-touch.has-hover ? #dc2626 : #94a3b8;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    del-row-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.delete-target-id = dev.device-id;
+                                            root.delete-target-name = dev.alias != "" ? dev.alias : dev.device-id;
+                                            root.delete-confirm-open = true;
+                                            root.device-more-open = false;
+                                        }
                                     }
                                 }
                             }
@@ -863,6 +899,40 @@ export component HageDeskStage inherits Rectangle {
                             ref-t := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.refresh-hub-devices(); root.device-more-open = false; }
+                            }
+                        }
+                        Rectangle {
+                            width: 86px; height: 26px; y: 6px; border-radius: 6px;
+                            background: del-t.has-hover ? #fee2e2 : #fef2f2;
+                            border-width: 1px;
+                            border-color: #fecaca;
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 5px;
+                                Text {
+                                    text: FontAwesomeIcons.trash-can;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    color: #dc2626;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "删除设备";
+                                    color: #dc2626;
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            del-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.delete-target-id = root.active-device.device-id;
+                                    root.delete-target-name = root.active-device.alias != "" ? root.active-device.alias : root.active-device.device-id;
+                                    root.delete-confirm-open = true;
+                                    root.device-more-open = false;
+                                }
                             }
                         }
                     }
@@ -1541,6 +1611,21 @@ export component HageDeskStage inherits Rectangle {
                                     vertical-alignment: center; horizontal-stretch: 1;
                                 }
                                 Rectangle {
+                                    width: 60px; height: 32px; y: 12px; border-radius: 8px;
+                                    background: fav-del-t.has-hover ? #fee2e2 : #fef2f2;
+                                    border-width: 1px;
+                                    border-color: #fecaca;
+                                    Text { text: "删除"; color: #dc2626; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                    fav-del-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.delete-target-id = dev.device-id;
+                                            root.delete-target-name = dev.alias != "" ? dev.alias : dev.device-id;
+                                            root.delete-confirm-open = true;
+                                        }
+                                    }
+                                }
+                                Rectangle {
                                     width: 96px; height: 32px; y: 12px; border-radius: 8px;
                                     background: #2563eb;
                                     Text { text: "进入桌面"; color: white; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
@@ -1593,6 +1678,7 @@ export component HageDeskStage inherits Rectangle {
             local-device-id: root.local-id;
             other-device-count: root.devices.length;
             device-bound: root.device-bound;
+            device-excluded: root.device-excluded;
             auth-busy: root.auth-busy;
             generated-bind-code: root.generated-bind-code;
             feedback: root.hub-feedback;
@@ -1605,6 +1691,7 @@ export component HageDeskStage inherits Rectangle {
             refresh-devices() => { root.refresh-hub-devices(); }
             generate-bind-code() => { root.generate-bind-code(); }
             bind-this-device(code) => { root.bind-this-device(code); }
+            rebind-this-device() => { root.rebind-this-device(); }
             clear-feedback() => { root.clear-hub-feedback(); }
         }
     }
@@ -2076,6 +2163,138 @@ export component HageDeskStage inherits Rectangle {
                                 if root.ip-direct-enabled && root.lan-address-draft != "" {
                                     root.connect-lan-endpoint(root.lan-address-draft);
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== MODAL: CONFIRM DELETE DEVICE ====================
+    if root.delete-confirm-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #0f172a66;
+        z: 60;
+        TouchArea {
+            clicked => { root.delete-confirm-open = false; }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 48px, 420px);
+            height: 204px;
+            border-radius: 14px;
+            background: white;
+            border-width: 1px;
+            border-color: #e2e8f0;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #0f172a33;
+            drop-shadow-offset-y: 8px;
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        width: 30px;
+                        height: 30px;
+                        border-radius: 15px;
+                        background: #fee2e2;
+                        Text {
+                            text: FontAwesomeIcons.trash-can;
+                            font-family: "Font Awesome 6 Free";
+                            font-weight: 900;
+                            color: #dc2626;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: "删除设备";
+                        color: #0f172a;
+                        font-size: 16px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: del-cls.has-hover ? #e2e8f0 : #f1f5f9;
+                        Text { text: "✕"; color: #475569; horizontal-alignment: center; vertical-alignment: center; }
+                        del-cls := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.delete-confirm-open = false; }
+                        }
+                    }
+                }
+
+                Text {
+                    text: "确定要从「我的设备」中删除「" + root.delete-target-name + "」（设备码 " + root.delete-target-id + "）吗？";
+                    color: #1e293b;
+                    font-size: 13px;
+                    font-weight: 500;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: root.account-username != ""
+                        ? "删除后该设备将从账号列表中移除，且不会再自动重新加入远控列表（如需恢复，可在该电脑重新登录或点击「重新加入」）。"
+                        : "删除后将从本地设备记录中移除该设备。";
+                    color: #64748b;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 78px;
+                        height: 34px;
+                        border-radius: 8px;
+                        background: del-cancel.has-hover ? #e2e8f0 : #f1f5f9;
+                        Text {
+                            text: "取消";
+                            color: #334155;
+                            font-size: 12.5px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        del-cancel := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.delete-confirm-open = false; }
+                        }
+                    }
+                    Rectangle {
+                        width: 92px;
+                        height: 34px;
+                        border-radius: 8px;
+                        background: del-ok.has-hover ? #b91c1c : #dc2626;
+                        Text {
+                            text: "确认删除";
+                            color: white;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        del-ok := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                let target = root.delete-target-id;
+                                root.delete-confirm-open = false;
+                                root.delete-device(target);
                             }
                         }
                     }
