@@ -1,14 +1,17 @@
 {
   "zh-CN": [
-    "【远程控制窗口顶部栏加宽至 2.5 倍】远程控制窗口顶部包含显示器切换标签的标题栏纵向高度再增加 1.5 倍（变为原高度 2.5 倍，约 31px → 78px），点击与切换多屏更醒目顺手。",
-    "【加宽顶部栏视觉比例与按钮适配】按比例放大显示器标签字体与图标、安全盾牌、信号与计时器及「控制中心」按钮，并在 Windows 10/11 下统一采用等高垂直居中的窗口控制按钮（— □ ×）。"
+    "【P2P 直连升级与双端打洞优化】修复中继升级窗口内直连检查对被提前裁剪的问题，并新增双稳定 NAT 场景下的角色互换二次打洞机制（需控制端与被控端同步升级），显著提升复杂 NAT 环境下的 P2P 直连成功率。",
+    "【Windows 服务管道鉴权与误报修复】修复标准用户会话下 Session Helper 校验本地 SYSTEM 服务持续失败的问题，延长输入助手空闲保活时间并新增瞬时管道拥塞 3 秒防抖，消除正常使用中误弹「远端 Windows 服务不可用」黄色横幅。",
+    "【H.264 画面偏粉与色度漂移修复】修复 NVIDIA H.264 硬编 HRD 缓冲被低启动码率锁死、超低画质档位与长 GOP 累积导致的白底 16x16 块状偏粉问题，并补齐 BT.601 Limited Range 色域元数据标记。"
   ],
   "zh-Hant": [
-    "【遠端控制視窗頂部欄加寬至 2.5 倍】遠端控制視窗頂部包含顯示器切換標籤的標題欄縱向高度再增加 1.5 倍（變為原高度 2.5 倍，約 31px → 78px），點擊與切換多螢幕更醒目順手。",
-    "【加寬頂部欄視覺比例與按鈕適配】按比例放大顯示器標籤字體與圖示、安全盾牌、訊號與計時器及「控制中心」按鈕，並在 Windows 10/11 下統一採用等高垂直置中的視窗控制按鈕（— □ ×）。"
+    "【P2P 直連升級與雙端打洞優化】修復中繼升級視窗內直連檢查對被提前裁剪的問題，並新增雙穩定 NAT 場景下的角色互換二次打洞機制（需控制端與被控端同步升級），顯著提升複雜 NAT 環境下的 P2P 直連成功率。",
+    "【Windows 服務管線鑑權與誤報修復】修復標準使用者工作階段下 Session Helper 校驗本機 SYSTEM 服務持續失敗的問題，延長輸入助手閒置保活時間並新增瞬時管線擁塞 3 秒防抖，消除正常使用中誤彈「遠端 Windows 服務不可用」黃色橫幅。",
+    "【H.264 畫面偏粉與色度漂移修復】修復 NVIDIA H.264 硬編 HRD 緩衝被低啟動碼率鎖死、超低畫質檔位與長 GOP 累積導致的白底 16x16 區塊偏粉問題，並補齊 BT.601 Limited Range 色域中繼資料標記。"
   ],
   "en-US": [
-    "[2.5x Taller Remote Stream Top Bar] Increased the vertical thickness of the remote control window top bar (with display switcher tabs) by +1.5x (2.5x total, ~31px -> ~78px on Windows) for easier clicking and multi-monitor switching.",
-    "[Balanced Tall-Bar Proportions & Caption Buttons] Scaled display tab typography/icons, security shield, signal/clock indicator, and Control Center button proportionally, with full-height centered Windows 10/11 caption buttons."
+    "[P2P Relay-Upgrade & Role-Swap Punch] Fixed premature pruning of failed direct UDP check pairs during the 30s relay-upgrade window and added backward-compatible role-swapping retry for dual-stable NAT punching to improve direct P2P upgrade success.",
+    "[Windows Service Auth & Banner Debounce] Fixed unelevated Session Helper rejecting the local SYSTEM HageDeskService via SCM PID verification, extended input helper idle retention to 60s, and added 3s transient pipe error debounce to stop false service-unavailable banners.",
+    "[H.264 White-Background Pink Tint Fix] Stopped locking NVIDIA H.264 MFT HRD buffers to low startup bitrates, escaped QualityVsSpeed=0, added bounded periodic IDR refresh for screen content, and tagged BT.601 limited-range color metadata."
   ]
 }

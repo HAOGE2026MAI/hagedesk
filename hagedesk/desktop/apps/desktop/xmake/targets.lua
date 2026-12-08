@@ -607,6 +607,13 @@ function setup_targets()
             add_includedirs("apps/desktop/src/platform/windows/service")
             add_files("apps/desktop/tests/windows_service_lifetime_test.cpp")
 
+        target("windows_service_auth_debounce_test")
+            set_kind("binary")
+            set_default(false)
+            add_includedirs("apps/desktop/src/platform/windows/service")
+            add_files("apps/desktop/tests/windows_service_auth_debounce_test.cpp")
+            add_syslinks("Advapi32")
+
         target("windows_autostart_test")
             set_kind("binary")
             set_default(false)

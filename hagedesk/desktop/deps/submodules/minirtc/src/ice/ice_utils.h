@@ -35,6 +35,10 @@ inline constexpr char kUdpPunchRetryAttribute[] =
 // Allows one offer-anchored attempt when both peers observe stable mappings.
 inline constexpr char kUdpPunchStablePairAttribute[] =
     "a=x-minirtc-udp-punch-stable-pair:1";
+// Allows a second swapped-role attempt (answer as anchor, offer as pool) when
+// both peers observe stable mappings and the offer-anchored attempt fails.
+inline constexpr char kUdpPunchStableSwapAttribute[] =
+    "a=x-minirtc-udp-punch-stable-swap:1";
 // A separate fingerprint advertises DTLS authentication without requesting
 // SRTP from peers that use the standard fingerprint as their media switch.
 inline constexpr char kUdpPunchFingerprintAttribute[] =
@@ -92,6 +96,12 @@ inline bool SupportsUdpPunchStablePair(const std::string& sdp) {
                                     kUdpPunchStablePairAttribute);
 }
 
+inline bool SupportsUdpPunchStableSwap(const std::string& sdp) {
+  return SupportsUdpPunchStablePair(sdp) &&
+         SupportsUniqueIceAttribute(sdp, "a=x-minirtc-udp-punch-stable-swap:",
+                                    kUdpPunchStableSwapAttribute);
+}
+
 inline std::string PreserveUdpPunchCapability(const std::string& full,
                                               const std::string& extracted) {
   if (full.find("a=x-minirtc-udp-punch:") == std::string::npos &&
@@ -99,7 +109,9 @@ inline std::string PreserveUdpPunchCapability(const std::string& full,
       full.find("a=x-minirtc-udp-punch-retry:") == std::string::npos &&
       extracted.find("a=x-minirtc-udp-punch-retry:") == std::string::npos &&
       full.find("a=x-minirtc-udp-punch-stable-pair:") == std::string::npos &&
-      extracted.find("a=x-minirtc-udp-punch-stable-pair:") == std::string::npos)
+      extracted.find("a=x-minirtc-udp-punch-stable-pair:") == std::string::npos &&
+      full.find("a=x-minirtc-udp-punch-stable-swap:") == std::string::npos &&
+      extracted.find("a=x-minirtc-udp-punch-stable-swap:") == std::string::npos)
     return extracted;
   std::istringstream lines(extracted);
   std::string line, result;
@@ -107,7 +119,8 @@ inline std::string PreserveUdpPunchCapability(const std::string& full,
     if (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("a=x-minirtc-udp-punch:", 0) != 0 &&
         line.rfind("a=x-minirtc-udp-punch-retry:", 0) != 0 &&
-        line.rfind("a=x-minirtc-udp-punch-stable-pair:", 0) != 0)
+        line.rfind("a=x-minirtc-udp-punch-stable-pair:", 0) != 0 &&
+        line.rfind("a=x-minirtc-udp-punch-stable-swap:", 0) != 0)
       result += line + "\n";
   }
   if (SupportsUdpPunch(full)) result += std::string(kUdpPunchAttribute) + "\n";
@@ -115,6 +128,8 @@ inline std::string PreserveUdpPunchCapability(const std::string& full,
     result += std::string(kUdpPunchRetryAttribute) + "\n";
   if (SupportsUdpPunchStablePair(full))
     result += std::string(kUdpPunchStablePairAttribute) + "\n";
+  if (SupportsUdpPunchStableSwap(full))
+    result += std::string(kUdpPunchStableSwapAttribute) + "\n";
   return result;
 }
 

@@ -76,5 +76,37 @@ bool DispatchDesktopInput(ProbeUserDesktop probe_user, SendUser send_user,
   return (current_user ? send_user() : send_secure()).delivered;
 }
 
+inline constexpr uint32_t kWindowsServiceTransientGraceMs = 3000;
+
+struct WindowsServiceAvailabilityDebounce {
+  uint32_t transient_since_tick = 0;
+  bool transient_active = false;
+
+  void Reset() {
+    transient_since_tick = 0;
+    transient_active = false;
+  }
+
+  // Hold a previously verified available service state across brief transient
+  // pipe errors (such as pipe contention / ERROR_SEM_TIMEOUT) so controllers
+  // do not flash a false "Windows service unavailable" warning banner.
+  bool HoldAvailableOnTransientError(bool was_available, bool status_ok,
+                                     bool now_available,
+                                     bool is_transient_error,
+                                     uint32_t now_tick) {
+    if (now_available || !status_ok || !is_transient_error || !was_available) {
+      Reset();
+      return false;
+    }
+    if (!transient_active) {
+      transient_active = true;
+      transient_since_tick = now_tick;
+      return true;
+    }
+    return static_cast<uint32_t>(now_tick - transient_since_tick) <
+           kWindowsServiceTransientGraceMs;
+  }
+};
+
 }  // namespace crossdesk
 #endif  // _DESKTOP_TRANSITION_POLICY_H_

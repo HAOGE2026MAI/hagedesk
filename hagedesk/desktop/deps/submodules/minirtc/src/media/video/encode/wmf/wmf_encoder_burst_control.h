@@ -236,6 +236,87 @@ class WmfEncoderBurstControl {
   std::optional<uint32_t> initial_bytes_;
 };
 
+// Pure policy helpers for WMF hardware desktop encoding quality and drift
+// control, separated from Media Foundation COM types so unit tests can cover
+// every vendor/codec/bitrate branch directly.
+struct WmfScreenQualityPolicy {
+  static constexpr int kMaxScreenGopFrames = 600;
+  static constexpr uint64_t kMinPeriodicIdrFrames = 60;
+  static constexpr int kHighBitrateThresholdBps = 4'000'000;
+  static constexpr int64_t kHighBitrateIdrIntervalMs = 30'000;
+  static constexpr int64_t kLowBitrateIdrIntervalMs = 60'000;
+
+  // Intel AVC can truncate large frames; HEVC and NVIDIA AVC MFTs lock
+  // AVEncCommonBufferSize read-only after stream start, so writing a small
+  // startup-bitrate HRD cap permanently starves VBV once P2P BWE ramps up to
+  // 15-20 Mbps (causing high QP spikes and chroma rounding drift). Let the
+  // driver size those buffers unless MINIRTC_WMF_BUFFER_MS is explicitly set.
+  static bool ShouldUseOptionalBufferControl(bool configure_buffer,
+                                             int buffer_duration_ms,
+                                             bool screen_content,
+                                             bool quick_sync_desktop,
+                                             bool is_nvidia_mft, bool is_h265,
+                                             bool is_h264,
+                                             bool explicit_buffer_env) {
+    if (!configure_buffer || buffer_duration_ms <= 0 || !screen_content ||
+        quick_sync_desktop)
+      return false;
+    if (explicit_buffer_env) return true;
+    if (is_h265) return false;
+    if (is_nvidia_mft && is_h264) return false;
+    return true;
+  }
+
+  // degradation_preference: 0=MaintainFrameRate, 1=MaintainResolution,
+  // 2=Balanced (matches MiniRtcVideoDegradationPreference).
+  static uint32_t SelectQualityVsSpeed(bool allow_tuning, bool screen_content,
+                                       bool quick_sync_desktop,
+                                       int degradation_preference) {
+    if (!allow_tuning || !screen_content) return 0;
+    if (quick_sync_desktop) {
+      if (degradation_preference == 1) return 100;
+      if (degradation_preference == 2) return 50;
+      return 0;
+    }
+    // Non-Intel hardware MFTs (NVIDIA/AMD) map QualityVsSpeed=0 to ultra-fast
+    // presets that aggressively quantize/skip chroma residuals on flat white
+    // desktop surfaces. Use a balanced single-pass preset instead.
+    if (degradation_preference == 1) return 50;
+    if (degradation_preference == 2) return 33;
+    return 0;
+  }
+
+  static int EffectiveGopSize(int configured_key_frame_interval,
+                              bool screen_content) {
+    if (configured_key_frame_interval <= 0)
+      return screen_content ? kMaxScreenGopFrames : 0;
+    return screen_content
+               ? std::min(configured_key_frame_interval, kMaxScreenGopFrames)
+               : configured_key_frame_interval;
+  }
+
+  static bool ShouldForcePeriodicScreenIdr(bool screen_content,
+                                           uint64_t sequence,
+                                           uint64_t frames_since_idr,
+                                           int64_t now_ms,
+                                           int64_t last_idr_time_ms,
+                                           int target_bitrate_bps,
+                                           int effective_gop_size) {
+    if (sequence == 0) return true;
+    if (effective_gop_size > 0 &&
+        frames_since_idr >= static_cast<uint64_t>(effective_gop_size))
+      return true;
+    if (!screen_content || frames_since_idr < kMinPeriodicIdrFrames ||
+        last_idr_time_ms < 0 || now_ms <= last_idr_time_ms)
+      return false;
+    const int64_t interval_ms =
+        target_bitrate_bps >= kHighBitrateThresholdBps
+            ? kHighBitrateIdrIntervalMs
+            : kLowBitrateIdrIntervalMs;
+    return (now_ms - last_idr_time_ms) >= interval_ms;
+  }
+};
+
 }  // namespace minirtc
 
 #endif

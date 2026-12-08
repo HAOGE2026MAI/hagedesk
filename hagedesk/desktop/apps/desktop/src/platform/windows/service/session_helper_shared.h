@@ -104,6 +104,33 @@ struct PipeClientIdentity {
   std::wstring image_path;
 };
 
+inline bool IsRunningTrustedServicePid(ULONG pid) {
+  if (pid == 0) return false;
+  SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!manager) return false;
+  bool matched = false;
+  constexpr const wchar_t* kTrustedServiceNames[] = {L"HageDeskService",
+                                                     L"CrossDeskService"};
+  for (const wchar_t* service_name : kTrustedServiceNames) {
+    SC_HANDLE service =
+        OpenServiceW(manager, service_name, SERVICE_QUERY_STATUS);
+    if (!service) continue;
+    SERVICE_STATUS_PROCESS status{};
+    DWORD bytes_needed = 0;
+    if (QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
+                             reinterpret_cast<LPBYTE>(&status), sizeof(status),
+                             &bytes_needed) &&
+        status.dwCurrentState == SERVICE_RUNNING && status.dwProcessId != 0 &&
+        status.dwProcessId == pid) {
+      matched = true;
+    }
+    CloseServiceHandle(service);
+    if (matched) break;
+  }
+  CloseServiceHandle(manager);
+  return matched;
+}
+
 // Authenticate local named-pipe callers by Windows-reported PID, executable
 // path inside this installation directory, allowlisted binary name, and
 // optional session match (SYSTEM callers in Session 0 are permitted).
@@ -136,11 +163,15 @@ inline bool VerifyTrustedPipeClient(
   };
 
   // Standard-user pipe servers (e.g. session helper) cannot OpenProcess a
-  // SYSTEM service client, so inspect the kernel-verified pipe client token via
-  // SECURITY_IDENTIFICATION impersonation first.
+  // SYSTEM service client, and OpenThreadToken(OpenAsSelf=TRUE) checks the
+  // unelevated process token against the SYSTEM token's DACL (ACCESS_DENIED).
+  // Try both OpenAsSelf modes while impersonating, and also support kernel-
+  // verified SCM service PID matching in Session 0 below.
   if (ImpersonateNamedPipeClient(pipe)) {
     HANDLE thread_token = nullptr;
-    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &thread_token)) {
+    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &thread_token) ||
+        OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, FALSE,
+                        &thread_token)) {
       id.is_system = is_token_system(thread_token);
       CloseHandle(thread_token);
     }
@@ -154,8 +185,15 @@ inline bool VerifyTrustedPipeClient(
   if (!process) {
     const DWORD err = GetLastError();
     if (allow_system_without_open_process && err == ERROR_ACCESS_DENIED &&
-        id.is_system) {
-      return commit(true);
+        id.session_id == 0) {
+      if (IsRunningTrustedServicePid(id.pid)) {
+        id.is_system = true;
+        id.is_service_binary = true;
+        return commit(true);
+      }
+      if (id.is_system) {
+        return commit(true);
+      }
     }
     return commit(false);
   }

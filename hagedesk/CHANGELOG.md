@@ -7,6 +7,21 @@
 
 ---
 
+## [v1.1.5] - 2026-12-09
+
+### 修复 P2P 中继升级失败、Windows 服务误报不可用及 H.264 白底偏粉问题
+- **修复 P2P 打洞中继无法升级直连（需控制端与被控端同步更新）**：
+  - 修复 `libnice` `priv_limit_conn_check_list_size()` 在中继升级 30 秒窗口内因延迟候选触发列表裁剪时误删已失败直连 UDP 对的问题（新增 `relay_upgrade_keep_failed_0.1.24.patch`），避免被控/控制端后续 24 秒直连检查列表归零（`direct=0`）而无法持续重试打洞。
+  - 修复双端 STUN 均表现稳定（`stable_pair`）时打洞仅执行单轮且固定由 `offer` 充当 `anchor` 的限制：新增向后兼容能力 `a=x-minirtc-udp-punch-stable-swap:1`，首轮无命中时自动互换 `anchor`/`pool` 角色进行第二轮打洞，显著提升偶发端口重映射 NAT 环境下的直连升级成功率，并与 `v1.1.0`–`v1.1.4` 节点保持完全兼容。
+- **修复「远端 Windows 服务不可用」黄色横幅误报与 Session Helper 管道鉴权失败**：
+  - 修复标准用户权限下的 `hagedesk_session_helper.exe` 在调用 `OpenThreadToken(OpenAsSelf=TRUE)` 校验 `SYSTEM` 进程时被系统令牌 DACL 拒绝的问题，增加 `OpenAsSelf=FALSE` 回退及基于 Windows SCM (`QueryServiceStatusEx`) 的 Session 0 `HageDeskService` 实时 PID 内核级核验，彻底消除每 2 秒一次的 `Rejected unauthorized session helper pipe client` 日志刷屏。
+  - 将 `Secure input helper` 空闲保活时间由 5 秒延长至 60 秒，大幅减少正常阅读/操作间隙反复启停子进程导致的单实例服务管道竞争；为 `windows_service_runtime` 的瞬时管道错误（`pipe_unavailable` / `pipe_read_failed` / `interactive_state_pending`）新增 3 秒防抖宽限窗口，并避免对 `ERROR_SEM_TIMEOUT (121)` 触发无效的服务重启调用。
+- **修复 NVIDIA WMF H.264 画面白色背景大面积偏粉/色度漂移**：
+  - 解除 NVIDIA H.264 硬件编码器在初始化阶段将只读 `AVEncCommonBufferSize` 锁死在低启动码率（约 64 KB）的限制，避免 P2P 带宽爬升至 15–20 Mbps 后因 VBV 仅剩 26–30 ms 触发剧烈高 QP 量化与色度偏移。
+  - 为非 Intel 桌面内容编码器设置均衡单通道 `QualityVsSpeed`（替代最低画质 `0`），将桌面 GOP 上限收紧至 600 帧并增加按码率自适应的 30s/60s 周期 IDR 刷新（静态无变化不误刷），同时在 WMF 编码输入/输出媒体类型显式声明 BT.601 Limited Range（`MF_MT_YUV_MATRIX` / `MF_MT_VIDEO_NOMINAL_RANGE`，驱动不支持时自动平滑回退）。
+
+---
+
 ## [v1.1.4] - 2026-12-09
 
 ### 远程控制窗口顶部栏纵向高度加宽至 2.5 倍（原高度再增加 1.5 倍）

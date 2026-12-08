@@ -165,8 +165,11 @@ void GuiRuntime::HandleWindowsServiceIntegration() {
             const auto parsed = nlohmann::json::parse(result.response, nullptr, false);
             const std::string err =
                 parsed.is_object() ? parsed.value("error", std::string{}) : std::string{};
+            const DWORD err_code =
+                parsed.is_object() ? parsed.value("code", 0u) : 0u;
             const ULONGLONG now_tick = GetTickCount64();
             if ((err == "pipe_unavailable" || err == "pipe_connect_failed") &&
+                err_code != ERROR_SEM_TIMEOUT &&
                 now_tick >= next_autostart_tick && IsCrossDeskServiceInstalled()) {
               next_autostart_tick = now_tick + 5000;
               if (StartCrossDeskService()) {
@@ -241,6 +244,23 @@ void GuiRuntime::HandleWindowsServiceIntegration() {
 
   WindowsServiceInteractiveStatus status;
   const bool status_ok = ParseWindowsServiceInteractiveStatus(result->response, &status);
+  const bool was_service_available = local_service_available_.load();
+  const bool transient_service_error =
+      status_ok && !status.available &&
+      IsTransientWindowsServiceStatusError(status.error);
+  if (windows_service_availability_debounce_.HoldAvailableOnTransientError(
+          was_service_available, status_ok, status.available,
+          transient_service_error, now)) {
+    if (status.error != last_logged_service_error ||
+        status.error_code != last_logged_service_error_code) {
+      LOG_INFO("Local Windows service temporarily unavailable (debounced): "
+               "error={}, code={}, local_stage='{}'",
+               status.error, status.error_code, local_interactive_stage_);
+      last_logged_service_error = status.error;
+      last_logged_service_error_code = status.error_code;
+    }
+    return;
+  }
   const bool user_desktop_recovered = PreferUserDesktopInput(
       result->user_desktop_recovered, status.consent_ui_visible);
   if (status.available || status.session_mismatch) {
@@ -356,6 +376,7 @@ void GuiRuntime::ResetLocalWindowsServiceState(bool clear_pending_sas) {
   windows_consent_ui_.store(false);
   local_interactive_stage_.clear();
   optimistic_windows_secure_desktop_until_tick_ = 0;
+  windows_service_availability_debounce_.Reset();
   PublishWindowsInputStage();
 }
 #endif

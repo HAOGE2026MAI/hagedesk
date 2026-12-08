@@ -35,11 +35,12 @@ PunchRuntime::PunchRuntime(NiceAgent* a, guint stream, bool offer,
                            const Keys& keys, Id generation,
                            PunchMappingSnapshot snapshot, int64_t deadline,
                            uint64_t log_id, bool retry_enabled,
-                           bool allow_stable_pair)
+                           bool allow_stable_pair, bool allow_stable_swap)
     : agent_(a),
       stream_(stream),
       offer_(offer),
       retry_enabled_(retry_enabled),
+      stable_swap_enabled_(allow_stable_swap),
       epoch_(epoch),
       log_id_(log_id),
       local_config_(config),
@@ -61,15 +62,17 @@ PunchRuntime::PunchRuntime(NiceAgent* a, guint stream, bool offer,
   };
   hooks.remote_hello = [this](const Json& hello, int64_t now) {
     LOG_INFO("ICE punch session={:016x} event=peer-hello", log_id_);
+    remote_hello_ = hello;
     int64_t age = 0;
     for (const auto& sample : hello["samples"])
       age = std::max(age, sample["age_ms"].get<int64_t>());
     remote_snapshot_deadline_ =
         now + local_config_.mapping_sample_max_age_ms - age;
   };
-  hooks.plan = [this, allow_stable_pair](const Json& local, const Json& remote) {
+  hooks.plan = [this, allow_stable_pair, allow_stable_swap](
+                   const Json& local, const Json& remote) {
     return MakePunchPlan(offer_ ? local : remote, offer_ ? remote : local,
-                         allow_stable_pair);
+                         allow_stable_pair, allow_stable_swap);
   };
   hooks.prepare = [this](const Json& p) { return Prepare(p); };
   hooks.poll_prepare = [this]() { return PrepareBatch(); };
@@ -148,13 +151,38 @@ bool PunchRuntime::Prepare(const Json& p) {
   if (!observation_valid) return reject("local-mapping-unusable");
   if (now >= remote_snapshot_deadline_) return reject("peer-mapping-expired");
   // Both peers independently computed this plan from their authenticated HELLOs.
-  stable_pair_ = p.value("max_attempts", 0u) == 1;
+  const uint32_t max_attempts = p.value("max_attempts", 0u);
+  stable_pair_ = (max_attempts == 1 || max_attempts == 2);
+  stable_swap_ = (max_attempts == 2 && stable_swap_enabled_);
   pool_ = (p["anchor"] == "offer") != offer_;
   anchor_ = Address(p["anchor_endpoint"]["ip"], p["anchor_endpoint"]["port"]);
   peer_ip_ = pool_ ? Ip(anchor_) : p["peer_ip"].get<std::string>();
+  bool have_swapped_anchor = false;
+  if (stable_swap_) {
+    if (offer_) {
+      if (remote_hello_.is_object() && remote_hello_.contains("samples") &&
+          remote_hello_["samples"].is_array() &&
+          !remote_hello_["samples"].empty()) {
+        swapped_anchor_ = Address(remote_hello_["samples"][0]["ip"],
+                                  remote_hello_["samples"][0]["port"]);
+        have_swapped_anchor = Ip(swapped_anchor_) == peer_ip_;
+      }
+      if (!have_swapped_anchor) stable_swap_ = false;
+    } else {
+      if (!snapshot_.samples.empty()) {
+        swapped_anchor_ = Address(snapshot_.samples[0].mapped_ip,
+                                  snapshot_.samples[0].mapped_port);
+        swapped_peer_ip_ = Ip(anchor_);
+        have_swapped_anchor = true;
+      } else {
+        stable_swap_ = false;
+      }
+    }
+  }
   // HELLO metadata cannot authorize a third party: require the agreed peer IP
   // and anchor endpoint to exist in the current generation's ICE candidates.
   bool known_ip = false, known_anchor = !pool_;
+  bool known_swapped_anchor = !(stable_swap_ && offer_);
   GSList* remote = nice_agent_get_remote_candidates(agent_, stream_, 1);
   for (auto* i = remote; i; i = i->next) {
     const auto* c = static_cast<NiceCandidate*>(i->data);
@@ -166,11 +194,24 @@ bool PunchRuntime::Prepare(const Json& p) {
       excluded_ports_.insert(nice_address_get_port(&c->addr));
     }
     if (nice_address_equal(&c->addr, &anchor_)) known_anchor = true;
+    if (stable_swap_ && offer_ &&
+        nice_address_equal(&c->addr, &swapped_anchor_))
+      known_swapped_anchor = true;
   }
   g_slist_free_full(remote,
                     reinterpret_cast<GDestroyNotify>(nice_candidate_free));
   if (!known_ip) return reject("peer-ip-missing");
   if (!known_anchor) return reject("anchor-candidate-missing");
+  if (stable_swap_ && !known_swapped_anchor) {
+    LOG_INFO(
+        "ICE punch session={:016x} event=stable-swap-disabled "
+        "reason=swapped-anchor-candidate-missing",
+        log_id_);
+    stable_swap_ = false;
+  }
+  if (stable_swap_ && !offer_) {
+    swapped_excluded_ports_ = excluded_ports_;
+  }
   round_ = negotiation_->round();
   const auto& b = p["budget"];
   agreed_.pool_size = b["pool_size"];
@@ -203,10 +244,10 @@ bool PunchRuntime::Prepare(const Json& p) {
   prepare_socket_count_ = pool_ ? agreed_.sockets() : 1;
   LOG_INFO(
       "ICE punch session={:016x} event=prepare role={} anchor={}:{} "
-      "socket_target={} sampled_ports={} stable_pair={}",
+      "socket_target={} sampled_ports={} stable_pair={} stable_swap={}",
       log_id_, pool_ ? "pool" : "anchor", Ip(anchor_),
       nice_address_get_port(&anchor_), prepare_socket_count_, ports_.size(),
-      stable_pair_);
+      stable_pair_, stable_swap_);
   return true;
 }
 PunchNegotiation::Preparation PunchRuntime::PrepareBatch() {
@@ -217,13 +258,17 @@ PunchNegotiation::Preparation PunchRuntime::PrepareBatch() {
   constexpr uint32_t kBatchSocketLimit = 8;
   const int64_t started = g_get_monotonic_time();
   const int64_t now = started / 1000;
+  const bool initial_prepare = attempt_ == 0;
   const bool observation_valid =
+      !initial_prepare ||
       ClassifyPunchMapping(snapshot_, epoch_, now,
                            local_config_.mapping_sample_max_age_ms) !=
-      PunchMapping::Unknown;
+          PunchMapping::Unknown;
   if (stopped_) return Result::Failed;
-  if (now >= original_deadline_ || now >= remote_snapshot_deadline_ ||
-      !observation_valid) {
+  if (now >= original_deadline_ ||
+      (initial_prepare &&
+       (now >= remote_snapshot_deadline_ || !observation_valid)) ||
+      (!initial_prepare && now >= deadlines_.probe)) {
     LOG_INFO(
         "ICE punch session={:016x} event=prepare-failed reason=expired "
         "window_ms={} peer_mapping_ms={} local_mapping_valid={}",
@@ -257,7 +302,8 @@ PunchNegotiation::Preparation PunchRuntime::PrepareBatch() {
   }
   const int64_t finished = g_get_monotonic_time();
   if (finished / 1000 >= original_deadline_ ||
-      finished / 1000 >= remote_snapshot_deadline_) {
+      (initial_prepare && finished / 1000 >= remote_snapshot_deadline_) ||
+      (!initial_prepare && finished / 1000 >= deadlines_.probe)) {
     return Result::Failed;
   }
   return endpoints_.size() < prepare_socket_count_ ? Result::Pending
@@ -284,7 +330,8 @@ void PunchRuntime::Start(const Id& round, int64_t now) {
   }
   attempt_ = 1;
   budget_ = std::make_unique<PunchProbeBudget>(
-      agreed_, now, retry_enabled_ && !stable_pair_, kAckReserve);
+      agreed_, now, retry_enabled_ && (!stable_pair_ || stable_swap_),
+      kAckReserve);
   schedule_ = std::make_unique<PunchRoundRobin>(
       pool_ ? endpoints_.size() : ports_.size(),
       pool_ ? agreed_.pool_probe_rounds : 1, now);
@@ -312,6 +359,49 @@ bool PunchRuntime::StartRetry(int64_t now) {
       MakePunchDeadlines(now, original_deadline_, agreed_.round_duration_ms,
                          agreed_.ice_finish_reserve_ms);
   if (!deadlines.probe) return false;
+  if (stable_swap_) {
+    const bool next_pool = !pool_;
+    std::vector<uint16_t> next_ports;
+    if (!next_pool) {
+      const auto count =
+          std::min(agreed_.target_port_count, budget_->probe_limit());
+      next_ports =
+          SamplePunchPorts(count, swapped_excluded_ports_, SecurePunchRandom);
+      if (next_ports.size() != count) return false;
+    }
+    if (!budget_->NextAttempt()) return false;
+    nice_agent_punch_stop(agent_, stream_, 1, epoch_, /*finish=*/true);
+    endpoints_.clear();
+    acks_.clear();
+    ack_cache_.clear();
+    outstanding_.clear();
+    schedule_.reset();
+    pool_ = next_pool;
+    anchor_ = swapped_anchor_;
+    if (pool_) {
+      peer_ip_ = Ip(anchor_);
+      ports_.clear();
+      prepare_socket_count_ = agreed_.sockets();
+    } else {
+      peer_ip_ = swapped_peer_ip_;
+      ports_ = std::move(next_ports);
+      excluded_ports_ = swapped_excluded_ports_;
+      excluded_ports_.insert(ports_.begin(), ports_.end());
+      prepare_socket_count_ = 1;
+    }
+    LOG_INFO(
+        "ICE punch session={:016x} event=retry-swap finished_attempt={} "
+        "next_role={} anchor={}:{} socket_target={} sampled_ports={} "
+        "probes_tx={} probes_rx={} acks_tx={} acks_matched={} promoted={}",
+        log_id_, attempt_, pool_ ? "pool" : "anchor", Ip(anchor_),
+        nice_address_get_port(&anchor_), prepare_socket_count_, ports_.size(),
+        probes_tx_, probes_rx_, acks_tx_, acks_matched_, promoted_);
+    ++attempt_;
+    deadlines_ = deadlines;
+    draining_ = false;
+    swapping_allocating_ = true;
+    return true;
+  }
   if (!pool_) {
     const auto count =
         std::min(agreed_.target_port_count, budget_->probe_limit());
@@ -383,19 +473,44 @@ bool PunchRuntime::Tick(int64_t now) {
   if (stopped_) return false;
   if (!budget_) return true;
   if (now >= deadlines_.finish) {
-    if (stable_pair_) {
+    if (stable_pair_ && !stable_swap_) {
       // End discovery on both peers without cancelling an in-flight nomination.
       // libnice releases unselected promoted sockets at the ICE upgrade deadline.
       Stop("round-complete", /*notify=*/false, /*prune_checks=*/false);
       return false;
     }
     if (!StartRetry(now)) {
-      Stop("timeout");
+      if (stable_pair_) {
+        Stop("round-complete", /*notify=*/false, /*prune_checks=*/false);
+      } else {
+        Stop("timeout");
+      }
       return false;
     }
   }
+  if (swapping_allocating_) {
+    const auto result = PrepareBatch();
+    if (stopped_) return false;
+    if (result == PunchNegotiation::Preparation::Failed) {
+      Stop("resources", false);
+      return false;
+    }
+    if (result == PunchNegotiation::Preparation::Pending) return true;
+    swapping_allocating_ = false;
+    // Give the peer's newly swapped pool a brief head start to open sockets
+    // before the swapped anchor starts emitting probes.
+    const int64_t start_delay_ms = pool_ ? 0 : 250;
+    schedule_ = std::make_unique<PunchRoundRobin>(
+        pool_ ? endpoints_.size() : ports_.size(),
+        pool_ ? agreed_.pool_probe_rounds : 1, now + start_delay_ms);
+    LOG_INFO(
+        "ICE punch session={:016x} event=retry-swap-ready role={} sockets={} "
+        "start_delay_ms={}",
+        log_id_, pool_ ? "pool" : "anchor", endpoints_.size(), start_delay_ms);
+  }
   if (!draining_ &&
-      (now >= deadlines_.probe || budget_->exhausted() || schedule_->done())) {
+      (now >= deadlines_.probe || budget_->exhausted() ||
+       (schedule_ && schedule_->done()))) {
     Drain();
   }
   // At most one bounded burst per event-loop dispatch, ACKs before new probes.
@@ -488,8 +603,8 @@ void PunchRuntime::Control(const uint8_t* data, size_t size, int64_t now) {
 void PunchRuntime::Direct(uint64_t epoch, uint64_t handle,
                           const NiceCandidate* packet, const uint8_t* bytes,
                           size_t size, int64_t now) {
-  if (stopped_ || !budget_ || now >= deadlines_.finish || epoch != epoch_ ||
-      !packet)
+  if (stopped_ || !budget_ || swapping_allocating_ || now >= deadlines_.finish ||
+      epoch != epoch_ || !packet)
     return;
   ++direct_rx_;
   auto it = std::find_if(endpoints_.begin(), endpoints_.end(),

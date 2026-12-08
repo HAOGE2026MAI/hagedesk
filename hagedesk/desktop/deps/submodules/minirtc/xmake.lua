@@ -467,3 +467,20 @@ target("turn_relay_probe")
     add_files("tests/ice/turn_relay_probe.cpp")
     add_includedirs("src/api")
     add_packages("libnice")
+
+target("udp_punch_fallback_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/udp_punch_fallback_test.cpp",
+              "src/ice/punch_config.cpp",
+              "src/ice/punch_coordinator.cpp",
+              "src/ice/punch_protocol.cpp",
+              "src/ice/punch_scheduler.cpp")
+    add_includedirs("src/api", "src/ice")
+    add_packages("nlohmann_json", "openssl3")
+
+target("wmf_encoder_policy_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/wmf_encoder_policy_test.cpp")
+    add_includedirs("src/media/video/encode/wmf")

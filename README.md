@@ -20,8 +20,8 @@ Self-hosted remote desktop suite (Windows Desktop client + MiniRTC media stack +
 
 ## Synced Local Commits
 
-- `hagedesk/desktop` (`hagedesk`): `339ca5c (2026-12-09) feat(ui): expand remote stream top bar height to 2.5x (v1.1.4)`
-- `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `2d50995 (2026-12-08) fix(minirtc): avoid WMF HEVC timeout double-counting, enforce BWE relay ceiling, and verify SPKI cert validity/SAN`
+- `hagedesk/desktop` (`hagedesk`): `1308614 (2026-12-09) chore(release): bump version to v1.1.5 and update release notes`
+- `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `17005e1 (2026-12-09) fix(wmf): prevent NVIDIA H.264 HRD starvation, chroma drift, and missing BT.601 color tags`
 
 ## Excluded From GitHub Mirror
 

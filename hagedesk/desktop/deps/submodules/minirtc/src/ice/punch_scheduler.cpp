@@ -149,7 +149,8 @@ PunchMapping ClassifyHello(const Json& h) {
 }
 }  // namespace
 std::optional<Json> MakePunchPlan(const Json& offer, const Json& answer,
-                                  bool allow_stable_pair) {
+                                  bool allow_stable_pair,
+                                  bool allow_stable_swap) {
   if (ControlPayload(Kind::Hello, offer).empty() ||
       ControlPayload(Kind::Hello, answer).empty() ||
       offer["mode"] != answer["mode"])
@@ -194,7 +195,7 @@ std::optional<Json> MakePunchPlan(const Json& offer, const Json& answer,
                {"duration_ms", duration},
                {"offer_hello", Digest(ControlPayload(Kind::Hello, offer))},
                {"answer_hello", Digest(ControlPayload(Kind::Hello, answer))}};
-  if (stable_pair) plan["max_attempts"] = 1;
+  if (stable_pair) plan["max_attempts"] = allow_stable_swap ? 2 : 1;
   return ControlPayload(Kind::Prepare, plan).empty()
              ? std::nullopt
              : std::optional<Json>(plan);

@@ -33,6 +33,7 @@
 #include "thumbnail.h"
 
 #if _WIN32
+#include "platform/windows/service/desktop_transition_policy.h"
 #include "platform/windows/service/service_query_worker.h"
 #include "platform/windows/service/shared_identity.h"
 #endif
@@ -115,6 +116,7 @@ struct PlatformIntegrationState {
   uint32_t last_local_secure_input_block_log_tick_ = 0;
   uint32_t last_windows_service_status_tick_ = 0;
   uint32_t optimistic_windows_secure_desktop_until_tick_ = 0;
+  WindowsServiceAvailabilityDebounce windows_service_availability_debounce_;
 #if CROSSDESK_PORTABLE
   enum class PortableServiceInstallState {
     idle,

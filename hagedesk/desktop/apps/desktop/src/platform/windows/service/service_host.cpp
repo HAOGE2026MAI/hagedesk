@@ -46,7 +46,9 @@ constexpr wchar_t kLegacyCrossDeskClientProcessName[] = L"crossdesk.exe";
 constexpr DWORD kCrossDeskClientMonitorIntervalMs = 1000;
 constexpr ULONGLONG kCrossDeskClientMonitorStartupGraceMs = 5000;
 constexpr ULONGLONG kSasSecureDesktopGraceMs = 15000;
-constexpr ULONGLONG kUserDesktopInputIdleMs = 5000;
+// Keep the user-desktop input helper warm across normal reading/typing pauses
+// so rapid restart churn does not contend on the single service IPC pipe.
+constexpr ULONGLONG kUserDesktopInputIdleMs = 60000;
 constexpr DWORD kActiveSessionPollMs = 250;
 constexpr DWORD kIdleSessionPollMs = 2000;
 constexpr ULONGLONG kInteractiveActivityMs = 2000;

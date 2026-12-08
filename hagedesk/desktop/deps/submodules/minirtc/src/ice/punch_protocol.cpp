@@ -113,7 +113,7 @@ bool Schema(Kind kind, const Json& j) {
       return Fields(j, {"anchor", "anchor_endpoint", "peer_ip", "budget",
                         "duration_ms", "offer_hello", "answer_hello"},
                     "max_attempts") &&
-             (!j.contains("max_attempts") || Number(j["max_attempts"], 1, 1)) &&
+             (!j.contains("max_attempts") || Number(j["max_attempts"], 1, 2)) &&
              (j["anchor"] == "offer" || j["anchor"] == "answer") &&
              Endpoint(j["anchor_endpoint"]) && Ip(j["peer_ip"]) &&
              Budget(j["budget"]) && Number(j["duration_ms"], 1, 15000) &&

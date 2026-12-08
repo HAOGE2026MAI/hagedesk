@@ -76,6 +76,28 @@ void TestSdpCapabilities() {
   assert(SupportsUdpPunch(preserved));
   assert(SupportsUdpPunchRetry(preserved));
   assert(SupportsUdpPunchStablePair(preserved));
+  assert(!SupportsUdpPunchStableSwap(preserved));
+
+  const std::string full_swap =
+      full + "a=x-minirtc-udp-punch-stable-swap:1\r\n";
+  assert(SupportsUdpPunchStableSwap(full_swap));
+  const std::string preserved_swap =
+      PreserveUdpPunchCapability(full_swap, "v=0\n");
+  assert(SupportsUdpPunchStableSwap(preserved_swap));
+
+  // Missing stable-pair disables stable-swap.
+  const std::string swap_no_pair =
+      "v=0\r\n"
+      "a=x-minirtc-udp-punch:1\r\n"
+      "a=x-minirtc-udp-punch-retry:1\r\n"
+      "a=x-minirtc-udp-punch-stable-swap:1\r\n";
+  assert(!SupportsUdpPunchStableSwap(swap_no_pair));
+
+  // Duplicate or unknown version disables stable-swap.
+  assert(!SupportsUdpPunchStableSwap(
+      full_swap + "a=x-minirtc-udp-punch-stable-swap:1\r\n"));
+  assert(!SupportsUdpPunchStableSwap(
+      full + "a=x-minirtc-udp-punch-stable-swap:2\r\n"));
 }
 
 void TestClassificationAndSelection() {
@@ -122,13 +144,30 @@ void TestPlanMatrix() {
   assert((*plan_ss)["anchor_endpoint"]["port"] == 58670);
   assert((*plan_ss)["peer_ip"] == "203.0.113.20");
 
-  const auto plan_sd = MakePunchPlan(*stable_a, *dep_b, true);
-  const auto plan_ds = MakePunchPlan(*dep_a, *stable_b, true);
+  const auto plan_ss_swap = MakePunchPlan(*stable_a, *stable_b, true, true);
+  assert(plan_ss_swap && (*plan_ss_swap)["max_attempts"] == 2);
+  assert((*plan_ss_swap)["anchor"] == "offer");
+  const auto encoded_swap = ControlPayload(Kind::Prepare, *plan_ss_swap);
+  assert(!encoded_swap.empty());
+  const auto parsed_swap = ParseControl(Kind::Prepare, encoded_swap);
+  assert(parsed_swap && *parsed_swap == *plan_ss_swap);
+
+  // max_attempts outside [1, 2] must be rejected by protocol validation.
+  Json bad_attempts = *plan_ss_swap;
+  bad_attempts["max_attempts"] = 3;
+  assert(ControlPayload(Kind::Prepare, bad_attempts).empty());
+  bad_attempts["max_attempts"] = 0;
+  assert(ControlPayload(Kind::Prepare, bad_attempts).empty());
+
+  const auto plan_sd = MakePunchPlan(*stable_a, *dep_b, true, true);
+  const auto plan_ds = MakePunchPlan(*dep_a, *stable_b, true, true);
   assert(plan_sd && (*plan_sd)["anchor"] == "offer");
+  assert(!plan_sd->contains("max_attempts"));
   assert(plan_ds && (*plan_ds)["anchor"] == "answer");
+  assert(!plan_ds->contains("max_attempts"));
   assert(plan_sd == MakePunchPlan(*stable_a, *dep_b));
   assert(plan_ds == MakePunchPlan(*dep_a, *stable_b));
-  assert(!MakePunchPlan(*dep_a, *dep_b, true));
+  assert(!MakePunchPlan(*dep_a, *dep_b, true, true));
   assert(!PunchHello(answer_single, cfg, 1, now, 25000, true));
 }
 
@@ -206,6 +245,84 @@ void TestNegotiationHandshakeStableStable() {
   assert(offer_anchor == "offer" && answer_anchor == "offer");
 }
 
+void TestNegotiationHandshakeStableSwap() {
+  const int64_t now = 10000;
+  const int64_t deadline = now + 25000;
+  const auto cfg = MakeConfig();
+  auto offer_snap = MakeSnapshot(1, "192.168.1.10", 58670, "f1", "198.51.100.10",
+                                 {{"192.0.2.1", 58670}, {"192.0.2.2", 58670}}, now);
+  auto answer_snap = MakeSnapshot(2, "10.0.0.20", 52697, "f2", "203.0.113.20",
+                                  {{"192.0.2.1", 52697}, {"192.0.2.2", 52697}}, now);
+
+  auto offer_hello = PunchHello(offer_snap, cfg, 1, now, 25000, true);
+  auto answer_hello = PunchHello(answer_snap, cfg, 1, now, 25000, true);
+  assert(offer_hello && answer_hello);
+
+  Keys keys{};
+  for (size_t i = 0; i < 32; ++i) {
+    keys.offer_control[i] = static_cast<uint8_t>(i + 1);
+    keys.answer_control[i] = static_cast<uint8_t>(i + 33);
+    keys.offer_probe[i] = static_cast<uint8_t>(i + 65);
+    keys.answer_probe[i] = static_cast<uint8_t>(i + 97);
+  }
+  const Id gen = GenerationId(GenerationContext("ufragA", "ufragB"));
+
+  std::queue<Bytes> to_answer, to_offer;
+  bool offer_started = false, answer_started = false;
+  uint32_t offer_max_attempts = 0, answer_max_attempts = 0;
+
+  PunchNegotiation::Hooks offer_hooks;
+  offer_hooks.send = [&](const Bytes& b) { to_answer.push(b); };
+  offer_hooks.plan = [](const Json& l, const Json& r) {
+    return MakePunchPlan(l, r, true, true);
+  };
+  offer_hooks.prepare = [&](const Json& p) {
+    offer_max_attempts = p.value("max_attempts", 0u);
+    return true;
+  };
+  offer_hooks.start = [&](const Id&, const Json&, int64_t) { offer_started = true; };
+  offer_hooks.random_round = [](Id& r) {
+    r.fill(0x51);
+    return true;
+  };
+
+  PunchNegotiation::Hooks answer_hooks;
+  answer_hooks.send = [&](const Bytes& b) { to_offer.push(b); };
+  answer_hooks.plan = [](const Json& l, const Json& r) {
+    return MakePunchPlan(r, l, true, true);
+  };
+  answer_hooks.prepare = [&](const Json& p) {
+    answer_max_attempts = p.value("max_attempts", 0u);
+    return true;
+  };
+  answer_hooks.start = [&](const Id&, const Json&, int64_t) { answer_started = true; };
+  answer_hooks.random_round = [](Id& r) {
+    r.fill(0x15);
+    return true;
+  };
+
+  PunchNegotiation offer_neg(true, gen, keys, std::move(offer_hooks));
+  PunchNegotiation answer_neg(false, gen, keys, std::move(answer_hooks));
+  assert(offer_neg.Begin(*offer_hello, now, deadline));
+  assert(answer_neg.Begin(*answer_hello, now, deadline));
+
+  for (int step = 0; step < 16 && (!to_answer.empty() || !to_offer.empty()); ++step) {
+    while (!to_answer.empty()) {
+      auto pkt = std::move(to_answer.front());
+      to_answer.pop();
+      answer_neg.Receive(pkt.data(), pkt.size(), now + step * 10);
+    }
+    while (!to_offer.empty()) {
+      auto pkt = std::move(to_offer.front());
+      to_offer.pop();
+      offer_neg.Receive(pkt.data(), pkt.size(), now + step * 10);
+    }
+  }
+
+  assert(offer_started && answer_started);
+  assert(offer_max_attempts == 2 && answer_max_attempts == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -213,6 +330,7 @@ int main() {
   TestClassificationAndSelection();
   TestPlanMatrix();
   TestNegotiationHandshakeStableStable();
+  TestNegotiationHandshakeStableSwap();
   std::cout << "udp_punch_fallback_test: ALL PASSED\n";
   return 0;
 }

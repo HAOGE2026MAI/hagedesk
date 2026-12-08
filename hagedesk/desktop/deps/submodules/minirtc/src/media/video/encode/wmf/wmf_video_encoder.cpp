@@ -165,6 +165,8 @@ class WmfVideoEncoder::Impl {
     av1_sequence_ = {};
     av1_packaging_ = Av1Packaging::Unknown;
     sequence_ = 0;
+    frames_since_idr_ = 0;
+    last_idr_time_ms_ = -1;
     burst_control_.Reset(buffer_duration_ms_);
     last_buffer_log_ms_ = -1;
     last_buffer_observation_bitrate_ = 0;
@@ -418,19 +420,21 @@ class WmfVideoEncoder::Impl {
     WCHAR vendor[32]{};
     const bool has_vendor = SUCCEEDED(activation->GetString(
         MFT_ENUM_HARDWARE_VENDOR_ID_Attribute, vendor, ARRAYSIZE(vendor), nullptr));
+    constexpr UINT kNvidiaAdapterVendorId = 0x10DE;
     const bool is_quick_sync = has_vendor && _wcsicmp(vendor, L"VEN_8086") == 0;
+    const bool is_nvidia_mft =
+        (has_vendor && _wcsicmp(vendor, L"VEN_10DE") == 0) ||
+        (!has_vendor && capture_vendor_ == kNvidiaAdapterVendorId);
     const bool screen_content =
         config_.video_content_type == MiniRtcVideoContentType::ScreenContent;
     quick_sync_desktop_ = is_quick_sync && screen_content &&
         (codec_ == VideoCodecType::H264 || codec_ == VideoCodecType::H265);
-    // Intel AVC can truncate large frames and HEVC MFTs (Intel, NVIDIA, AMD)
-    // can make AVEncCommonBufferSize read-only or time out when bitrate or
-    // resolution rises above a fixed startup HRD buffer. Let the driver size
-    // HEVC HRD buffers unless explicitly overridden via MINIRTC_WMF_BUFFER_MS.
     const bool explicit_buffer_env = std::getenv("MINIRTC_WMF_BUFFER_MS") != nullptr;
-    buffer_control_requested_ = configure_buffer && buffer_duration_ms_ > 0 &&
-        screen_content && !quick_sync_desktop_ &&
-        (codec_ != VideoCodecType::H265 || explicit_buffer_env);
+    buffer_control_requested_ =
+        WmfScreenQualityPolicy::ShouldUseOptionalBufferControl(
+            configure_buffer, buffer_duration_ms_, screen_content,
+            quick_sync_desktop_, is_nvidia_mft, codec_ == VideoCodecType::H265,
+            codec_ == VideoCodecType::H264, explicit_buffer_env);
     if (!buffer_control_requested_) burst_control_.Reset(0);
     HRESULT hr = activation->ActivateObject(IID_PPV_ARGS(&encoder_));
     if (FAILED(hr)) return hr;
@@ -490,20 +494,21 @@ class WmfVideoEncoder::Impl {
     low_latency.boolVal = VARIANT_TRUE;
     api_->SetValue(&CODECAPI_AVLowLatencyMode, &low_latency);
     SetUint(api_.Get(), CODECAPI_AVEncMPVDefaultBPictureCount, 0);
-    SetUint(api_.Get(), CODECAPI_AVEncMPVGOPSize, config_.key_frame_interval);
-    ULONG quality_vs_speed = 0;
-    if (applied_tuning && quick_sync_desktop_) {
-      switch (config_.video_degradation_preference) {
-        case MiniRtcVideoDegradationPreference::MaintainResolution:
-          quality_vs_speed = 100;
-          break;
-        case MiniRtcVideoDegradationPreference::Balanced:
-          quality_vs_speed = 50;
-          break;
-        case MiniRtcVideoDegradationPreference::MaintainFrameRate:
-          break;
-      }
-    }
+    const int effective_gop = WmfScreenQualityPolicy::EffectiveGopSize(
+        config_.key_frame_interval, screen_content);
+    SetUint(api_.Get(), CODECAPI_AVEncMPVGOPSize, effective_gop);
+    const int degradation_mode =
+        config_.video_degradation_preference ==
+                MiniRtcVideoDegradationPreference::MaintainResolution
+            ? 1
+            : config_.video_degradation_preference ==
+                      MiniRtcVideoDegradationPreference::Balanced
+                  ? 2
+                  : 0;
+    const ULONG quality_vs_speed =
+        WmfScreenQualityPolicy::SelectQualityVsSpeed(
+            applied_tuning != nullptr, screen_content, quick_sync_desktop_,
+            degradation_mode);
     const auto set_quality_vs_speed = [&] {
       const HRESULT result = SetUint(api_.Get(), CODECAPI_AVEncCommonQualityVsSpeed,
                                      quality_vs_speed);
@@ -550,7 +555,17 @@ class WmfVideoEncoder::Impl {
         : config_.max_frame_rate;
     MFSetAttributeRatio(output.Get(), MF_MT_FRAME_RATE, fps, 1);
     MFSetAttributeRatio(output.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+    // Capture outputs BT.601 Limited Range NV12. Tagging output/input media
+    // types allows hardware MFTs to emit matching VUI metadata so HD decoders
+    // do not assume BT.709; fall back cleanly if a driver rejects color tags.
+    output->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT601);
+    output->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
     hr = encoder_->SetOutputType(output_id_, output.Get(), 0);
+    if (FAILED(hr)) {
+      output->DeleteItem(MF_MT_YUV_MATRIX);
+      output->DeleteItem(MF_MT_VIDEO_NOMINAL_RANGE);
+      hr = encoder_->SetOutputType(output_id_, output.Get(), 0);
+    }
     if (FAILED(hr)) return hr;
     hr = MFCreateMediaType(&input);
     if (FAILED(hr)) return hr;
@@ -561,6 +576,11 @@ class WmfVideoEncoder::Impl {
     input->DeleteItem(MF_MT_AVG_BITRATE);
     input->SetUINT32(MF_MT_DEFAULT_STRIDE, config_.init_width);
     hr = encoder_->SetInputType(input_id_, input.Get(), 0);
+    if (FAILED(hr)) {
+      input->DeleteItem(MF_MT_YUV_MATRIX);
+      input->DeleteItem(MF_MT_VIDEO_NOMINAL_RANGE);
+      hr = encoder_->SetInputType(input_id_, input.Get(), 0);
+    }
     if (FAILED(hr)) return hr;
     if (capture_device_) {
       hr = MFCreateVideoSampleAllocatorEx(IID_PPV_ARGS(&surface_allocator_));
@@ -890,7 +910,13 @@ class WmfVideoEncoder::Impl {
     frames.push_back(std::move(frame));
     if (buffer_control_requested_)
       ObserveBufferSize(config_.init_bitrate, key);
-    if (key) force_idr_ = false;
+    if (key) {
+      force_idr_ = false;
+      last_idr_time_ms_ = clock_->CurrentTimeMs();
+      frames_since_idr_ = 0;
+    } else {
+      ++frames_since_idr_;
+    }
     return S_OK;
   }
 
@@ -1021,7 +1047,16 @@ class WmfVideoEncoder::Impl {
         clock_->CurrentTimeMs() - last_fps_hint_ms_ > 2000) return false;
     // A rising input rate can overshoot the network budget on a low-fps
     // media type. On the way down, prefer a restart or IDR already due.
-    const bool keyframe = force_idr_ || sequence_ % config_.key_frame_interval == 0;
+    const bool screen_content =
+        config_.video_content_type == MiniRtcVideoContentType::ScreenContent;
+    const int effective_gop = WmfScreenQualityPolicy::EffectiveGopSize(
+        config_.key_frame_interval, screen_content);
+    const bool keyframe =
+        force_idr_ ||
+        WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
+            screen_content, sequence_, frames_since_idr_,
+            clock_->CurrentTimeMs(), last_idr_time_ms_, config_.init_bitrate,
+            effective_gop);
     const int hold_ms = candidate_fps_ > streaming_fps_ ? 1000
                         : (bitrate_restart || keyframe) ? 2000 : 4000;
     return last_fps_hint_ms_ - candidate_since_ms_ >= hold_ms;
@@ -1062,6 +1097,8 @@ class WmfVideoEncoder::Impl {
     if (FAILED(hr)) return hr;
     input_credit_ = 0;
     sequence_ = 0;
+    frames_since_idr_ = 0;
+    last_idr_time_ms_ = -1;
     for (auto& header : parameter_sets_) header.clear();
     parser_.Reset();
     force_idr_ = true;
@@ -1110,7 +1147,16 @@ class WmfVideoEncoder::Impl {
       }
     }
     if (!encoder_) return MF_E_NOT_INITIALIZED;
-    if (sequence_ % config_.key_frame_interval == 0) force_idr_ = true;
+    const bool screen_content =
+        config_.video_content_type == MiniRtcVideoContentType::ScreenContent;
+    const int effective_gop = WmfScreenQualityPolicy::EffectiveGopSize(
+        config_.key_frame_interval, screen_content);
+    if (WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
+            screen_content, sequence_, frames_since_idr_,
+            clock_->CurrentTimeMs(), last_idr_time_ms_, config_.init_bitrate,
+            effective_gop)) {
+      force_idr_ = true;
+    }
     UpdateBufferSize(config_.init_bitrate, force_idr_);
     if (force_idr_) {
       HRESULT hr = SetUint(api_.Get(), CODECAPI_AVEncVideoForceKeyFrame, 1);
@@ -1328,6 +1374,8 @@ class WmfVideoEncoder::Impl {
   bool force_idr_ = true, reconfigure_ = false;
   bool initialized_ = false;
   uint64_t sequence_ = 0;
+  uint64_t frames_since_idr_ = 0;
+  int64_t last_idr_time_ms_ = -1;
   int input_frame_rate_ = 60;
   EncoderSampleClock sample_clock_;
   std::array<std::vector<uint8_t>, 3> parameter_sets_;

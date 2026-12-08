@@ -24,6 +24,9 @@ package("libnice")
         "13a325a6a178dde1aaa75181e21213530c9e794c52d5f74a592365191714d087")
     add_patches("0.1.24", path.join(os.scriptdir(), "patches", "relay_protocol_0.1.24.patch"),
         "835f3f747d294e5c337e8ee602e1d806bab4a25f193c9b9b27d52b7e90fd4816")
+    add_patches("0.1.24", path.join(os.scriptdir(), "patches", "relay_upgrade_keep_failed_0.1.24.patch"),
+        "4a40273641e3c9f1ffb5af11c1c869ed36fb96e9d1b77451cd390fcb5b1be7c5")
+    add_configs("relay_upgrade_keep_failed", {description = "Preserve failed direct UDP pairs during relay upgrade pruning", default = true, type = "boolean", readonly = true})
     add_configs("relay_protocol", {description = "Report the selected local TURN transport", default = true, type = "boolean", readonly = true})
     add_configs("turn_udp_system_route_revision", {description = "Component-scoped TURN UDP gathering and relay transport selection", default = "3", type = "string", readonly = true})
     if is_plat("windows", "linux", "macosx") then

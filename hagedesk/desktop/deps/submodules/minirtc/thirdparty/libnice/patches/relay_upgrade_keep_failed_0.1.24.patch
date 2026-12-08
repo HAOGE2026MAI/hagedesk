@@ -1,0 +1,34 @@
+--- a/agent/conncheck.c
++++ b/agent/conncheck.c
+@@ -2162,6 +2162,31 @@
+      */
+     if ((valid > agent->max_conn_checks && p->state == NICE_CHECK_FROZEN) ||
+         p->state == NICE_CHECK_FAILED) {
++      /* Keep failed direct UDP pairs during the negotiated relay-upgrade
++       * window (and prior to initial selection while relay upgrade is enabled)
++       * so priv_conn_check_tick_relay_upgrade() can retry them after a late
++       * candidate triggers list pruning. */
++      if (p->state == NICE_CHECK_FAILED &&
++          valid - cancelled <= agent->max_conn_checks &&
++          !p->succeeded_pair &&
++          p->local != NULL && p->remote != NULL &&
++          p->local->transport == NICE_CANDIDATE_TRANSPORT_UDP &&
++          p->local->type != NICE_CANDIDATE_TYPE_RELAYED &&
++          p->remote->type != NICE_CANDIDATE_TYPE_RELAYED) {
++        NiceComponent *component = nice_stream_find_component_by_id (stream,
++            p->component_id);
++        gboolean keep_for_upgrade = component != NULL &&
++            (priv_relay_upgrade_active (agent, component) ||
++             (agent->relay_upgrade_timeout > 0 && !agent->force_relay &&
++              agent->nomination_mode == NICE_NOMINATION_MODE_REGULAR &&
++              component->selected_pair.local == NULL));
++        if (keep_for_upgrade &&
++            (component->selected_pair.local == NULL ||
++             priv_is_direct_upgrade (component, p))) {
++          item = next;
++          continue;
++        }
++      }
+       if (p == pair)
+         deleted = TRUE;
+       nice_debug ("Agent %p : pair %p removed.", agent, p);

@@ -23,7 +23,8 @@ class PunchRuntime {
                const PunchConfig&, const punch::Keys&, punch::Id,
                PunchMappingSnapshot snapshot, int64_t deadline_ms,
                uint64_t log_id, bool retry_enabled = false,
-               bool allow_stable_pair = false);
+               bool allow_stable_pair = false,
+               bool allow_stable_swap = false);
   ~PunchRuntime();
   bool Begin(int64_t now_ms);
   bool Tick(int64_t now_ms);
@@ -66,7 +67,10 @@ class PunchRuntime {
   guint stream_;
   bool offer_, pool_ = false, stopped_ = false, draining_ = false;
   const bool retry_enabled_;
+  const bool stable_swap_enabled_;
   bool stable_pair_ = false;
+  bool stable_swap_ = false;
+  bool swapping_allocating_ = false;
   uint32_t attempt_ = 0;
   uint64_t epoch_;
   const uint64_t log_id_;
@@ -82,12 +86,14 @@ class PunchRuntime {
   int64_t remote_snapshot_deadline_ = 0;
   guint base_interface_ = 0;
   PunchDeadlines deadlines_;
-  NiceAddress base_{}, anchor_{};
-  std::string peer_ip_;
+  NiceAddress base_{}, anchor_{}, swapped_anchor_{};
+  std::string peer_ip_, swapped_peer_ip_;
+  punch::Json remote_hello_;
   std::vector<Endpoint> endpoints_;
   std::vector<uint16_t> ports_;
   // Includes signalled peer ports and every sampled port across both attempts.
   std::set<uint16_t> excluded_ports_;
+  std::set<uint16_t> swapped_excluded_ports_;
   std::map<std::string, Outstanding> outstanding_;
   std::deque<Ack> acks_;
   std::map<uint32_t, Ack> ack_cache_;
