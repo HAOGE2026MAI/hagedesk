@@ -1,20 +1,14 @@
 {
   "zh-CN": [
-    "【独立 UU 风格账号登录组件】将账号登录与服务器切换解耦，右上角新增独立账号入口与悬浮卡片，输入账号密码登录后自动转为「已登录」状态（含头像、本机识别码、退出登录与重启自动保持登录）。",
-    "【永久硬件唯一识别码与防重装变新机】基于主板 SMBIOS UUID / 系统 MachineGuid 为每台电脑生成固定唯一识别码（M1-XXXX-XXXX-XXXX），并配合安装目录外身份备份与服务端 machine_id 自动合并去重，重装或换目录便携运行均不再识别为新电脑。",
-    "【全链路防自己远程自己】设备码直连、账号设备列表、DeskHub 与局域网 IP 直连全部拦截本机自连，避免无限套娃。",
-    "【登录后仅显示非自身设备】登录账号后左侧「我的设备」严格展示当前账号下全部其他非自身设备，自动隐藏本机并实时同步在线状态。"
+    "【远程控制窗口顶部栏加宽至 2.5 倍】远程控制窗口顶部包含显示器切换标签的标题栏纵向高度再增加 1.5 倍（变为原高度 2.5 倍，约 31px → 78px），点击与切换多屏更醒目顺手。",
+    "【加宽顶部栏视觉比例与按钮适配】按比例放大显示器标签字体与图标、安全盾牌、信号与计时器及「控制中心」按钮，并在 Windows 10/11 下统一采用等高垂直居中的窗口控制按钮（— □ ×）。"
   ],
   "zh-Hant": [
-    "【獨立 UU 風格帳號登入元件】將帳號登入與伺服器切換解耦，右上角新增獨立帳號入口與懸浮卡片，輸入帳號密碼登入後自動轉為「已登入」狀態（含頭像、本機識別碼、登出與重啟自動保持登入）。",
-    "【永久硬體唯一識別碼與防重裝變新機】依據主機板 SMBIOS UUID / 系統 MachineGuid 為每台電腦產生固定唯一識別碼（M1-XXXX-XXXX-XXXX），並搭配安裝目錄外身分備份與伺服器端 machine_id 自動合併去重，重裝或更換攜帶版目錄皆不再識別為新電腦。",
-    "【全鏈路防自己遠端自己】裝置碼直連、帳號裝置清單、DeskHub 與區域網路 IP 直連全面攔截本機自連。",
-    "【登入後僅顯示非自身裝置】登入帳號後左側「我的裝置」嚴格顯示目前帳號下全部其他非自身裝置，自動隱藏本機並即時同步上線狀態。"
+    "【遠端控制視窗頂部欄加寬至 2.5 倍】遠端控制視窗頂部包含顯示器切換標籤的標題欄縱向高度再增加 1.5 倍（變為原高度 2.5 倍，約 31px → 78px），點擊與切換多螢幕更醒目順手。",
+    "【加寬頂部欄視覺比例與按鈕適配】按比例放大顯示器標籤字體與圖示、安全盾牌、訊號與計時器及「控制中心」按鈕，並在 Windows 10/11 下統一採用等高垂直置中的視窗控制按鈕（— □ ×）。"
   ],
   "en-US": [
-    "[Standalone UU-style Account Panel] Decoupled account login from server switching with a dedicated top-right account popover that transitions smoothly from login/register into a logged-in profile card with persistent sessions and logout.",
-    "[Permanent Machine Identity & Reinstall Continuity] Added hardware-anchored unique machine_id (SMBIOS UUID / OS MachineGuid), out-of-install identity backup/restore, and Hub-side machine_id deduplication so reinstalling or moving portable folders never turns the same PC into a new device.",
-    "[Strict Self-Connection Guard] Blocked connecting to the current PC across 9-digit device code, account device list, DeskHub wall, and LAN IP direct connections.",
-    "[Non-Self Account Fleet List] After signing in, My Devices displays strictly all non-self devices under the active account with automatic self hiding and live online status sync."
+    "[2.5x Taller Remote Stream Top Bar] Increased the vertical thickness of the remote control window top bar (with display switcher tabs) by +1.5x (2.5x total, ~31px -> ~78px on Windows) for easier clicking and multi-monitor switching.",
+    "[Balanced Tall-Bar Proportions & Caption Buttons] Scaled display tab typography/icons, security shield, signal/clock indicator, and Control Center button proportionally, with full-height centered Windows 10/11 caption buttons."
   ]
 }

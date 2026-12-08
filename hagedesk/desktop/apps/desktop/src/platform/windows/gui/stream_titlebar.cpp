@@ -86,10 +86,12 @@ void ApplyCaptionColor(HWND window, const ui::StreamWindow& stream, bool active)
   const COLORREF color = theme.get_high_contrast() ? DWMWA_COLOR_DEFAULT :
       RGB(background.red(), background.green(), background.blue());
   const HRESULT hr = DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &color, sizeof(color));
-  // Windows 10 does not support DWMWA_CAPTION_COLOR and paints its native
-  // caption buttons on a stark white strip. Fall back to Slint-drawn Windows
-  // caption buttons so the cool-gray UU-style bar stays seamless end-to-end.
-  theme.set_custom_caption_buttons(!theme.get_high_contrast() && FAILED(hr));
+  (void)hr;
+  // Because the remote stream top bar is expanded to 2.5x standard caption height
+  // (~78px at 100% DPI), always use Slint-drawn Windows caption buttons (outside
+  // High Contrast mode) so the cool-gray bar and vertically centered min/max/close
+  // buttons stay seamless end-to-end on both Windows 10 and Windows 11.
+  theme.set_custom_caption_buttons(!theme.get_high_contrast());
 }
 
 struct Titlebar {
@@ -137,10 +139,17 @@ bool UpdateFrame(HWND window, const ui::StreamWindow& stream, Titlebar& bar) {
   const bool custom_buttons =
       stream.global<ui::WindowsTitlebarTheme>().get_custom_caption_buttons();
   // Winit extends the client to the window top when restored and to the work
-  // area when maximized. Match the corresponding standard caption in pixels.
-  const int height = -frame.top + (IsZoomed(window) ? frame.left : 0);
-  // With custom Slint buttons (Windows 10), keep only a 1px DWM shadow margin
-  // so Windows does not paint white native buttons over our cool-gray strip.
+  // area when maximized. Expand standard caption height by +1.5x (2.5x total,
+  // ~31px -> ~78px restored at 100% DPI; trims only the off-screen top frame
+  // when maximized so height stays consistent).
+  constexpr double kStreamTitlebarHeightScale = 2.5;
+  const int standard_height = -frame.top;
+  const int height = standard_height > 0
+      ? static_cast<int>(std::lround(standard_height * kStreamTitlebarHeightScale)) +
+            (IsZoomed(window) ? frame.left : 0)
+      : 0;
+  // With custom Slint buttons, keep only a 1px DWM shadow/corner margin so
+  // Windows does not paint native caption buttons over our tall cool-gray strip.
   MARGINS margins{0, 0, custom_buttons ? 1 : height, 0};
   if (FAILED(DwmExtendFrameIntoClientArea(window, &margins))) return false;
   bar.height = height;
