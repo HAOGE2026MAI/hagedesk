@@ -32,4 +32,4 @@
 
 ## 6. GitHub Mirror & External Review Sync
 - Public monorepo mirror (flattened `desktop` + `minirtc` + `server` + `deploy` + `scripts`, excluding `keys/`, `release/`, `build/`, `dist/`): `https://github.com/HAOGE2026MAI/hagedesk` (branch `main`).
-- After commits or releases (and before delegating full-repo reviews to `edge-gemini`), sync cleanly with `python hagedesk/scripts/sync_github.py --push` (enforces secret scan and never pushes to upstream `origin`).
+- After commits or releases, sync cleanly with `python hagedesk/scripts/sync_github.py --push` (enforces secret scan and never pushes to upstream `origin`).
