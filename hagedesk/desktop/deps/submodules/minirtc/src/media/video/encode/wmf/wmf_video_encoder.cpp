@@ -540,12 +540,6 @@ class WmfVideoEncoder::Impl {
                     wmf::VideoSubtype(codec_));
     output->SetUINT32(MF_MT_AVG_BITRATE, config_.init_bitrate);
     output->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-    // AVC Baseline also forbids B pictures if the driver ignores the
-    // B-picture property. HEVC Main is the negotiated 8-bit 4:2:0 profile.
-    const UINT32 profile = codec_ == VideoCodecType::AV1 ? UINT32(eAVEncAV1VProfile_Main_420_8)
-                           : codec_ == VideoCodecType::H265 ? UINT32(eAVEncH265VProfile_Main_420_8)
-                                 : UINT32(eAVEncH264VProfile_Base);
-    output->SetUINT32(MF_MT_MPEG2_PROFILE, profile);
     if (codec_ == VideoCodecType::AV1 && config_.av1_level.number)
       output->SetUINT32(MF_MT_MPEG2_LEVEL, config_.av1_level.Index());
     MFSetAttributeSize(output.Get(), MF_MT_FRAME_SIZE, config_.init_width,
@@ -558,13 +552,43 @@ class WmfVideoEncoder::Impl {
     // Capture outputs BT.601 Limited Range NV12. Tagging output/input media
     // types allows hardware MFTs to emit matching VUI metadata so HD decoders
     // do not assume BT.709; fall back cleanly if a driver rejects color tags.
-    output->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT601);
-    output->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
-    hr = encoder_->SetOutputType(output_id_, output.Get(), 0);
-    if (FAILED(hr)) {
-      output->DeleteItem(MF_MT_YUV_MATRIX);
-      output->DeleteItem(MF_MT_VIDEO_NOMINAL_RANGE);
-      hr = encoder_->SetOutputType(output_id_, output.Get(), 0);
+    const auto try_set_output_profile = [&](UINT32 profile) -> HRESULT {
+      if (codec_ == VideoCodecType::H264) {
+#ifdef CODECAPI_AVEncH264CABACEnable
+        VARIANT cabac{};
+        cabac.vt = VT_BOOL;
+        cabac.boolVal = WmfScreenQualityPolicy::ShouldEnableH264Cabac(profile)
+                            ? VARIANT_TRUE
+                            : VARIANT_FALSE;
+        api_->SetValue(&CODECAPI_AVEncH264CABACEnable, &cabac);
+#endif
+      }
+      output->SetUINT32(MF_MT_MPEG2_PROFILE, profile);
+      output->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT601);
+      output->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
+      HRESULT set_hr = encoder_->SetOutputType(output_id_, output.Get(), 0);
+      if (FAILED(set_hr)) {
+        output->DeleteItem(MF_MT_YUV_MATRIX);
+        output->DeleteItem(MF_MT_VIDEO_NOMINAL_RANGE);
+        set_hr = encoder_->SetOutputType(output_id_, output.Get(), 0);
+      }
+      return set_hr;
+    };
+    UINT32 negotiated_h264_profile = 0;
+    if (codec_ == VideoCodecType::H264) {
+      hr = MF_E_INVALIDMEDIATYPE;
+      for (UINT32 candidate : WmfScreenQualityPolicy::H264ProfileCandidates()) {
+        hr = try_set_output_profile(candidate);
+        if (SUCCEEDED(hr)) {
+          negotiated_h264_profile = candidate;
+          break;
+        }
+      }
+    } else {
+      const UINT32 profile = codec_ == VideoCodecType::AV1
+                                 ? UINT32(eAVEncAV1VProfile_Main_420_8)
+                                 : UINT32(eAVEncH265VProfile_Main_420_8);
+      hr = try_set_output_profile(profile);
     }
     if (FAILED(hr)) return hr;
     hr = MFCreateMediaType(&input);
@@ -614,6 +638,14 @@ class WmfVideoEncoder::Impl {
              read_hr == S_OK && speed.vt == VT_UI4 ? int64_t(speed.ulVal) : -1,
              static_cast<uint32_t>(speed_hr));
     VariantClear(&speed);
+    if (codec_ == VideoCodecType::H264) {
+      LOG_INFO("WMF H.264 profile: {} ({}) cabac={} init_bitrate={} bps gop={}",
+               WmfScreenQualityPolicy::H264ProfileName(negotiated_h264_profile),
+               negotiated_h264_profile,
+               WmfScreenQualityPolicy::ShouldEnableH264Cabac(
+                   negotiated_h264_profile),
+               config_.init_bitrate, effective_gop);
+    }
     if (quick_sync_desktop_ && codec_ == VideoCodecType::H265) {
       VARIANT references{};
       const HRESULT status = api_->GetValue(&CODECAPI_AVEncVideoMaxNumRefFrame,

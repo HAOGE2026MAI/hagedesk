@@ -13,7 +13,7 @@ inline constexpr int kDefaultMaxEncoderBitrateBps = 30'000'000;
 inline constexpr int kMaxEncoderOvershootPercent = 50;
 
 struct StartingBitrates {
-  int direct_bps = 2'500'000;
+  int direct_bps = 6'000'000;
   int relay_bps = 1'500'000;
   // Sender ceiling while the selected ICE path is relayed. Zero keeps the
   // upstream probing behaviour. A relay with a hard egress policer drops

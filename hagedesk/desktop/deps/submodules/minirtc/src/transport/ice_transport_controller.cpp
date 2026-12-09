@@ -161,12 +161,26 @@ void IceTransportController::Create(bool offer_peer, std::string remote_user_id,
   native_video_output_ = native_video_output;
 
   if (video_fec_enabled_ && !video_codec_configured_) {
-    target_bitrate_ = media_config_.init_bitrate;
+    const int initial_relay_state =
+        relay_path_state_.load(std::memory_order_acquire);
+    int initial_path_bps = initial_relay_state == 0
+                               ? starting_bitrates_.direct_bps
+                               : starting_bitrates_.relay_bps;
+    if (initial_relay_state == 1 && starting_bitrates_.relay_max_bps > 0) {
+      initial_path_bps =
+          std::min(initial_path_bps, starting_bitrates_.relay_max_bps);
+    }
+    if (video_bitrate_limit_bps_ > 0) {
+      initial_path_bps = std::min(initial_path_bps, video_bitrate_limit_bps_);
+    }
+    target_bitrate_ = std::clamp(initial_path_bps, media_config_.min_bitrate,
+                                 media_config_.max_bitrate);
     FecProtectionConfig initial;
     initial.source_ratio = fec_mode_.load() == FecMode::kOff ? 0 :
                            fec_mode_.load() == FecMode::kAdaptive ? 0.10 : 0.25;
     media_config_.init_bitrate = static_cast<int>(
         AllocateFecBudget(initial, target_bitrate_, 0.94).media_bitrate_bps);
+    media_config_.average_bitrate = media_config_.init_bitrate;
     video_transport_bitrate_bps_.store(media_config_.init_bitrate);
   }
   CreateCodecs(video_codec_payload_type, hardware_acceleration);
@@ -891,8 +905,15 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
         keyframe_pending = force_i_frame_streams_.count(channel_name) != 0;
       }
       if (!context->desired_target_bitrate) {
-        context->video_rate_control.SetRates(media_config_.init_bitrate,
-                                            media_config_.min_bitrate, 0);
+        const int64_t live_video_bps = video_transport_bitrate_bps_.load();
+        const int initial_rate =
+            live_video_bps > 0
+                ? std::clamp<int>(static_cast<int>(live_video_bps),
+                                  media_config_.min_bitrate,
+                                  media_config_.max_bitrate)
+                : media_config_.init_bitrate;
+        context->video_rate_control.SetRates(initial_rate,
+                                             media_config_.min_bitrate, 0);
       }
       if (context->video_rate_control.DropFrame(
               clock_->CurrentTimeUs(), media_config_.max_frame_rate,
@@ -2688,7 +2709,31 @@ void IceTransportController::SetRelayPath(bool relay_path,
   const bool normalized_host_direct = host_direct_path && !relay_path;
   host_direct_path_state_.store(normalized_host_direct ? 1 : 0,
                                 std::memory_order_release);
-  relay_path_state_.store(relay_path ? 1 : 0, std::memory_order_release);
+  const int prev_relay_state =
+      relay_path_state_.exchange(relay_path ? 1 : 0, std::memory_order_acq_rel);
+  if (prev_relay_state != (relay_path ? 1 : 0)) {
+    // Seed the initial media bitrate synchronously on path selection so a
+    // lazily created first video encoder does not race ahead of task_queue_cc_
+    // and initialize at the pre-ICE placeholder rate.
+    int path_bps = relay_path ? starting_bitrates_.relay_bps
+                              : starting_bitrates_.direct_bps;
+    if (relay_path && starting_bitrates_.relay_max_bps > 0) {
+      path_bps = std::min(path_bps, starting_bitrates_.relay_max_bps);
+    }
+    if (video_bitrate_limit_bps_ > 0) {
+      path_bps = std::min(path_bps, video_bitrate_limit_bps_);
+    }
+    const int clamped_path_bps =
+        std::clamp(path_bps, media_config_.min_bitrate, media_config_.max_bitrate);
+    FecProtectionConfig initial;
+    initial.source_ratio = fec_mode_.load() == FecMode::kOff ? 0 :
+                           fec_mode_.load() == FecMode::kAdaptive ? 0.10 : 0.25;
+    const int64_t media_bps =
+        AllocateFecBudget(initial, clamped_path_bps, 0.94).media_bitrate_bps;
+    if (media_bps > 0) {
+      video_transport_bitrate_bps_.store(media_bps, std::memory_order_release);
+    }
+  }
   if (!task_queue_cc_ || !controller_) return;
 
   // Queue the reset while holding the adapter lock, before any packet on the
@@ -3628,6 +3673,26 @@ std::shared_ptr<MediaCodec> IceTransportController::CreateVideoCodec(
       if (context->desired_target_bitrate.value_or(0) > 0) {
         config.init_bitrate = *context->desired_target_bitrate;
         config.average_bitrate = config.init_bitrate;
+      } else {
+        // Inherit the active transport BWE budget when lazily opening a new or
+        // switched display stream instead of starting at a low static default
+        // (which causes large initial hardware-encoder bitrate overshoot).
+        const int64_t now_ms = clock_->CurrentTimeMs();
+        int active_videos = 0;
+        for (const auto& [_, sender] : stream_senders_) {
+          if (sender && sender->type == StreamType::kVideo &&
+              (sender == context || IsStreamActive(*sender, now_ms))) {
+            ++active_videos;
+          }
+        }
+        const int64_t live_video_bps = video_transport_bitrate_bps_.load();
+        if (live_video_bps > 0) {
+          const int per_stream_bps = static_cast<int>(
+              live_video_bps / std::max(1, active_videos));
+          config.init_bitrate = std::clamp(
+              per_stream_bps, config.min_bitrate, config.max_bitrate);
+          config.average_bitrate = config.init_bitrate;
+        }
       }
     }
     if (encode_width > 0 && encode_height > 0) {

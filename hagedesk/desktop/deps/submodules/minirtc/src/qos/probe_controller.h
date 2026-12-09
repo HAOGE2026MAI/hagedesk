@@ -145,6 +145,11 @@ class ProbeController {
   bool HasProbeRiskPolicy() const;
   bool IsRecoveringProbeRisk() const;
   std::vector<ProbeClusterConfig> RecoverProbing(Timestamp at_time);
+  TimeDelta DirectRecoveryInterval() const;
+  void ResetDirectRecoveryState();
+  void NoteDirectCongestion(Timestamp at_time);
+  void EvaluateDirectRecoveryOutcome(Timestamp at_time);
+  std::vector<ProbeClusterConfig> MaybeDirectRecoveryProbe(Timestamp at_time);
   ProbeClusterConfig CreateProbeClusterConfig(Timestamp at_time,
                                               DataRate bitrate);
 
@@ -211,6 +216,24 @@ class ProbeController {
   // until ordinary traffic has exercised that range successfully.
   DataRate recovery_risk_bitrate_ = DataRate::Zero();
   Timestamp next_recovery_probe_time_ = Timestamp::MinusInfinity();
+
+  // Bounded non-ALR bandwidth recovery for direct (non-relay) paths.
+  // Continuous high-resolution desktop encoding keeps the sender out of ALR
+  // after a transient overuse lowers BWE, preventing ALR/RequestProbe from
+  // running while AIMD additive increase takes minutes to climb back.
+  static constexpr TimeDelta kDirectRecoveryBaseInterval = TimeDelta::Seconds(5);
+  static constexpr TimeDelta kDirectRecoveryMaxInterval = TimeDelta::Seconds(60);
+  static constexpr TimeDelta kDirectRecoveryPostProbeWindow = TimeDelta::Seconds(4);
+  static constexpr double kDirectRecoveryProbeScale = 1.8;
+  static constexpr double kDirectRecoveryMinGainRatio = 1.15;
+  static constexpr double kDirectRecoveryGapRatio = 1.15;
+  static constexpr int kDirectRecoveryMaxBackoffShift = 4;
+
+  int direct_recovery_backoff_count_ = 0;
+  Timestamp direct_recovery_eligible_at_ = Timestamp::MinusInfinity();
+  Timestamp direct_recovery_probe_at_ = Timestamp::MinusInfinity();
+  DataRate direct_recovery_baseline_rate_ = DataRate::Zero();
+  bool direct_recovery_probe_pending_ = false;
 
   int32_t next_probe_cluster_id_ = 1;
 

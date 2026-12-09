@@ -91,6 +91,7 @@ std::vector<ProbeClusterConfig> ProbeController::OnNetworkAvailability(
   if (!network_available_) {
     initial_retry_deadline_ = Timestamp::MinusInfinity();
     probe_episode_.reset();
+    ResetDirectRecoveryState();
     min_valid_probe_id_ = next_probe_cluster_id_;
     last_probe_result_id_ = -1;
     last_probe_received_fraction_ = 0;
@@ -149,6 +150,20 @@ std::vector<ProbeClusterConfig> ProbeController::SetEstimatedBitrate(
     DataRate bitrate, BandwidthLimitedCause bandwidth_limited_cause,
     Timestamp at_time) {
   bandwidth_limited_cause_ = bandwidth_limited_cause;
+  if (!relay_path_) {
+    const bool congested_cause =
+        bandwidth_limited_cause ==
+            BandwidthLimitedCause::kDelayBasedLimitedDelayIncreased ||
+        bandwidth_limited_cause == BandwidthLimitedCause::kLossLimitedBwe ||
+        bandwidth_limited_cause ==
+            BandwidthLimitedCause::kRttBasedBackOffHighRtt;
+    const bool rate_dropped =
+        estimated_bitrate_ > DataRate::Zero() &&
+        bitrate < estimated_bitrate_ * 0.90;
+    if (congested_cause || rate_dropped) {
+      NoteDirectCongestion(at_time);
+    }
+  }
   if (bitrate < kBitrateDropThreshold * estimated_bitrate_) {
     if (HasSignificantSettledLoss(at_time) &&
         at_time - time_last_probing_initiated_ <= ProbeResultWaitTime())
@@ -326,6 +341,105 @@ std::vector<ProbeClusterConfig> ProbeController::RecoverProbing(
       {estimated_bitrate_ * relay_config_.recovery_probe_scale}, false);
 }
 
+TimeDelta ProbeController::DirectRecoveryInterval() const {
+  const int shift = std::clamp(direct_recovery_backoff_count_, 0,
+                               kDirectRecoveryMaxBackoffShift);
+  return std::min(kDirectRecoveryBaseInterval * (1 << shift),
+                  kDirectRecoveryMaxInterval);
+}
+
+void ProbeController::ResetDirectRecoveryState() {
+  direct_recovery_backoff_count_ = 0;
+  direct_recovery_eligible_at_ = Timestamp::MinusInfinity();
+  direct_recovery_probe_at_ = Timestamp::MinusInfinity();
+  direct_recovery_baseline_rate_ = DataRate::Zero();
+  direct_recovery_probe_pending_ = false;
+}
+
+void ProbeController::NoteDirectCongestion(Timestamp at_time) {
+  if (relay_path_) return;
+  if (direct_recovery_probe_pending_ ||
+      (direct_recovery_probe_at_.IsFinite() &&
+       at_time - direct_recovery_probe_at_ <= kDirectRecoveryPostProbeWindow)) {
+    direct_recovery_probe_pending_ = false;
+    direct_recovery_backoff_count_ = std::min(
+        direct_recovery_backoff_count_ + 1, kDirectRecoveryMaxBackoffShift);
+    direct_recovery_probe_at_ = Timestamp::MinusInfinity();
+  }
+  const Timestamp next_allowed = at_time + DirectRecoveryInterval();
+  if (!direct_recovery_eligible_at_.IsFinite() ||
+      next_allowed > direct_recovery_eligible_at_) {
+    direct_recovery_eligible_at_ = next_allowed;
+  }
+}
+
+void ProbeController::EvaluateDirectRecoveryOutcome(Timestamp at_time) {
+  if (!direct_recovery_probe_pending_ || relay_path_) return;
+  const bool gained =
+      direct_recovery_baseline_rate_ > DataRate::Zero() &&
+      estimated_bitrate_ >=
+          direct_recovery_baseline_rate_ * kDirectRecoveryMinGainRatio;
+  if (!gained &&
+      at_time - time_last_probing_initiated_ < kMaxWaitingTimeForProbingResult) {
+    return;
+  }
+  direct_recovery_probe_pending_ = false;
+  if (gained && settled_lost_ == 0 &&
+      bandwidth_limited_cause_ == BandwidthLimitedCause::kDelayBasedLimited) {
+    direct_recovery_backoff_count_ = 0;
+  } else {
+    direct_recovery_backoff_count_ = std::min(
+        direct_recovery_backoff_count_ + 1, kDirectRecoveryMaxBackoffShift);
+  }
+  const Timestamp next_allowed = at_time + DirectRecoveryInterval();
+  if (!direct_recovery_eligible_at_.IsFinite() ||
+      next_allowed > direct_recovery_eligible_at_) {
+    direct_recovery_eligible_at_ = next_allowed;
+  }
+}
+
+std::vector<ProbeClusterConfig> ProbeController::MaybeDirectRecoveryProbe(
+    Timestamp at_time) {
+  if (relay_path_ || alr_start_time_.has_value() ||
+      bandwidth_limited_cause_ != BandwidthLimitedCause::kDelayBasedLimited ||
+      settled_lost_ > 0 || !last_feedback_time_.IsFinite() ||
+      at_time - last_feedback_time_ > TimeDelta::Seconds(1)) {
+    return {};
+  }
+  const DataRate cap =
+      max_total_allocated_bitrate_ > DataRate::Zero()
+          ? std::min(max_bitrate_, max_total_allocated_bitrate_)
+          : max_bitrate_;
+  if (!cap.IsFinite() ||
+      estimated_bitrate_ * kDirectRecoveryGapRatio >= cap) {
+    return {};
+  }
+  const TimeDelta interval = DirectRecoveryInterval();
+  if (time_last_probing_initiated_.IsFinite() &&
+      at_time - time_last_probing_initiated_ < interval) {
+    return {};
+  }
+  if (direct_recovery_eligible_at_.IsFinite() &&
+      at_time < direct_recovery_eligible_at_) {
+    return {};
+  }
+  const DataRate target = std::min(
+      cap, std::max(estimated_bitrate_ * kDirectRecoveryProbeScale,
+                    estimated_bitrate_ + DataRate::KilobitsPerSec(500)));
+  if (target <= estimated_bitrate_) return {};
+  direct_recovery_baseline_rate_ = estimated_bitrate_;
+  auto probes = InitiateProbing(at_time, {target}, /*probe_further=*/true);
+  if (!probes.empty()) {
+    direct_recovery_probe_at_ = at_time;
+    direct_recovery_probe_pending_ = true;
+    LOG_DEBUG("Direct recovery probe: estimated_bps={} target_bps={} "
+              "backoff={} interval_ms={}",
+              direct_recovery_baseline_rate_.bps(), target.bps(),
+              direct_recovery_backoff_count_, interval.ms());
+  }
+  return probes;
+}
+
 const char* ProbeController::ProbeResultBlockReason(
     Timestamp at_time, bool require_settled) const {
   if (at_time - time_last_probing_initiated_ > ProbeResultWaitTime())
@@ -485,6 +599,7 @@ void ProbeController::Reset(Timestamp at_time) {
   probe_failure_count_ = 0;
   recovery_risk_bitrate_ = DataRate::Zero();
   next_recovery_probe_time_ = Timestamp::MinusInfinity();
+  ResetDirectRecoveryState();
   video_started_ = false;
   alr_start_time_.reset();
   bandwidth_limited_cause_ = BandwidthLimitedCause::kDelayBasedLimited;
@@ -516,6 +631,9 @@ std::vector<ProbeClusterConfig> ProbeController::Process(Timestamp at_time) {
   if (!network_available_ || (require_video_ && !video_started_) ||
       video_paused_)
     return {};
+  if (!relay_path_ && settled_lost_ > 0) {
+    NoteDirectCongestion(at_time);
+  }
   if (state_ == State::kInit && !start_bitrate_.IsZero())
     return InitiateExponentialProbing(at_time);
   auto continuation = ContinueProbing(at_time);
@@ -538,6 +656,7 @@ std::vector<ProbeClusterConfig> ProbeController::Process(Timestamp at_time) {
   if (estimated_bitrate_.IsZero() || state_ != State::kProbingComplete) {
     return {};
   }
+  EvaluateDirectRecoveryOutcome(at_time);
   if (probe_after_allocation_increase_ &&
       at_time - last_feedback_time_ <= TimeDelta::Seconds(1) &&
       at_time - time_last_probing_initiated_ >= ProbeResultWaitTime()) {
@@ -586,7 +705,9 @@ std::vector<ProbeClusterConfig> ProbeController::Process(Timestamp at_time) {
   // A normal-state transition can arrive just before the cooldown expires.
   // Keep that one recovery opportunity within GCC's original five-second
   // drop window; a successfully scheduled request consumes it even if it fails.
-  return RequestProbe(at_time);
+  auto drop_probes = RequestProbe(at_time);
+  if (!drop_probes.empty()) return drop_probes;
+  return MaybeDirectRecoveryProbe(at_time);
 }
 
 ProbeClusterConfig ProbeController::CreateProbeClusterConfig(Timestamp at_time,
@@ -698,6 +819,7 @@ std::vector<ProbeClusterConfig> ProbeController::InitiateProbing(
 
 void ProbeController::SetRelayPath(bool relay_path) {
   relay_path_ = relay_path;
+  ResetDirectRecoveryState();
   config_ = ProbeControllerConfig();
   if (relay_path) {
     config_.first_exponential_probe_scale = relay_config_.first_probe_scale;
@@ -717,6 +839,7 @@ void ProbeController::OnVideoSendPaused(bool paused) {
   if (video_paused_ == paused) return;
   video_paused_ = paused;
   probe_episode_.reset();
+  ResetDirectRecoveryState();
   video_started_ = false;
   min_valid_probe_id_ = next_probe_cluster_id_;
   initial_retry_deadline_ = Timestamp::MinusInfinity();

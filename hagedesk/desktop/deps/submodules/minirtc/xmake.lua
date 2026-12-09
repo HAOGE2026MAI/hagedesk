@@ -484,3 +484,16 @@ target("wmf_encoder_policy_test")
     set_default(false)
     add_files("tests/wmf_encoder_policy_test.cpp")
     add_includedirs("src/media/video/encode/wmf")
+
+target("direct_bwe_recovery_test")
+    set_kind("binary")
+    set_default(false)
+    add_deps("log")
+    add_files("tests/direct_bwe_recovery_test.cpp",
+              "src/qos/probe_controller.cc",
+              "src/qos/packet_loss_tracker.cc",
+              "src/common/api/units/data_rate.cc",
+              "src/common/api/units/data_size.cc",
+              "src/common/api/units/time_delta.cc",
+              "src/common/api/units/timestamp.cc")
+    add_includedirs("src/common", "src/qos", "src/api")

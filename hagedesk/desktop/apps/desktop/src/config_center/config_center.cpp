@@ -283,6 +283,15 @@ int ConfigCenter::Load(LoadMode mode) {
   direct_start_bitrate_bps_ = ReadStartingBitrate(
       *ini_, section_, "direct_start_bitrate_bps", kDefaultDirectStartBitrateBps,
       &ini_->invalid_start_bitrates);
+  // One-time upgrade of untouched legacy 2.5 Mbps direct start bitrate to
+  // 6.0 Mbps so existing 1440p/4K direct P2P users start sharp immediately.
+  if (!ini_->GetBoolValue(section_, "direct_start_bitrate_migrated_v2", false)) {
+    if (direct_start_bitrate_bps_ == kLegacyDefaultDirectStartBitrateBps) {
+      direct_start_bitrate_bps_ = kDefaultDirectStartBitrateBps;
+    }
+    ini_->SetBoolValue(section_, "direct_start_bitrate_migrated_v2", true);
+    persist_config_migration = true;
+  }
   relay_start_bitrate_bps_ = ReadStartingBitrate(
       *ini_, section_, "relay_start_bitrate_bps", kDefaultRelayStartBitrateBps,
       &ini_->invalid_start_bitrates);

@@ -280,6 +280,7 @@ struct ScenarioOptions {
   bool ultra_complex = false;
   bool test_pause_resume = false;
   bool periodic_fir = false;
+  bool ctrl_hw_decode = true;
   // Sender ceiling while relayed; 0 keeps unbounded relay probing.
   int relay_max_bps = 0;
 };
@@ -366,6 +367,7 @@ bool RunScenario(const ScenarioOptions& opt, const ServerProfile& srv) {
 
     std::string ctrl_uid = "C-" + target_id.substr(0, target_id.find('@'));
     auto ctrl_params = make_params(ctrl_st, ctrl_uid.c_str());
+    ctrl_params.hardware_acceleration = opt.ctrl_hw_decode;
     MiniRtcPeerPtr* ctrl = MiniRtcCreatePeerWithVideoCodec(&ctrl_params, ".", opt.codec);
     MiniRtcAddDataStream(ctrl, "control_data", true);
     MiniRtcInit(ctrl);
@@ -625,6 +627,35 @@ int main(int argc, char** argv) {
     opt.passes = 1;
     opt.ultra_complex = true;
     opt.periodic_fir = true;
+    scenarios.push_back(opt);
+  }
+  {
+    ScenarioOptions opt;
+    opt.name = "P2P_H264_MaintainResolution_1440p_HighProfile";
+    opt.turn_mode = MiniRtcTurnAutoUdpTcp;
+    opt.codec = MiniRtcVideoCodec::H264;
+    opt.pref = MiniRtcVideoDegradationPreference::MaintainResolution;
+    opt.width = 2560; opt.height = 1440;
+    opt.step1_w = 2560; opt.step1_h = 1440;
+    opt.step2_w = 2560; opt.step2_h = 1440;
+    opt.duration_sec = 10;
+    opt.passes = 1;
+    opt.ultra_complex = true;
+    scenarios.push_back(opt);
+  }
+  {
+    ScenarioOptions opt;
+    opt.name = "P2P_H264_OpenH264SoftwareDecode_1440p";
+    opt.turn_mode = MiniRtcTurnAutoUdpTcp;
+    opt.codec = MiniRtcVideoCodec::H264;
+    opt.pref = MiniRtcVideoDegradationPreference::MaintainResolution;
+    opt.width = 2560; opt.height = 1440;
+    opt.step1_w = 2560; opt.step1_h = 1440;
+    opt.step2_w = 2560; opt.step2_h = 1440;
+    opt.duration_sec = 8;
+    opt.passes = 1;
+    opt.ultra_complex = true;
+    opt.ctrl_hw_decode = false;
     scenarios.push_back(opt);
   }
 

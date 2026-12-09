@@ -29,13 +29,24 @@ MiniRtcConnection::MiniRtcConnection(std::shared_ptr<SystemClock> clock,
   const bool receives_video = callbacks_.on_receive_video_frame != nullptr;
   // The encoded-frame callback promises H.264 Annex B to its consumer.
   if (info_.hardware_acceleration && !callbacks_.on_receive_encoded_video &&
-      (sends_video || receives_video) &&
-      (!receives_video ||
-       VideoDecoderFactory::CheckIsHardwareAccelerationSupported(VideoCodecType::H265)) &&
-      (!sends_video ||
-       VideoEncoderFactory::CheckIsHardwareAccelerationSupported(VideoCodecType::H265))) {
-    video_payload_types_.push_back(rtp::H265);
-    if (info_.video_codec == MiniRtcVideoCodec::H265) preferred_video_pt_ = rtp::H265;
+      (sends_video || receives_video)) {
+    const bool hevc_dec_ok =
+        !receives_video ||
+        VideoDecoderFactory::CheckIsHardwareAccelerationSupported(
+            VideoCodecType::H265);
+    const bool hevc_enc_ok =
+        !sends_video ||
+        VideoEncoderFactory::CheckIsHardwareAccelerationSupported(
+            VideoCodecType::H265);
+    if (hevc_dec_ok && hevc_enc_ok) {
+      video_payload_types_.push_back(rtp::H265);
+      if (info_.video_codec == MiniRtcVideoCodec::H265)
+        preferred_video_pt_ = rtp::H265;
+    } else if (info_.video_codec == MiniRtcVideoCodec::H265) {
+      LOG_INFO("H.265 requested but unavailable locally (send={} enc_hw={}, "
+               "recv={} dec_hw={}); falling back to H.264",
+               sends_video, hevc_enc_ok, receives_video, hevc_dec_ok);
+    }
   }
   if (info_.video_codec == MiniRtcVideoCodec::AV1) preferred_video_pt_ = rtp::AV1;
 }

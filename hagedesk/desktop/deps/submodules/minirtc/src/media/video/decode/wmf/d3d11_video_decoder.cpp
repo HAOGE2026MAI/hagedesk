@@ -623,8 +623,19 @@ bool D3D11VideoDecoder::IsSupported(VideoCodecType codec) {
   if (codec != VideoCodecType::H264 && codec != VideoCodecType::H265 &&
       codec != VideoCodecType::AV1) return false;
   Impl probe(std::make_shared<SystemClock>(), false, codec);
-  return probe.worker_.Call(
-      [&] { return SUCCEEDED(probe.Initialize(Impl::Mode::Probe)); });
+  const HRESULT hr = probe.worker_.Call(
+      [&] { return probe.Initialize(Impl::Mode::Probe); });
+  if (FAILED(hr) && codec == VideoCodecType::H265) {
+    static std::atomic<bool> logged_missing_hevc{false};
+    if (!logged_missing_hevc.exchange(true)) {
+      LOG_INFO("D3D11VA H.265 decoder probe unavailable (0x{:08x}{})",
+               static_cast<uint32_t>(hr),
+               hr == MF_E_TOPO_CODEC_NOT_FOUND
+                   ? "; Windows HEVC Video Extensions MFT not installed"
+                   : "");
+    }
+  }
+  return SUCCEEDED(hr);
 }
 
 int D3D11VideoDecoder::Init() {

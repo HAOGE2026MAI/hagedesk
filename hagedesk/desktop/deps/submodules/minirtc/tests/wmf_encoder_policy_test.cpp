@@ -1,4 +1,5 @@
 #include <iostream>
+#include <string>
 
 #include "wmf_encoder_burst_control.h"
 
@@ -54,34 +55,66 @@ void TestQualityVsSpeedPolicy() {
   assert(WmfScreenQualityPolicy::SelectQualityVsSpeed(true, false, false, 1) == 0);
 }
 
+void TestH264ProfilePolicy() {
+  const auto profiles = WmfScreenQualityPolicy::H264ProfileCandidates();
+  assert(profiles[0] == WmfScreenQualityPolicy::kH264ProfileHigh);
+  assert(profiles[1] == WmfScreenQualityPolicy::kH264ProfileMain);
+  assert(profiles[2] == WmfScreenQualityPolicy::kH264ProfileBase);
+
+  assert(WmfScreenQualityPolicy::ShouldEnableH264Cabac(
+      WmfScreenQualityPolicy::kH264ProfileHigh));
+  assert(WmfScreenQualityPolicy::ShouldEnableH264Cabac(
+      WmfScreenQualityPolicy::kH264ProfileMain));
+  assert(!WmfScreenQualityPolicy::ShouldEnableH264Cabac(
+      WmfScreenQualityPolicy::kH264ProfileBase));
+
+  assert(std::string(WmfScreenQualityPolicy::H264ProfileName(
+             WmfScreenQualityPolicy::kH264ProfileHigh)) == "High");
+  assert(std::string(WmfScreenQualityPolicy::H264ProfileName(
+             WmfScreenQualityPolicy::kH264ProfileMain)) == "Main");
+  assert(std::string(WmfScreenQualityPolicy::H264ProfileName(
+             WmfScreenQualityPolicy::kH264ProfileBase)) == "Base");
+}
+
 void TestPeriodicScreenIdrPolicy() {
-  assert(WmfScreenQualityPolicy::EffectiveGopSize(3000, true) == 600);
+  // Large screen GOP ceiling (3600 frames) avoids forcing IDRs every 10-15s
+  // while still bounding explicit caller overrides and non-screen streams.
+  assert(WmfScreenQualityPolicy::EffectiveGopSize(0, true) == 3600);
+  assert(WmfScreenQualityPolicy::EffectiveGopSize(3000, true) == 3000);
+  assert(WmfScreenQualityPolicy::EffectiveGopSize(5000, true) == 3600);
   assert(WmfScreenQualityPolicy::EffectiveGopSize(120, true) == 120);
-  assert(WmfScreenQualityPolicy::EffectiveGopSize(3000, false) == 3000);
+  assert(WmfScreenQualityPolicy::EffectiveGopSize(5000, false) == 5000);
 
   // First frame always forces IDR.
   assert(WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
-      true, 0, 0, 1000, -1, 10'000'000, 600));
+      true, 0, 0, 1000, -1, 10'000'000, 3600));
 
   // Idle screen (< 60 delta frames) does not spam periodic IDRs even after 120s.
   assert(!WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
-      true, 50, 49, 130'000, 10'000, 15'000'000, 600));
+      true, 50, 49, 130'000, 10'000, 15'000'000, 3600));
 
-  // Active P2P screen (>= 4 Mbps, >= 60 frames) refreshes after 30s.
+  // Must NOT trigger at 600 frames / 15s (which previously caused a self-
+  // inflicted congestion loop at 1.2 Mbps on 1440p H.264 streams).
   assert(!WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
-      true, 100, 90, 39'999, 10'000, 15'000'000, 600));
-  assert(WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
-      true, 100, 90, 40'000, 10'000, 15'000'000, 600));
-
-  // Low-bitrate relay (< 4 Mbps) uses 60s cadence instead of 30s.
+      true, 600, 600, 25'000, 10'000, 1'200'000, 3600));
   assert(!WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
-      true, 100, 90, 50'000, 10'000, 1'500'000, 600));
-  assert(WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
-      true, 100, 90, 70'000, 10'000, 1'500'000, 600));
+      true, 600, 600, 25'000, 10'000, 15'000'000, 3600));
 
-  // Reaching effective GOP count always triggers IDR.
+  // Active P2P screen (>= 4 Mbps, >= 60 frames) refreshes after 45s.
+  assert(!WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
+      true, 1000, 900, 54'999, 10'000, 15'000'000, 3600));
   assert(WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
-      true, 600, 600, 20'000, 10'000, 15'000'000, 600));
+      true, 1000, 900, 55'000, 10'000, 15'000'000, 3600));
+
+  // Low-bitrate WAN/relay (< 4 Mbps) uses 90s cadence instead of 45s.
+  assert(!WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
+      true, 1000, 900, 99'999, 10'000, 1'200'000, 3600));
+  assert(WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
+      true, 1000, 900, 100'000, 10'000, 1'200'000, 3600));
+
+  // Reaching effective GOP ceiling always triggers IDR.
+  assert(WmfScreenQualityPolicy::ShouldForcePeriodicScreenIdr(
+      true, 3600, 3600, 70'000, 10'000, 15'000'000, 3600));
 }
 
 }  // namespace
@@ -89,6 +122,7 @@ void TestPeriodicScreenIdrPolicy() {
 int main() {
   TestBufferControlPolicy();
   TestQualityVsSpeedPolicy();
+  TestH264ProfilePolicy();
   TestPeriodicScreenIdrPolicy();
   std::cout << "wmf_encoder_policy_test: ALL PASSED\n";
   return 0;

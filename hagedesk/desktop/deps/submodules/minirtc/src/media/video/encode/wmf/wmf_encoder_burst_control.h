@@ -8,6 +8,7 @@
 #define _WMF_ENCODER_BURST_CONTROL_H_
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <cstdlib>
@@ -240,11 +241,40 @@ class WmfEncoderBurstControl {
 // control, separated from Media Foundation COM types so unit tests can cover
 // every vendor/codec/bitrate branch directly.
 struct WmfScreenQualityPolicy {
-  static constexpr int kMaxScreenGopFrames = 600;
+  // Use a 60s @ 60fps safety GOP ceiling (3600 frames) instead of 600 frames.
+  // At 40-60 fps, a 600-frame hard GOP overrides the bitrate-aware time
+  // intervals below and forces a 200-400 KB IDR every 10-15s, saturating low-
+  // bitrate WAN/relay pacer queues and repeatedly tripping BWE overuse.
+  static constexpr int kMaxScreenGopFrames = 3600;
   static constexpr uint64_t kMinPeriodicIdrFrames = 60;
   static constexpr int kHighBitrateThresholdBps = 4'000'000;
-  static constexpr int64_t kHighBitrateIdrIntervalMs = 30'000;
-  static constexpr int64_t kLowBitrateIdrIntervalMs = 60'000;
+  static constexpr int64_t kHighBitrateIdrIntervalMs = 45'000;
+  static constexpr int64_t kLowBitrateIdrIntervalMs = 90'000;
+
+  // Match Media Foundation eAVEncH264VProfile values without requiring COM
+  // headers so unit tests can verify profile fallback order directly.
+  static constexpr uint32_t kH264ProfileBase = 66;
+  static constexpr uint32_t kH264ProfileMain = 77;
+  static constexpr uint32_t kH264ProfileHigh = 100;
+
+  // Prefer High -> Main -> Base for hardware H.264 while still keeping
+  // B-frames=0 and low-latency mode. On NVIDIA H.264 MFT, High/Main enable
+  // CABAC + 8x8 DCT (+3-5 dB text sharpness, smaller IDRs, accurate CBR) while
+  // Baseline can overshoot CBR severely on dense desktop content.
+  static constexpr std::array<uint32_t, 3> H264ProfileCandidates() {
+    return {kH264ProfileHigh, kH264ProfileMain, kH264ProfileBase};
+  }
+
+  static constexpr bool ShouldEnableH264Cabac(uint32_t profile) {
+    return profile != kH264ProfileBase;
+  }
+
+  static constexpr const char* H264ProfileName(uint32_t profile) {
+    if (profile == kH264ProfileHigh) return "High";
+    if (profile == kH264ProfileMain) return "Main";
+    if (profile == kH264ProfileBase) return "Base";
+    return "Unknown";
+  }
 
   // Intel AVC can truncate large frames; HEVC and NVIDIA AVC MFTs lock
   // AVEncCommonBufferSize read-only after stream start, so writing a small

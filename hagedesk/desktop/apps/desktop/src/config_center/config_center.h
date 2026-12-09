@@ -218,7 +218,8 @@ class ConfigCenter {
   std::atomic<bool> desktop_realtime_rate_control_{true};
   VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H265;
   TURN_MODE turn_mode_ = TURN_MODE::AUTO_UDP_TCP;
-  static constexpr int kDefaultDirectStartBitrateBps = 2'500'000;
+  static constexpr int kLegacyDefaultDirectStartBitrateBps = 2'500'000;
+  static constexpr int kDefaultDirectStartBitrateBps = 6'000'000;
   static constexpr int kDefaultRelayStartBitrateBps = 1'400'000;
   int direct_start_bitrate_bps_ = kDefaultDirectStartBitrateBps;
   int relay_start_bitrate_bps_ = kDefaultRelayStartBitrateBps;

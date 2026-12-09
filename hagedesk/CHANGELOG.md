@@ -7,6 +7,26 @@
 
 ---
 
+## [v1.2.3] - 2026-12-09
+
+### 重构与优化远程画面清晰度管线（WMF H.264 High Profile + CABAC、消除 15s IDR 拥塞风暴与直连 1.2 Mbps 带宽死锁）
+- **升级 Windows WMF 硬件 H.264 编码至 High Profile + CABAC（低延迟零 B 帧，兼容 OpenH264 软解）**：
+  - `WmfVideoEncoder` 不再写死 `Baseline` Profile（`eAVEncH264VProfile_Base`），改为按 `High → Main → Base` 顺序协商并自动开启 `CODECAPI_AVEncH264CABACEnable`（保持 `AVLowLatencyMode=TRUE`、`BFrames=0` 零重排延迟）。
+  - RTX 2060 实测 1440p 高密文本画面在 15 Mbps 下 PSNR 从 `34.29 dB` 跃升至 **`39.41 dB`（+5.12 dB）** 且码率反而更省 13%，低码率高动态下彻底消除 Baseline CBR 失控超发，首帧 IDR 体积缩减 20%–36%，并通过 `OpenH264 (H.264)` 软解端到端兼容验证。
+- **修复 600 帧硬 GOP 导致 15 秒周期性大 IDR 冲爆队列的问题（`WmfScreenQualityPolicy`）**：
+  - 原 `kMaxScreenGopFrames = 600` 在 40–60 fps 下每 10–15 秒强插一次 200–400 KB 大关键帧，架空了 30s/60s 码率感知周期并导致低码率下反复触发 `Video admission blocked` 与 BWE 反复被打回低位。
+  - 现将屏幕内容安全 GOP 上限提升至 `3600` 帧，高码率（`≥ 4 Mbps`）改为 `45s`、低码率（`< 4 Mbps`）改为 `90s` 周期刷新，彻底打破 15 秒自激拥塞循环。
+- **新增直连路径非 ALR 带宽死锁恢复探测（`ProbeController`，严格隔离 TURN 中继）**：
+  - 解决直连 P2P 链路遭遇瞬时抖动被 AIMD 压低至 `~1.2 Mbps` 后，因 1440p 持续满载编码永远无法进入 ALR、导致带宽永久锁死在低码率糊画的问题。
+  - 仅在直连非中继（`!relay_path_`）、零丢包、延迟正常且反馈新鲜时触发有界阶梯恢复探测（`1.8x` 起步并指数回爬），若遇真实带宽上限或拥塞则按 `5s → 10s → 20s → 40s → 60s` 指数退避，同时 100% 保持 TURN 中继限速与稳定性不受影响。
+- **修复新流/切屏 `854 kbps` 初始码率与提升直连起播码率（`2.5 → 6.0 Mbps`）**：
+  - 修复 `IceTransportController::CreateVideoCodec` 在新建或切换显示器时忽略当前传输 BWE、以静态 `854 kbps` 启动硬件编码器引发首帧剧烈超发的问题；在 `SetRelayPath` 同步写入路径初始媒体码率消除异步竞态。
+  - 默认直连起播码率从 `2.5 Mbps` 升级至 **`6.0 Mbps`**（含 `config.ini` 一次性平滑迁移，保留用户自定义值与中继 `1.4 Mbps` 默认值），连接即清晰。
+- **增强 H.265 协商回退诊断日志**：
+  - 当配置偏好 H.265 但本机缺少硬件编码/解码能力（如控制端 Windows 未安装 Microsoft Store「HEVC 视频扩展」导致 `MF_E_TOPO_CODEC_NOT_FOUND`）时，输出明确的一次性 `INFO` 诊断日志说明回退 H.264 的原因。
+
+---
+
 ## [v1.2.2] - 2026-12-09
 
 ### 全应用「浅色毛玻璃 + 局部 3D 液态玻璃」设计系统重构、远控光学悬浮条与对称双栏文件传输升级
