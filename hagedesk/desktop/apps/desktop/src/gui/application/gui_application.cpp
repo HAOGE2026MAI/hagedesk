@@ -11329,6 +11329,17 @@ void GuiApplication::BindHageDeskCallbacks() {
     SyncHageDeskStage();
   });
 
+  main->on_hage_start_window_drag([this]() {
+    if (!ui_) return;
+#if _WIN32
+    const HWND hwnd = ui_->main->window().win32_hwnd();
+    if (hwnd) {
+      ReleaseCapture();
+      SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+    }
+#endif
+  });
+
   main->on_hage_toggle_maximize_window([this]() {
     if (!ui_) return;
 #if _WIN32

@@ -525,6 +525,7 @@ export component MainWindow inherits Window {
     callback hage-refresh-devices();
     callback hage-toggle-theme();
     callback hage-search-devices(string);
+    callback hage-start-window-drag();
     callback hage-toggle-maximize-window();
 
     // Fixed role for this window instance; opening DeskHub creates another window.
@@ -1715,6 +1716,7 @@ export component MainWindow inherits Window {
             clear-lan-error() => { root.connection-input-error = ""; }
             toggle-theme() => { root.hage-toggle-theme(); }
             search-devices(q) => { root.hage-search-devices(q); }
+            start-window-drag() => { root.hage-start-window-drag(); }
             minimize-window() => { root.minimize-main-window(); }
             toggle-maximize-window() => { root.hage-toggle-maximize-window(); }
             close-window() => { root.close-main-window(); }

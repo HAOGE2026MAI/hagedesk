@@ -441,26 +441,25 @@ LRESULT CALLBACK MainTitlebarProc(HWND window, UINT message, WPARAM wparam,
     delete bar;
     return DefSubclassProc(window, message, wparam, lparam);
   }
-  if ((GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) {
-    if (message == WM_STYLECHANGING && static_cast<int>(wparam) == GWL_EXSTYLE) {
-      reinterpret_cast<STYLESTRUCT*>(lparam)->styleNew |= kCaptionEdge;
-    } else if (message == WM_NCCALCSIZE && wparam && !IsZoomed(window) && !IsIconic(window)) {
-      const LRESULT result = DefSubclassProc(window, message, wparam, lparam);
-      RECT edge{};
-      if (AdjustForCaptionEdge(window, edge)) {
-        auto& client = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
-        client.left -= edge.left;
-        client.right -= edge.right;
-        client.bottom -= edge.bottom - edge.top;
-      }
-      return result;
-    } else if (bar->height > 0 && message == WM_NCHITTEST) {
-      if (auto main = bar->main.lock()) {
-        const auto hit = MainHitTest(window, **main, *bar, lparam);
-        if (hit != HTNOWHERE) return hit;
-      }
-      return DefSubclassProc(window, message, wparam, lparam);
+  const bool has_caption = (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION;
+  if (has_caption && message == WM_STYLECHANGING && static_cast<int>(wparam) == GWL_EXSTYLE) {
+    reinterpret_cast<STYLESTRUCT*>(lparam)->styleNew |= kCaptionEdge;
+  } else if (has_caption && message == WM_NCCALCSIZE && wparam && !IsZoomed(window) && !IsIconic(window)) {
+    const LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+    RECT edge{};
+    if (AdjustForCaptionEdge(window, edge)) {
+      auto& client = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
+      client.left -= edge.left;
+      client.right -= edge.right;
+      client.bottom -= edge.bottom - edge.top;
     }
+    return result;
+  } else if (bar->height > 0 && message == WM_NCHITTEST) {
+    if (auto main = bar->main.lock()) {
+      const auto hit = MainHitTest(window, **main, *bar, lparam);
+      if (hit != HTNOWHERE) return hit;
+    }
+    return DefSubclassProc(window, message, wparam, lparam);
   }
   switch (message) {
     case WM_SIZE:
@@ -506,18 +505,20 @@ bool ConfigureWindowsMainTitlebar(const slint::ComponentHandle<ui::MainWindow>& 
   if (!window) return false;
   DWORD_PTR data = 0;
   if (!GetWindowSubclass(window, MainTitlebarProc, kMainTitlebarSubclassId, &data)) {
-    if (IsIconic(window) || (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
+    if (IsIconic(window)) {
       return true;
     }
+    const DWORD style = GetWindowLongW(window, GWL_STYLE);
+    const bool has_caption = (style & WS_CAPTION) == WS_CAPTION;
     const DWORD ex_style = GetWindowLongW(window, GWL_EXSTYLE);
     auto bar = std::make_unique<MainTitlebar>(
-        MainTitlebar{WeakMain(main), !(ex_style & kCaptionEdge)});
+        MainTitlebar{WeakMain(main), has_caption && !(ex_style & kCaptionEdge)});
     data = reinterpret_cast<DWORD_PTR>(bar.get());
     if (!SetWindowSubclass(window, MainTitlebarProc, kMainTitlebarSubclassId, data)) {
       return false;
     }
     bar.release();
-    if (!SetCaptionEdge(window, ex_style)) {
+    if (has_caption && !SetCaptionEdge(window, ex_style)) {
       ResetMainCaptionFrame(window);
       return false;
     }

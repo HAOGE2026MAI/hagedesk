@@ -1,20 +1,17 @@
 {
   "zh-CN": [
-    "【暗/浅色顶栏完全统一】主窗口升级为一体化 46px 顶栏并同步 Windows 10/11 DWM 暗色与边框属性，暗色主题下从最顶部到底部完全一致，彻底告别顶部浅色标题栏割裂；远程窗口顶栏亦不再被系统浅色主题色覆盖。",
-    "【极简现代工作台与左侧重排】左侧栏顶部新增实时设备搜索框；左下角新增连接卡片，按操作习惯将「IP 直连」置于「desk.hage.pw」服务器入口上方；右侧工作区采用圆角抬升画布与一体化卡片底部四列工具栏。",
-    "【设备桌面壁纸同步与内置默认图】主卡片不再显示实时桌面截图预览，改为自动同步展示各设备本机桌面壁纸主题，无壁纸或纯色背景时优雅展示内置玻璃流光默认图。",
-    "【无底框「进入桌面 →」】移除按钮底框，将「进入桌面 →」直接清爽叠加于壁纸之上，并根据浅色/深色主题与壁纸明暗自适应文字可读性。"
+    "【修复顶栏无法拖拽窗口】精确收紧顶栏左右按钮区命中范围并增加 Win32 原生拖拽与双击最大化双重保底，点击或拖拽主窗口顶部标题栏即可顺畅移动、吸附与最大化窗口。",
+    "【左侧栏选中态与连接卡片精调】加深左侧当前选中设备底色对比；左下角改为「IP 直连 +」与「服务器: desk.hage.pw ● ⌄」两张独立精致圆角卡片。",
+    "【纯净壁纸与柔和「进入桌面 →」配色】移除壁纸左下角重复的 OS/GPU 文本；精调「进入桌面 →」文字颜色使其与默认图及壁纸更协调，鼠标悬停时平滑变色反馈清晰且克制。"
   ],
   "zh-Hant": [
-    "【暗/淺色頂列完全統一】主視窗升級為一體化 46px 頂列並同步 Windows 10/11 DWM 暗色與邊框屬性，暗色主題下從最頂部到底部完全一致，徹底告別頂部淺色標題列割裂；遠端視窗頂列亦不再被系統淺色主題色覆蓋。",
-    "【極簡現代工作台與左側重排】左側欄頂部新增即時裝置搜尋框；左下角新增連線卡片，將「IP 直連」置於「desk.hage.pw」伺服器入口上方；右側工作區採用圓角抬升畫布與一體化卡片底部四列工具列。",
-    "【裝置桌面桌布同步與內建預設圖】主卡片不再顯示即時桌面截圖預覽，改為自動同步展示各裝置本機桌面桌布主題，無桌布或純色背景時自動顯示內建玻璃流光預設圖。",
-    "【無底框「進入桌面 →」】移除按鈕底框，將「進入桌面 →」直接清爽疊加於桌布之上，並依淺色/深色主題與桌布明暗自適應文字可讀性。"
+    "【修復頂列無法拖曳視窗】精確收緊頂列左右按鈕區命中範圍並增加 Win32 原生拖曳與雙擊最大化雙重保底，點擊或拖曳主視窗頂部標題列即可順暢移動、吸附與最大化視窗。",
+    "【左側欄選中態與連線卡片精調】加深左側目前選中裝置底色對比；左下角改為「IP 直連 +」與「伺服器: desk.hage.pw ● ⌄」兩張獨立精緻圓角卡片。",
+    "【純淨桌布與柔和「進入桌面 →」配色】移除桌布左下角重複的 OS/GPU 文字；精調「進入桌面 →」文字顏色使其與預設圖及桌布更協調，滑鼠懸停時平滑變色回饋清晰且克制。"
   ],
   "en-US": [
-    "[Unified Dark/Light Titlebar] Integrated a seamless 46px Windows titlebar into MainWindow with Windows 10/11 DWM dark-mode sync so Dark Mode stays completely dark from y=0, and prevented Windows light accent colors from overriding StreamWindow's dark bar.",
-    "[Streamlined Workspace & Sidebar Order] Added a live device search input at the top of the sidebar, moved IP Direct above desk.hage.pw inside a bottom-left connection card, and unified the hero card with an attached 4-column tool footer.",
-    "[Desktop Wallpaper Sync & Default Artwork] Replaced live desktop screenshots on device cards with each host's synced desktop wallpaper theme, falling back cleanly to the built-in glass-wave default wallpaper when unavailable.",
-    "[Borderless Enter Desktop CTA] Removed the pill box around Enter Desktop so the text renders cleanly directly over the wallpaper with adaptive light/dark legibility."
+    "[Fixed Main Window Titlebar Dragging] Tightened left/right caption hit-test bounds (opening a 578px native HTCAPTION drag region) and added a native Win32 drag + double-click maximize fallback so dragging the top titlebar always moves and snaps the window smoothly.",
+    "[Sidebar Selection & Stacked Cards] Darkened the active device row tint for clearer selection contrast, and styled IP Direct (+) above Server: desk.hage.pw (status dot + chevron) as two crisp individual rounded cards.",
+    "[Clean Wallpaper & Harmonized Enter Desktop CTA] Removed the redundant bottom-left OS/GPU text overlay on the wallpaper, and tuned the borderless Enter Desktop label to a harmonious sapphire/ice tint with a smooth hover color transition."
   ]
 }

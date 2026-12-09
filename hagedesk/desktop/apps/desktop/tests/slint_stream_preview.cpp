@@ -156,7 +156,7 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
     std::cerr << "Font Awesome registration failed\n";
   }
   main->global<crossdesk::ui::HageTheme>().set_dark(dark_theme);
-  main->set_current_version("1.2.0");
+  main->set_current_version("1.2.1");
   main->set_hage_windows_titlebar(true);
   main->set_hage_account_username("18353161552");
   main->set_hage_account_role("管理员");
@@ -209,8 +209,25 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
           std::move(devices)));
   main->show();
   screen.Settle();
-  // Frame 1: Device 0 with default Image 2 wallpaper + borderless "进入桌面 →"
+  const float left_w = main->get_hage_caption_left_width();
+  const float right_w = main->get_hage_caption_right_width();
+  const bool blocked = main->get_hage_modal_blocking();
+  std::cout << "MAIN[" << tag << "] caption_left=" << left_w
+            << " caption_right=" << right_w
+            << " draggable_span=" << (1100.0f - left_w - right_w)
+            << " modal_blocking=" << blocked << '\n';
+  if (blocked || left_w > 300.0f || right_w > 460.0f ||
+      (1100.0f - left_w - right_w) < 400.0f) {
+    std::cerr << "FAIL: MainWindow caption drag region invalid!\n";
+    std::exit(1);
+  }
+  // Frame 1: Device 0 with default Image 2 wallpaper + borderless "进入桌面 →" (idle)
   WritePpm(screen, directory + "/main-" + tag + "-default-wp.ppm");
+
+  // Hover center of hero card to inspect hover color shift of "进入桌面 →"
+  main->window().dispatch_pointer_move_event(slint::LogicalPosition({650, 290}));
+  screen.Settle();
+  WritePpm(screen, directory + "/main-" + tag + "-default-wp-hover.ppm");
 
   // Click Device 1 to inspect synced desktop wallpaper + borderless "进入桌面 →"
   screen.Click(110, 185);
