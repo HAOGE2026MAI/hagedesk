@@ -1,18 +1,19 @@
 import { FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { ControlStyle, ButtonStyle } from "common.slint";
-// Colors and spacing for the connection workbench; shapes are shared app-wide.
+import { HageTheme, HageRadius } from "hagedesk_theme.slint";
+// Colors and spacing for the connection workbench & file browser; dynamically synced with HageTheme.
 export global WorkbenchStyle {
-    out property <color> canvas: #edf2f8;
-    out property <color> surface: #ffffff;
-    out property <color> field-surface: #f5f7fb;
-    out property <color> hover-surface: ControlStyle.hover;
-    out property <color> pressed-surface: ControlStyle.pressed;
-    out property <color> separator: #e1e7ef;
-    out property <color> text: #1c2940;
-    out property <color> muted: #69788e;
-    out property <color> accent: #3564e3;
-    out property <color> success: #18835a;
+    out property <color> canvas: HageTheme.dark ? #0f1524 : #f0f4fa;
+    out property <color> surface: HageTheme.quiet-card-bg;
+    out property <color> field-surface: HageTheme.dark ? #141c2fe6 : #f8fafceb;
+    out property <color> hover-surface: HageTheme.dark ? #0ea5e926 : #e0f2fe80;
+    out property <color> pressed-surface: HageTheme.dark ? #0ea5e940 : #bae6fd99;
+    out property <color> separator: HageTheme.divider;
+    out property <color> text: HageTheme.text-primary;
+    out property <color> muted: HageTheme.text-muted;
+    out property <color> accent: HageTheme.accent;
+    out property <color> success: HageTheme.online;
 }
 
 // Instantiate while the anchor is hovered or keyboard-focused.
@@ -49,10 +50,10 @@ export component WorkbenchButton inherits FlatSurface {
     in property <string> text;
     in property <length> text-size: 13px;
     in property <color> text-color: root.destructive || root.primary ? white : WorkbenchStyle.text;
-    in property <color> normal-outline-color: ButtonStyle.border;
-    in property <color> normal-background: ButtonStyle.surface;
-    in property <color> hover-background: ButtonStyle.hover;
-    in property <color> pressed-background: ButtonStyle.pressed;
+    in property <color> normal-outline-color: HageTheme.glass-outer-rim;
+    in property <color> normal-background: HageTheme.quiet-card-bg;
+    in property <color> hover-background: HageTheme.quiet-card-hover;
+    in property <color> pressed-background: HageTheme.accent-soft;
     in property <string> icon;
     in property <string> tooltip;
     in property <bool> tooltip-above: false;
@@ -76,29 +77,46 @@ export component WorkbenchButton inherits FlatSurface {
     callback clicked;
     width: 112px;
     height: 36px;
-    border-radius: UiRadius.control;
+    border-radius: root.text == "" ? UiRadius.control : (self.height / 2);
     outline-enabled: root.show-focus || (!root.quiet && !root.soft && !root.primary && !root.destructive);
     outline-focused: root.show-focus;
-    outline-color: !root.enabled ? ButtonStyle.disabled-border
+    outline-color: !root.enabled ? HageTheme.border
         : root.show-focus ? WorkbenchStyle.accent
-        : touch.pressed ? ButtonStyle.pressed-border
-        : touch.has-hover ? ButtonStyle.hover-border : root.normal-outline-color;
+        : touch.pressed ? HageTheme.accent
+        : touch.has-hover ? HageTheme.glass-hover-border : root.normal-outline-color;
     background: root.destructive
-        ? (touch.pressed ? #912018 : touch.has-hover ? #b42318 : #d92d20)
+        ? (touch.pressed ? #b91c1c : touch.has-hover ? #dc2626 : #ef4444)
         : root.soft
         ? (root.primary
-            ? (touch.pressed ? #254cc0 : touch.has-hover || root.show-focus ? WorkbenchStyle.accent : #dce7ff)
-            : (touch.pressed ? ButtonStyle.pressed : touch.has-hover ? ButtonStyle.hover : ButtonStyle.surface))
+            ? (touch.pressed ? #0369a1 : touch.has-hover || root.show-focus ? HageTheme.accent : HageTheme.accent-soft)
+            : (touch.pressed ? HageTheme.glass-pressed-bg : touch.has-hover ? HageTheme.glass-hover-bg : HageTheme.glass-bg))
         : root.primary
-        ? (touch.pressed ? #254cc0 : touch.has-hover ? #4574f0 : WorkbenchStyle.accent)
-        : (touch.pressed ? root.pressed-background : touch.has-hover ? root.hover-background : root.quiet ? transparent : root.normal-background);
+        ? (touch.pressed ? #0369a1 : touch.has-hover ? #0284c7 : HageTheme.brand-gradient)
+        : root.quiet
+        ? (touch.pressed ? HageTheme.accent-soft : touch.has-hover ? HageTheme.nav-hover-bg : transparent)
+        : (touch.pressed ? HageTheme.glass-pressed-bg : touch.has-hover ? HageTheme.glass-hover-bg : HageTheme.glass-bg);
+    drop-shadow-blur: (root.quiet || !root.enabled) ? 0px : root.primary ? 12px : 10px;
+    drop-shadow-offset-y: (root.quiet || !root.enabled) ? 0px : root.primary ? 3px : 2px;
+    drop-shadow-color: root.primary ? #0ea5e93d : HageTheme.glass-shadow;
     opacity: root.enabled ? 1 : 0.45;
-    animate background, outline-color { duration: 120ms; }
+    animate outline-color { duration: 120ms; }
     forward-focus: button-focus;
     accessible-role: button;
     accessible-label: root.tooltip != "" ? root.tooltip : root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    // Curved upper 3D glass dome sheen on tactile buttons
+    if !root.quiet && root.enabled: Rectangle {
+        x: 4px;
+        y: 1.5px;
+        width: max(0px, parent.width - 8px);
+        height: parent.height * 0.42;
+        border-radius: self.height / 2;
+        background: (root.primary || root.destructive)
+            ? @linear-gradient(180deg, #ffffff38 0%, #ffffff00 100%)
+            : HageTheme.glass-dome-sheen;
+    }
 
     HorizontalLayout {
         padding-left: root.text == "" ? 0px : 10px;
@@ -202,7 +220,10 @@ export component WorkbenchNotice inherits FlatSurface {
 }
 
 export component WorkbenchCard inherits FlatSurface {
-    background: WorkbenchStyle.surface;
-    outline-color: UiSurface.edge;
-    border-radius: UiRadius.surface;
+    background: HageTheme.quiet-card-bg;
+    outline-color: HageTheme.quiet-card-border;
+    border-radius: HageRadius.card;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 3px;
+    drop-shadow-color: HageTheme.quiet-card-shadow;
 }

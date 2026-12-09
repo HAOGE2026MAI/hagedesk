@@ -22,7 +22,7 @@ import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { AnnouncementItem, MessagePanel, MessageStrings } from "message_panel.slint";
 import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle } from "common.slint";
 import { HageDeskStage, HageDeviceItem, HageQuickAppItem, HageTunnelItem } from "hagedesk_stage.slint";
-import { HageTheme } from "hagedesk_theme.slint";
+import { HageTheme, HageRadius } from "hagedesk_theme.slint";
 import "../assets/fonts/message_spacing.ttf";
 
 export struct RecentConnection {
@@ -2967,7 +2967,7 @@ export component MainWindow inherits Window {
 
     // Reset password modal.
     if root.reset-password-open: Rectangle {
-        background: #00000042;
+        background: HageTheme.modal-scrim;
         z: 40;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -3035,7 +3035,7 @@ export component MainWindow inherits Window {
 
     // Recent connection alias modal.
     if root.alias-open: Rectangle {
-        background: #00000042;
+        background: HageTheme.modal-scrim;
         z: 40;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -3071,7 +3071,7 @@ export component MainWindow inherits Window {
             if event.text == Key.Escape { root.password-device-id = ""; return accept; }
             return reject;
         }
-        Rectangle { background: #00000042; TouchArea {} }
+        Rectangle { background: HageTheme.modal-scrim; TouchArea {} }
         DialogSurface {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             width: min(380px, parent.width - 40px); height: password-form.preferred-height;
@@ -3102,7 +3102,7 @@ export component MainWindow inherits Window {
     }
 
     if root.rename-group-open: Rectangle {
-        background: #00000042;
+        background: HageTheme.modal-scrim;
         z: 42;
         TouchArea { clicked => { rename-group-focus.focus(); } }
         rename-group-focus := FocusScope {
@@ -3182,7 +3182,7 @@ export component MainWindow inherits Window {
             interval: 1ms; running: true;
             triggered => { self.running = false; delete-cancel.focus(); }
         }
-        Rectangle { background: #00000042; }
+        Rectangle { background: HageTheme.modal-scrim; }
         TouchArea { scroll-event(event) => { accept } }
         DialogSurface {
             x: (parent.width - self.width) / 2;
@@ -3313,7 +3313,7 @@ export component MainWindow inherits Window {
     }
 
     if root.confirm-registration: Rectangle {
-        z: 42; background: #00000042;
+        z: 42; background: HageTheme.modal-scrim;
         TouchArea { clicked => { root.confirm-registration = false; } }
         FocusScope {
             width: parent.width; height: parent.height;
@@ -3361,7 +3361,7 @@ export component MainWindow inherits Window {
 
     // Offline/error warning modal.
     if root.offline-warning != "" || root.untrusted-target != "": Rectangle {
-        background: #00000042;
+        background: HageTheme.modal-scrim;
         z: 39;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -3603,7 +3603,7 @@ export component MainWindow inherits Window {
 
     // Both tabs share one draft and the same save/cancel actions.
     if root.settings-open: Rectangle {
-        background: #15223850;
+        background: HageTheme.modal-scrim;
         z: 45;
         TouchArea { clicked => { focus-sink.focus(); } }
         settings-dialog := DialogSurface {
@@ -3615,36 +3615,83 @@ export component MainWindow inherits Window {
             y: (parent.height - self.height) / 2;
             width: min(400px, parent.width - 40px);
             height: min(446px, parent.height - 16px);
-            background: #f8fafc; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
+            background: HageTheme.modal-glass-bg;
+            border-radius: HageRadius.modal;
+            outline-color: HageTheme.modal-glass-border;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: HageTheme.glass-hover-shadow;
+
+            // Top crystalline specular highlight rim
+            Rectangle {
+                x: 20px;
+                y: 1px;
+                width: max(0px, parent.width - 40px);
+                height: 1.5px;
+                border-radius: 1px;
+                background: @linear-gradient(90deg, transparent 0%, HageTheme.glass-top-specular 20%, HageTheme.glass-top-specular 80%, transparent 100%);
+            }
 
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
                 x: settings-dialog.content-inset; y: 18px;
                 width: parent.width - 2 * settings-dialog.content-inset; height: 27px;
-                text: UiStrings.settings; font-size: 20px; font-weight: 600; color: #22324a;
+                text: UiStrings.settings; font-size: 20px; font-weight: 600; color: HageTheme.text-primary;
             }
-            // Match the compact connection-mode switch, centered in the tab row.
-            FlatSurface {
-                x: settings-dialog.content-inset; y: 62px;
-                width: parent.width - 2 * settings-dialog.content-inset; height: 28px;
-                background: WorkbenchStyle.field-surface; border-radius: UiRadius.control;
-                border-width: 1px; border-color: WorkbenchStyle.accent;
-                outline-color: UiSurface.edge;
+            // Recessed mist tray + 3D Liquid Glass floating active tab (matches sidebar 3-col nav tray)
+            Rectangle {
+                x: settings-dialog.content-inset; y: 60px;
+                width: parent.width - 2 * settings-dialog.content-inset; height: 32px;
+                background: HageTheme.nav-tray-gradient;
+                border-radius: 11px;
+                border-width: 1px;
+                border-color: HageTheme.nav-tray-border;
+
+                // Subtle top inner groove shadow
                 Rectangle {
-                    x: root.settings-tab == 1 ? parent.width / 2 + 1px : 2px;
-                    y: 2px; width: (parent.width - 6px) / 2; height: parent.height - 4px;
-                    background: WorkbenchStyle.accent; border-radius: UiRadius.control;
+                    x: 8px; y: 1px;
+                    width: max(0px, parent.width - 16px); height: 1px;
+                    background: HageTheme.dark ? #00000040 : #0f172a12;
+                }
+
+                // Sliding 3D Liquid Glass active capsule
+                Rectangle {
+                    x: root.settings-tab == 1 ? parent.width / 2 + 1px : 3px;
+                    y: 3px; width: (parent.width - 8px) / 2; height: parent.height - 6px;
+                    border-radius: 8.5px;
+                    background: transparent;
+                    drop-shadow-blur: 10px;
+                    drop-shadow-offset-y: 2px;
+                    drop-shadow-color: HageTheme.glass-active-shadow;
                     animate x { duration: 180ms; easing: ease-in-out; }
+
+                    Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        border-radius: 8.5px;
+                        background: HageTheme.glass-active-bg;
+                        border-width: 1px;
+                        border-color: HageTheme.glass-active-border;
+                        clip: true;
+
+                        Rectangle {
+                            x: 3px; y: 1px;
+                            width: max(0px, parent.width - 6px); height: parent.height * 0.44;
+                            border-radius: self.height / 2;
+                            background: HageTheme.glass-dome-sheen;
+                        }
+                    }
                 }
                 for label[index] in [GalleryStrings.texts[113], GalleryStrings.texts[54]]: Rectangle {
-                    x: index == 1 ? parent.width / 2 + 1px : 2px;
-                    y: 2px; width: (parent.width - 6px) / 2; height: parent.height - 4px;
+                    x: index == 1 ? parent.width / 2 + 1px : 3px;
+                    y: 3px; width: (parent.width - 8px) / 2; height: parent.height - 6px;
                     accessible-role: button; accessible-label: label;
                     accessible-action-default => { tab-touch.clicked(); }
                     Text {
-                        text: label; font-size: 12px; font-weight: 500;
-                        color: root.settings-tab == index ? white : WorkbenchStyle.muted;
-                        animate color { duration: 180ms; }
+                        text: label; font-size: 12px;
+                        font-weight: root.settings-tab == index ? 600 : 500;
+                        color: root.settings-tab == index ? HageTheme.accent-text : HageTheme.text-muted;
+                        animate color { duration: 160ms; }
                         horizontal-alignment: center; vertical-alignment: center;
                     }
                     tab-touch := TouchArea {
@@ -3675,10 +3722,17 @@ export component MainWindow inherits Window {
                         spacing: 14px;
                         SettingsGroup {
                             title: GalleryStrings.texts[114];
-                            rows: 1 + (root.slint-backend-options.length > 0 ? 1 : 0) + (root.immersive-fullscreen-available ? 1 : 0);
+                            rows: 2 + (root.slint-backend-options.length > 0 ? 1 : 0) + (root.immersive-fullscreen-available ? 1 : 0);
                             SettingsRow {
-                                label: UiStrings.language; divider: root.immersive-fullscreen-available || root.slint-backend-options.length > 0;
+                                label: UiStrings.language; divider: true;
                                 SettingsSelect { x: parent.width - 192px; y: 4px; width: 180px; model: root.language-options; current-index <=> root.language-index; }
+                            }
+                            SettingsToggleRow {
+                                label: "深色外观主题";
+                                divider: root.immersive-fullscreen-available || root.slint-backend-options.length > 0;
+                                checked: HageTheme.dark;
+                                toggle-on-click: false;
+                                clicked => { root.hage-toggle-theme(); }
                             }
                             if root.immersive-fullscreen-available: SettingsHintToggleRow {
                                 label: UiStrings.immersive-fullscreen;
@@ -3978,7 +4032,7 @@ export component MainWindow inherits Window {
     }
 
     if root.autostart-guide-open && root.settings-open: Rectangle {
-        background: #15223835; z: 49;
+        background: HageTheme.modal-scrim; z: 49;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
@@ -4039,7 +4093,7 @@ export component MainWindow inherits Window {
     }
 
     if root.self-host-settings-open: Rectangle {
-        background: #15223835;
+        background: HageTheme.modal-scrim;
         z: 49;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -4080,7 +4134,7 @@ export component MainWindow inherits Window {
 
     // HageDesk Release Notes / Changelog Modal (shown once per new version upgrade, and anytime via About -> 更新日志).
     if root.release-welcome-open: Rectangle {
-        background: #14233b55;
+        background: HageTheme.modal-scrim;
         z: 48;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -4088,8 +4142,9 @@ export component MainWindow inherits Window {
             y: (parent.height - self.height) / 2;
             width: min(490px, parent.width - 40px);
             height: min(470px, parent.height - 32px);
-            border-radius: UiRadius.surface;
-            outline-color: UiSurface.edge;
+            border-radius: HageRadius.modal;
+            background: HageTheme.modal-glass-bg;
+            outline-color: HageTheme.modal-glass-border;
 
             VerticalLayout {
                 padding: 24px;
@@ -4104,13 +4159,13 @@ export component MainWindow inherits Window {
                         width: 32px;
                         height: 32px;
                         y: 2px;
-                        source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+                        source: @image-url("icons/hagedesk-mark.svg");
                         image-fit: contain;
                     }
 
                     Text {
                         text: "HageDesk " + UiStrings.release-notes;
-                        color: WorkbenchStyle.text;
+                        color: HageTheme.text-primary;
                         font-size: 17px;
                         font-weight: 700;
                         vertical-alignment: center;
@@ -4121,12 +4176,12 @@ export component MainWindow inherits Window {
                         height: 24px;
                         width: ver-pill-lbl.preferred-width + 18px;
                         border-radius: 12px;
-                        background: #eff6ff;
+                        background: HageTheme.accent-soft;
                         border-width: 1px;
-                        border-color: #bfdbfe;
+                        border-color: HageTheme.accent-border;
                         ver-pill-lbl := Text {
                             text: "v" + root.current-version;
-                            color: #1d4ed8;
+                            color: HageTheme.accent-text;
                             font-size: 12px;
                             font-weight: 600;
                             horizontal-alignment: center;
@@ -4140,13 +4195,13 @@ export component MainWindow inherits Window {
                         y: 4px;
                         width: 28px;
                         height: 28px;
-                        border-radius: 8px;
-                        background: cl-close-touch.has-hover ? #e2e8f0 : #f1f5f9;
+                        border-radius: 14px;
+                        background: cl-close-touch.has-hover ? HageTheme.pill-hover : transparent;
                         Text {
                             text: FontAwesomeIcons.xmark;
                             font-family: "Font Awesome 6 Free";
                             font-weight: 900;
-                            color: #475569;
+                            color: HageTheme.text-muted;
                             font-size: 12px;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -4161,9 +4216,9 @@ export component MainWindow inherits Window {
                 // Scrollable changelog list card
                 FlatSurface {
                     vertical-stretch: 1;
-                    background: #f8fafc;
-                    outline-color: UiSurface.edge;
-                    border-radius: UiRadius.control;
+                    background: HageTheme.frosted-bg;
+                    outline-color: HageTheme.frosted-border;
+                    border-radius: HageRadius.card;
 
                     changelog-scroll := ScrollView {
                         x: 14px;
@@ -4753,7 +4808,7 @@ export component MainWindow inherits Window {
 
     // Portable Windows builds prompt for the optional lock-screen service.
     if root.portable-service-dialog-open: Rectangle {
-        background: #15223835;
+        background: HageTheme.modal-scrim;
         z: 50;
         TouchArea { clicked => { focus-sink.focus(); } }
         ServicePromptDialog {
@@ -4781,7 +4836,7 @@ export component MainWindow inherits Window {
     }
 
     if root.portable-service-suppressed-notice-open: Rectangle {
-        background: #15223835;
+        background: HageTheme.modal-scrim;
         z: 51;
         TouchArea { clicked => { focus-sink.focus(); } }
         ServicePromptDialog {
@@ -4827,7 +4882,7 @@ export component MainWindow inherits Window {
     // Each explicit validation failure opens one modal, without a focus loop.
     if root.lan-access-warning != "": Rectangle {
         width: parent.width; height: parent.height;
-        background: #00000042;
+        background: HageTheme.modal-scrim;
         z: 300;
         TouchArea { scroll-event(event) => { accept } }
         lan-warning-focus := FocusScope {

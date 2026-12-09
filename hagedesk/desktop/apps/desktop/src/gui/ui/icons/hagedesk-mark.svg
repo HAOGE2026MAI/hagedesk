@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="hdLeft" x1="10" y1="8" x2="26" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="hdRight" x1="40" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="50%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="hdBridge" x1="14" y1="42" x2="52" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="48%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#2DD4BF"/>
+    </linearGradient>
+  </defs>
+  <!-- Left vertical pillar with sculpted rounded ends -->
+  <path d="M12 14C12 10.686 14.686 8 18 8H20C22.209 8 24 9.791 24 12V50C24 53.314 21.314 56 18 56H16C13.791 56 12 54.209 12 52V14Z" fill="url(#hdLeft)"/>
+  <!-- Right vertical pillar with sculpted rounded ends -->
+  <path d="M40 14C40 10.686 42.686 8 46 8H48C50.209 8 52 9.791 52 12V50C52 53.314 49.314 56 46 56H44C41.791 56 40 54.209 40 52V14Z" fill="url(#hdRight)"/>
+  <!-- Flowing liquid-cyan S-curve ribbon bridging the H -->
+  <path d="M12 43C16.5 31.5 23.5 27.5 32 27.5C40.5 27.5 46.5 24 52 15.5V27.5C46.5 35.5 40 38.5 31.5 38.5C23.5 38.5 17.5 42.5 12 52V43Z" fill="url(#hdBridge)"/>
+  <!-- Crisp subtle top specular sheen on bridge -->
+  <path d="M17 37.5C21.5 31.5 26.5 29.5 33 29.5C39.5 29.5 44.5 27.2 49.5 21.2" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round"/>
+</svg>

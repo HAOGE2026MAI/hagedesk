@@ -1,9 +1,15 @@
-import { LineEdit } from "std-widgets.slint";
 import { FontAwesomeIcons } from "common.slint";
-import { HageTheme } from "hagedesk_theme.slint";
+import { HageTheme, HageRadius } from "hagedesk_theme.slint";
+import {
+    LiquidGlassPill,
+    LiquidGlassCard,
+    GlassSurface,
+    GlassInput,
+    GlassBadge,
+    GlassSwitch,
+} from "hagedesk_components.slint";
 
-// HageDesk Account Authentication & Profile Popover
-// Adapts automatically to HageTheme (Mist Light / Obsidian Dark).
+// HageDesk Account Authentication & Profile Floating Liquid Glass Popover
 export component HageAccountPanel inherits Rectangle {
     in property <string> account-username: "";
     in property <string> account-role: "";
@@ -47,15 +53,15 @@ export component HageAccountPanel inherits Rectangle {
         }
     }
 
-    width: 326px;
+    width: 336px;
     height: card-body.preferred-height;
-    border-radius: 14px;
-    background: HageTheme.surface-elevated;
+    border-radius: HageRadius.modal;
+    background: HageTheme.modal-glass-bg;
     border-width: 1px;
-    border-color: HageTheme.border-strong;
-    drop-shadow-blur: 28px;
-    drop-shadow-offset-y: 10px;
-    drop-shadow-color: HageTheme.shadow;
+    border-color: HageTheme.modal-glass-border;
+    drop-shadow-blur: 36px;
+    drop-shadow-offset-y: 12px;
+    drop-shadow-color: HageTheme.glass-hover-shadow;
 
     // Absorb clicks inside the popover so the backdrop click-catcher does not close it.
     TouchArea {}
@@ -63,8 +69,18 @@ export component HageAccountPanel inherits Rectangle {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        border-radius: 14px;
+        border-radius: HageRadius.modal;
         clip: true;
+
+        // Top crystalline specular rim
+        Rectangle {
+            x: 18px;
+            y: 1px;
+            width: max(0px, parent.width - 36px);
+            height: 1.5px;
+            border-radius: 1px;
+            background: @linear-gradient(90deg, transparent 0%, HageTheme.glass-top-specular 20%, HageTheme.glass-top-specular 80%, transparent 100%);
+        }
 
         card-body := VerticalLayout {
             spacing: 0px;
@@ -73,24 +89,24 @@ export component HageAccountPanel inherits Rectangle {
             if root.is-logged-in: VerticalLayout {
                 spacing: 0px;
 
-                // Soft Indigo-Blue gradient profile masthead
+                // Soft Sky Liquid Glass masthead
                 Rectangle {
-                    height: 132px;
-                    background: HageTheme.header-card-gradient;
+                    height: 134px;
+                    background: HageTheme.glass-active-bg;
 
                     // Top-right Sign Out icon trigger
                     Rectangle {
-                        x: parent.width - 38px;
+                        x: parent.width - 40px;
                         y: 12px;
                         width: 28px;
                         height: 28px;
-                        border-radius: 8px;
+                        border-radius: 14px;
                         background: logout-icon-touch.has-hover ? HageTheme.danger-soft : transparent;
                         Text {
                             text: FontAwesomeIcons.arrow-up-right-from-square;
                             font-family: "Font Awesome 6 Free";
                             font-weight: 900;
-                            font-size: 12.5px;
+                            font-size: 12px;
                             color: logout-icon-touch.has-hover ? HageTheme.danger : HageTheme.text-secondary;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -109,7 +125,7 @@ export component HageAccountPanel inherits Rectangle {
                         spacing: 9px;
                         alignment: center;
 
-                        // Luminous gradient avatar emblem
+                        // Luminous sky-blue avatar emblem
                         HorizontalLayout {
                             alignment: center;
                             Rectangle {
@@ -117,14 +133,14 @@ export component HageAccountPanel inherits Rectangle {
                                 height: 52px;
                                 border-radius: 26px;
                                 background: HageTheme.brand-gradient;
-                                drop-shadow-blur: 12px;
-                                drop-shadow-offset-y: 3px;
-                                drop-shadow-color: #4f46e544;
+                                drop-shadow-blur: 14px;
+                                drop-shadow-offset-y: 4px;
+                                drop-shadow-color: #0ea5e944;
                                 Text {
                                     text: FontAwesomeIcons.user;
                                     font-family: "Font Awesome 6 Free";
                                     font-weight: 900;
-                                    font-size: 21px;
+                                    font-size: 20px;
                                     color: white;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
@@ -132,7 +148,7 @@ export component HageAccountPanel inherits Rectangle {
                             }
                         }
 
-                        // Username + role / status indicator
+                        // Username + Mint Logged-In Badge
                         HorizontalLayout {
                             alignment: center;
                             spacing: 6px;
@@ -144,35 +160,18 @@ export component HageAccountPanel inherits Rectangle {
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
-                            Rectangle {
-                                y: 2px;
-                                height: 18px;
-                                width: status-lbl.preferred-width + 12px;
-                                border-radius: 9px;
-                                background: HageTheme.online-soft;
-                                status-lbl := Text {
-                                    text: "已登录";
-                                    color: HageTheme.online-text;
-                                    font-size: 10.5px;
-                                    font-weight: 600;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
+                            GlassBadge {
+                                y: 1px;
+                                text: "已登录";
+                                kind: "online";
+                                font-size: 10.5px;
                             }
-                            if root.account-role == "admin": Rectangle {
-                                y: 2px;
-                                height: 18px;
-                                width: role-lbl.preferred-width + 12px;
-                                border-radius: 9px;
-                                background: HageTheme.violet-soft;
-                                role-lbl := Text {
-                                    text: "管理员";
-                                    color: HageTheme.violet-text;
-                                    font-size: 10.5px;
-                                    font-weight: 600;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
+                            if root.account-role == "admin": GlassBadge {
+                                y: 1px;
+                                text: "管理员";
+                                kind: "accent";
+                                show-dot: false;
+                                font-size: 10.5px;
                             }
                         }
                     }
@@ -185,11 +184,8 @@ export component HageAccountPanel inherits Rectangle {
                     padding: 14px;
                     spacing: 10px;
 
-                    Rectangle {
-                        border-radius: 11px;
-                        background: HageTheme.surface;
-                        border-width: 1px;
-                        border-color: HageTheme.border;
+                    GlassSurface {
+                        radius: HageRadius.card;
 
                         VerticalLayout {
                             padding: 12px;
@@ -221,9 +217,9 @@ export component HageAccountPanel inherits Rectangle {
                                     overflow: elide;
                                 }
                                 Rectangle {
-                                    width: 42px;
+                                    width: 44px;
                                     height: 22px;
-                                    border-radius: 6px;
+                                    border-radius: 11px;
                                     background: cp-mid.has-hover ? HageTheme.accent-soft-hover : HageTheme.accent-soft;
                                     Text {
                                         text: "复制";
@@ -262,9 +258,9 @@ export component HageAccountPanel inherits Rectangle {
                                     overflow: elide;
                                 }
                                 if root.device-excluded: Rectangle {
-                                    width: 58px;
+                                    width: 60px;
                                     height: 22px;
-                                    border-radius: 6px;
+                                    border-radius: 11px;
                                     background: rebind-t.has-hover ? HageTheme.accent-soft-hover : HageTheme.accent-soft;
                                     Text {
                                         text: "重新加入";
@@ -290,7 +286,7 @@ export component HageAccountPanel inherits Rectangle {
 
                             Rectangle { height: 1px; background: HageTheme.divider; }
 
-                            // Persistent auto-login switch
+                            // Persistent auto-login sky-blue GlassSwitch
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text {
@@ -300,63 +296,32 @@ export component HageAccountPanel inherits Rectangle {
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                 }
-                                Rectangle {
-                                    width: 36px;
-                                    height: 19px;
-                                    border-radius: 9.5px;
-                                    background: root.remember-login ? HageTheme.accent : HageTheme.border-strong;
-                                    animate background { duration: 140ms; }
-                                    Rectangle {
-                                        x: root.remember-login ? 19px : 2px;
-                                        y: 2.5px;
-                                        width: 14px;
-                                        height: 14px;
-                                        border-radius: 7px;
-                                        background: white;
-                                        animate x { duration: 140ms; }
-                                    }
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            root.remember-login = !root.remember-login;
-                                            root.set-remember-login(root.remember-login);
-                                        }
-                                    }
+                                GlassSwitch {
+                                    checked <=> root.remember-login;
+                                    toggled(v) => { root.set-remember-login(v); }
                                 }
                             }
                         }
                     }
 
                     // Collapsible 6-digit bind code tools
-                    if root.bind-tools-open: Rectangle {
-                        border-radius: 11px;
-                        background: HageTheme.surface;
-                        border-width: 1px;
-                        border-color: HageTheme.border;
+                    if root.bind-tools-open: GlassSurface {
+                        radius: HageRadius.card;
 
                         VerticalLayout {
                             padding: 10px;
                             spacing: 8px;
 
                             HorizontalLayout {
-                                spacing: 6px;
-                                Rectangle {
-                                    horizontal-stretch: 1;
-                                    height: 30px;
-                                    border-radius: 7px;
-                                    background: gen-b.has-hover ? HageTheme.accent-soft-hover : HageTheme.accent-soft;
-                                    Text {
-                                        text: "生成 6 位绑定码";
-                                        color: HageTheme.accent-text;
-                                        font-size: 11.5px;
-                                        font-weight: 600;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                    gen-b := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.generate-bind-code(); }
-                                    }
+                                alignment: center;
+                                LiquidGlassPill {
+                                    height: 32px;
+                                    pad-x: 18px;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    text-color: HageTheme.accent-text;
+                                    text: "生成 6 位绑定码";
+                                    clicked => { root.generate-bind-code(); }
                                 }
                             }
 
@@ -370,29 +335,22 @@ export component HageAccountPanel inherits Rectangle {
 
                             HorizontalLayout {
                                 spacing: 6px;
-                                LineEdit {
+                                GlassInput {
                                     horizontal-stretch: 1;
-                                    height: 30px;
-                                    placeholder-text: "输入他人绑定码";
+                                    height: 32px;
+                                    pill: false;
+                                    font-size: 12px;
+                                    placeholder: "输入他人绑定码";
                                     text <=> root.bind-code-draft;
                                 }
-                                Rectangle {
-                                    width: 66px;
-                                    height: 30px;
-                                    border-radius: 7px;
-                                    background: bind-b.has-hover ? HageTheme.accent-hover : HageTheme.accent;
-                                    Text {
-                                        text: "绑定本机";
-                                        color: white;
-                                        font-size: 11px;
-                                        font-weight: 600;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                    bind-b := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.bind-this-device(root.bind-code-draft); }
-                                    }
+                                LiquidGlassPill {
+                                    height: 32px;
+                                    pad-x: 12px;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    text-color: HageTheme.accent-text;
+                                    text: "绑定本机";
+                                    clicked => { root.bind-this-device(root.bind-code-draft); }
                                 }
                             }
                         }
@@ -410,8 +368,8 @@ export component HageAccountPanel inherits Rectangle {
 
                 // Footer quick actions
                 Rectangle {
-                    height: 42px;
-                    background: HageTheme.surface;
+                    height: 44px;
+                    background: HageTheme.frosted-bg;
 
                     HorizontalLayout {
                         padding-left: 8px;
@@ -435,7 +393,7 @@ export component HageAccountPanel inherits Rectangle {
                             }
                         }
 
-                        Rectangle { width: 1px; y: 12px; height: 18px; background: HageTheme.divider; }
+                        Rectangle { width: 1px; y: 13px; height: 18px; background: HageTheme.divider; }
 
                         Rectangle {
                             horizontal-stretch: 1;
@@ -454,7 +412,7 @@ export component HageAccountPanel inherits Rectangle {
                             }
                         }
 
-                        Rectangle { width: 1px; y: 12px; height: 18px; background: HageTheme.divider; }
+                        Rectangle { width: 1px; y: 13px; height: 18px; background: HageTheme.divider; }
 
                         Rectangle {
                             horizontal-stretch: 1;
@@ -490,7 +448,7 @@ export component HageAccountPanel inherits Rectangle {
                         Rectangle {
                             width: 28px;
                             height: 28px;
-                            border-radius: 9px;
+                            border-radius: 14px;
                             background: HageTheme.brand-gradient;
                             Text {
                                 text: FontAwesomeIcons.user;
@@ -505,22 +463,22 @@ export component HageAccountPanel inherits Rectangle {
                         Text {
                             text: root.register-tab ? "注册 HageDesk 账号" : "登录 HageDesk 账号";
                             color: HageTheme.text-primary;
-                            font-size: 14.5px;
+                            font-size: 15px;
                             font-weight: 700;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
                         Rectangle {
-                            width: 24px;
-                            height: 24px;
-                            border-radius: 12px;
-                            background: close-auth-t.has-hover ? HageTheme.surface-hover : HageTheme.surface;
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 13px;
+                            background: close-auth-t.has-hover ? HageTheme.pill-hover : transparent;
                             Text {
                                 text: FontAwesomeIcons.xmark;
                                 font-family: "Font Awesome 6 Free";
                                 font-weight: 900;
                                 font-size: 11px;
-                                color: HageTheme.text-secondary;
+                                color: HageTheme.text-muted;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
@@ -531,79 +489,75 @@ export component HageAccountPanel inherits Rectangle {
                         }
                     }
 
-                    // Segmented Tab Switcher
+                    // Frosted Segmented Tab Tray (.liquid-glass-active selected)
                     Rectangle {
-                        height: 34px;
-                        border-radius: 9px;
-                        background: HageTheme.surface;
+                        height: 36px;
+                        border-radius: HageRadius.card;
+                        background: HageTheme.nav-tray-bg;
                         border-width: 1px;
-                        border-color: HageTheme.border;
+                        border-color: HageTheme.nav-tray-border;
 
                         HorizontalLayout {
                             padding: 3px;
-                            spacing: 3px;
+                            spacing: 4px;
 
-                            Rectangle {
+                            LiquidGlassCard {
                                 horizontal-stretch: 1;
-                                border-radius: 6px;
-                                background: !root.register-tab ? HageTheme.surface-elevated : transparent;
-                                border-width: !root.register-tab ? 1px : 0px;
-                                border-color: HageTheme.border;
+                                active: !root.register-tab;
+                                quiet-transparent: true;
+                                radius: 9px;
+                                clicked => {
+                                    root.register-tab = false;
+                                    root.clear-feedback();
+                                }
                                 Text {
                                     text: "账号登录";
-                                    color: !root.register-tab ? HageTheme.accent-text : HageTheme.text-muted;
+                                    color: !root.register-tab ? HageTheme.text-primary : HageTheme.text-muted;
                                     font-size: 12px;
-                                    font-weight: !root.register-tab ? 600 : 400;
+                                    font-weight: !root.register-tab ? 600 : 500;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
-                                }
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.register-tab = false;
-                                        root.clear-feedback();
-                                    }
                                 }
                             }
 
-                            Rectangle {
+                            LiquidGlassCard {
                                 horizontal-stretch: 1;
-                                border-radius: 6px;
-                                background: root.register-tab ? HageTheme.surface-elevated : transparent;
-                                border-width: root.register-tab ? 1px : 0px;
-                                border-color: HageTheme.border;
+                                active: root.register-tab;
+                                quiet-transparent: true;
+                                radius: 9px;
+                                clicked => {
+                                    root.register-tab = true;
+                                    root.clear-feedback();
+                                }
                                 Text {
                                     text: "注册账号";
-                                    color: root.register-tab ? HageTheme.accent-text : HageTheme.text-muted;
+                                    color: root.register-tab ? HageTheme.text-primary : HageTheme.text-muted;
                                     font-size: 12px;
-                                    font-weight: root.register-tab ? 600 : 400;
+                                    font-weight: root.register-tab ? 600 : 500;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
-                                }
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.register-tab = true;
-                                        root.clear-feedback();
-                                    }
                                 }
                             }
                         }
                     }
 
-                    // Credentials
-                    LineEdit {
+                    // Credentials (GlassInput with sky focus halo)
+                    GlassInput {
                         height: 36px;
+                        pill: false;
                         enabled: !root.auth-busy;
-                        placeholder-text: "请输入账号 / 用户名";
+                        leading-icon: FontAwesomeIcons.user;
+                        placeholder: "请输入账号 / 用户名";
                         text <=> root.login-user-draft;
                     }
 
-                    LineEdit {
+                    GlassInput {
                         height: 36px;
+                        pill: false;
                         enabled: !root.auth-busy;
-                        placeholder-text: root.register-tab ? "设置密码（至少 6 位）" : "请输入密码";
-                        input-type: password;
+                        leading-icon: FontAwesomeIcons.lock;
+                        password: true;
+                        placeholder: root.register-tab ? "设置密码（至少 6 位）" : "请输入密码";
                         text <=> root.login-pass-draft;
                         accepted => {
                             if !root.auth-busy && !root.register-tab {
@@ -612,10 +566,12 @@ export component HageAccountPanel inherits Rectangle {
                         }
                     }
 
-                    if root.register-tab: LineEdit {
+                    if root.register-tab: GlassInput {
                         height: 36px;
+                        pill: false;
                         enabled: !root.auth-busy;
-                        placeholder-text: "邀请码（如服务端需要邀请码）";
+                        leading-icon: FontAwesomeIcons.key;
+                        placeholder: "邀请码（如服务端需要邀请码）";
                         text <=> root.login-invite-draft;
                         accepted => {
                             if !root.auth-busy {
@@ -624,69 +580,40 @@ export component HageAccountPanel inherits Rectangle {
                         }
                     }
 
-                    // Remember & Auto-Login Checkbox
-                    Rectangle {
+                    // Remember & Auto-Login Toggle Row
+                    HorizontalLayout {
                         height: 24px;
-                        background: transparent;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Rectangle {
-                                y: 4px;
-                                width: 16px;
-                                height: 16px;
-                                border-radius: 5px;
-                                background: root.remember-login ? HageTheme.accent : transparent;
-                                border-width: 1.5px;
-                                border-color: root.remember-login ? HageTheme.accent : HageTheme.border-strong;
-                                if root.remember-login: Text {
-                                    text: FontAwesomeIcons.check;
-                                    font-family: "Font Awesome 6 Free";
-                                    font-weight: 900;
-                                    font-size: 10px;
-                                    color: white;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            Text {
-                                text: "保存登录信息并自动登录（升级重启免登录）";
-                                color: HageTheme.text-secondary;
-                                font-size: 11.5px;
-                                vertical-alignment: center;
-                            }
+                        spacing: 8px;
+                        Text {
+                            text: "保存登录信息并自动登录（升级重启免登录）";
+                            color: HageTheme.text-secondary;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
                         }
-                        TouchArea {
+                        GlassSwitch {
+                            y: 1px;
                             enabled: !root.auth-busy;
-                            mouse-cursor: root.auth-busy ? MouseCursor.default : MouseCursor.pointer;
-                            clicked => {
-                                root.remember-login = !root.remember-login;
-                                root.set-remember-login(root.remember-login);
-                            }
+                            checked <=> root.remember-login;
+                            toggled(v) => { root.set-remember-login(v); }
                         }
                     }
 
-                    // Primary Gradient Submit CTA
-                    Rectangle {
-                        height: 38px;
-                        border-radius: 9px;
-                        background: root.auth-busy ? HageTheme.accent-soft
-                                  : submit-t.pressed ? HageTheme.accent-pressed
-                                  : submit-t.has-hover ? HageTheme.brand-gradient-hover
-                                  : HageTheme.brand-gradient;
-                        Text {
-                            text: root.register-tab
-                                ? (root.auth-busy ? "注册中..." : "注册并登录")
-                                : (root.auth-busy ? "登录中..." : "登录");
-                            color: white;
+                    // Primary Liquid Glass Submit CTA
+                    HorizontalLayout {
+                        alignment: center;
+                        LiquidGlassPill {
+                            width: 300px;
+                            height: 38px;
                             font-size: 13.5px;
                             font-weight: 600;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        submit-t := TouchArea {
+                            emphasized: true;
                             enabled: !root.auth-busy;
-                            mouse-cursor: root.auth-busy ? MouseCursor.default : MouseCursor.pointer;
+                            text-color: HageTheme.accent-text;
+                            text: root.register-tab
+                                ? (root.auth-busy ? "注册中..." : "注册并登录 →")
+                                : (root.auth-busy ? "登录中..." : "立即登录 →");
                             clicked => {
                                 if root.register-tab {
                                     root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft, root.remember-login);
@@ -710,7 +637,7 @@ export component HageAccountPanel inherits Rectangle {
                 // Machine identity footer
                 Rectangle {
                     height: 38px;
-                    background: HageTheme.surface;
+                    background: HageTheme.frosted-bg;
                     HorizontalLayout {
                         padding-left: 14px;
                         padding-right: 12px;
@@ -725,9 +652,9 @@ export component HageAccountPanel inherits Rectangle {
                         }
                         Rectangle {
                             y: 8px;
-                            width: 42px;
+                            width: 44px;
                             height: 22px;
-                            border-radius: 6px;
+                            border-radius: 11px;
                             background: cp-mid-out.has-hover ? HageTheme.accent-soft-hover : HageTheme.accent-soft;
                             Text {
                                 text: "复制";

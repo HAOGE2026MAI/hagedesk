@@ -18,6 +18,8 @@ extern unsigned int fa_solid_900_ttf_len;
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dwmapi.h>
+#include <shellapi.h>
 #else
 #include <SDL3/SDL.h>
 #endif
@@ -50,6 +52,40 @@ bool Matches(const std::string& text, const std::string& filter) {
   return std::search(text.begin(), text.end(), filter.begin(), filter.end(),
       [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }) != text.end();
 }
+std::string PathUtf8(const std::filesystem::path& path) {
+  if (path.empty()) return {};
+  const auto u8 = path.u8string();
+  return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+std::string DefaultLocalHostName() {
+#ifdef _WIN32
+  wchar_t buf[MAX_COMPUTERNAME_LENGTH + 1]{};
+  DWORD len = MAX_COMPUTERNAME_LENGTH + 1;
+  if (GetComputerNameW(buf, &len) && len > 0) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(len), nullptr, 0, nullptr, nullptr);
+    if (n > 0) {
+      std::string out(static_cast<size_t>(n), '\0');
+      WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(len), out.data(), n, nullptr, nullptr);
+      return out;
+    }
+  }
+#endif
+  return {};
+}
+std::string EntryKindLabel(const std::string& name, bool directory, bool is_root, bool chinese) {
+  if (is_root) return chinese ? "磁盘" : "Drive";
+  if (directory) return chinese ? "文件夹" : "Folder";
+  const auto dot = name.rfind('.');
+  if (dot != std::string::npos && dot > 0 && dot + 1 < name.size()) {
+    std::string ext = name.substr(dot + 1);
+    if (ext.size() <= 6) {
+      std::transform(ext.begin(), ext.end(), ext.begin(),
+                     [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+      return ext;
+    }
+  }
+  return chinese ? "文件" : "File";
+}
 }
 std::string FileBrowserWindow::Tr(const char* chinese, const char* english) const { return chinese_ ? chinese : english; }
 FileBrowserWindow::FileBrowserWindow(FileTransferManager& transfers, std::string remote,
@@ -62,9 +98,10 @@ FileBrowserWindow::FileBrowserWindow(FileTransferManager& transfers, std::string
       fa_solid_900_ttf, fa_solid_900_ttf_len);
   // Resolve the native frame at its final size while it is still hidden.
   // Otherwise show() applies the preferred size after we have centered it.
-  window_->window().set_size(slint::LogicalSize({900, 620}));
+  window_->window().set_size(slint::LogicalSize({1080, 680}));
   window_->set_chinese(chinese_);
   UpdateActionLabels(language);
+  SetLocalName(DefaultLocalHostName());
   SetPeerName("");
   window_->set_local_role(S(controller ? Tr("控制端", "Controller") : Tr("被控端", "Host")));
   window_->set_remote_role(S(controller ? Tr("被控端", "Host") : Tr("控制端", "Controller")));
@@ -183,6 +220,40 @@ FileBrowserWindow::FileBrowserWindow(FileTransferManager& transfers, std::string
     next_sync_ = {};
   });
   window_->on_cancel_task([this](int id) { transfers_.CancelBrowserTransfer(remote_, static_cast<uint32_t>(id)); });
+  window_->on_cancel_all([this] {
+    using Status = FileTransferManager::FileTransferState::FileTransferStatus;
+    for (const auto& [id, task] : history_) {
+      if (!task.batch && (task.status == Status::Queued || task.status == Status::Sending ||
+                          task.status == Status::Receiving)) {
+        transfers_.CancelBrowserTransfer(remote_, id);
+      }
+    }
+    next_sync_ = {};
+  });
+  window_->on_dismiss_task([this](int id) {
+    dismissed_.insert(static_cast<uint32_t>(id));
+    next_sync_ = {};
+  });
+  window_->on_open_task_folder([this](slint::SharedString raw_path) {
+    const std::string utf8(raw_path);
+    if (utf8.empty()) return;
+#ifdef _WIN32
+    const auto u8view = std::u8string_view(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size());
+    std::filesystem::path target(u8view);
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(target, ec)) {
+      target = target.parent_path();
+    } else if (!std::filesystem::exists(target, ec) && target.has_parent_path()) {
+      target = target.parent_path();
+    }
+    const std::wstring wide = target.wstring();
+    if (!wide.empty()) {
+      ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+#else
+    Navigate(false, utf8);
+#endif
+  });
   window_->on_clear_finished([this] {
     using Status = FileTransferManager::FileTransferState::FileTransferStatus;
     for (const auto& [id, task] : history_)
@@ -197,9 +268,25 @@ FileBrowserWindow::FileBrowserWindow(FileTransferManager& transfers, std::string
   });
   Navigate(false, ""); Navigate(true, "");
 }
+void FileBrowserWindow::SetLocalName(const std::string& name) {
+  const auto text = S(name.empty() ? Tr("本机电脑", "This PC") : name);
+  if (window_->get_local_name() != text) window_->set_local_name(text);
+}
 void FileBrowserWindow::SetPeerName(const std::string& name) {
   const auto text = S(name.empty() ? Tr("远端设备", "Remote device") : name);
   if (window_->get_peer_name() != text) window_->set_peer_name(text);
+}
+void FileBrowserWindow::SetDarkTheme(bool dark) {
+  window_->global<ui::HageTheme>().set_dark(dark);
+#ifdef _WIN32
+  if (const HWND hwnd = window_->window().win32_hwnd()) {
+    const BOOL dark_attr = dark ? TRUE : FALSE;
+    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark_attr, sizeof(dark_attr));
+    DwmSetWindowAttribute(hwnd, 19 /* Win10 fallback */, &dark_attr, sizeof(dark_attr));
+    const COLORREF caption = dark ? RGB(15, 21, 36) : RGB(244, 247, 251);
+    DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
+  }
+#endif
 }
 void FileBrowserWindow::UpdateActionLabels(int language) {
   window_->set_send_local_text(S(localization::Literal("发送到本机", language)));
@@ -466,6 +553,9 @@ bool FileBrowserWindow::QueueTransfer(bool download, const std::vector<std::stri
                                       const std::string& destination) {
   if (paths.empty() || !TransferReady() || !SessionConnected()) return false;
   if (!transfers_.Copy(remote_, paths, destination, download)) return false;
+  for (const auto& p : paths) {
+    route_by_name_[Name(p)] = {panes_[download].path, destination};
+  }
   next_sync_ = {};
   window_->set_tasks_expanded(true);
   Notice(Tr("正在准备传输 → ", "Preparing transfer → ") + destination, false);
@@ -504,18 +594,46 @@ ui::BrowserTask FileBrowserWindow::TaskRow(const FileInfo& task) const {
   row.id = static_cast<int>(task.file_id); row.name = S(task.file_name); row.receiving = task.receiving;
   row.size = S(Size(task.file_size));
   row.active = task.status == Status::Queued || task.status == Status::Sending || task.status == Status::Receiving || task.status == Status::Cancelling;
+  row.completed = task.status == Status::Completed;
+  row.cancelled = task.status == Status::Cancelled;
   row.failed = task.status == Status::Failed;
+  row.directory = task.batch.has_value();
   row.can_cancel = !task.batch && (task.status == Status::Queued || task.status == Status::Sending || task.status == Status::Receiving);
   row.progress = task.status == Status::Completed ? 1.f : task.file_size ? std::clamp(float(task.sent_bytes) / task.file_size, 0.f, 1.f) : 0.f;
+  const auto local_full = PathUtf8(task.file_path);
+  const auto route_it = route_by_name_.find(task.file_name);
+  if (!task.receiving) {
+    row.source_path = S(!local_full.empty()
+                            ? local_full
+                            : (route_it != route_by_name_.end()
+                                   ? Join(route_it->second.source_dir, task.file_name)
+                                   : panes_[0].path));
+    row.target_path = S(route_it != route_by_name_.end() ? route_it->second.target_dir : panes_[1].path);
+  } else {
+    row.source_path = S(route_it != route_by_name_.end()
+                            ? Join(route_it->second.source_dir, task.file_name)
+                            : panes_[1].path);
+    row.target_path = S(!local_full.empty()
+                            ? local_full
+                            : (route_it != route_by_name_.end() ? route_it->second.target_dir : panes_[0].path));
+  }
   const auto detail = Tr("已传输 ", "Transferred ") + Size(task.sent_bytes) +
-      (task.rate_bps ? "  ·  " + Size(task.rate_bps / 8) + "/s" : "");
+      (task.rate_bps ? " · " + Size(task.rate_bps / 8) + "/s" : "");
   row.detail = S(detail);
   switch (task.status) {
     case Status::Queued: row.status = S(Tr("排队中", "Queued")); break;
-    case Status::Sending: row.status = S(Tr("发送中 ", "Sending ") + std::to_string(int(row.progress * 100)) + "%"); break;
-    case Status::Receiving: row.status = S(Tr("接收中 ", "Receiving ") + std::to_string(int(row.progress * 100)) + "%"); break;
-    case Status::Completed: row.status = S(Tr("已完成", "Completed")); break;
-    case Status::Failed: row.status = S(Tr("失败 · 请重试", "Failed · Retry")); break;
+    case Status::Sending:
+      row.status = S(std::to_string(int(row.progress * 100)) + "%" +
+                     (task.rate_bps ? " · " + Size(task.rate_bps / 8) + "/s" : ""));
+      break;
+    case Status::Receiving:
+      row.status = S(std::to_string(int(row.progress * 100)) + "%" +
+                     (task.rate_bps ? " · " + Size(task.rate_bps / 8) + "/s" : ""));
+      break;
+    case Status::Completed:
+      row.status = S(task.receiving ? Tr("已接收", "Received") : Tr("已发送", "Sent"));
+      break;
+    case Status::Failed: row.status = S(Tr("失败 · 请重试", "Failed")); break;
     case Status::Cancelling: row.status = S(Tr("正在取消", "Cancelling")); break;
     case Status::Cancelled: row.status = S(Tr("已取消", "Cancelled")); break;
   }
@@ -564,10 +682,11 @@ void FileBrowserWindow::UpdateTasks(std::chrono::steady_clock::time_point now) {
       for (const auto* child : children[id]) rows.push_back(TaskRow(*child));
     }
   }
-  const auto summary = std::to_string(count) + Tr(" 项", " items") +
-      (active ? " · " + std::to_string(active) + Tr(" 项进行中", " active") : "") +
-      (failed ? " · " + std::to_string(failed) + Tr(" 项失败", " failed") : "");
+  const auto summary = Tr("已传输 ", "") + std::to_string(count) + Tr(" 个文件", " files") +
+      (active ? " · " + std::to_string(active) + Tr(" 个进行中", " active") : "") +
+      (failed ? " · " + std::to_string(failed) + Tr(" 个失败", " failed") : "");
   window_->set_task_summary(S(summary));
+  window_->set_active_task_count(static_cast<int>(active));
   ui::UpdateModelRows(*tasks_, std::move(rows));
 }
 
@@ -633,6 +752,7 @@ bool FileBrowserWindow::Tick() {
           // Paths from a different operating system are opaque to this UI.
           row.name = S(name); row.path = S(path == "@roots" ? entry.at("path").get<std::string>() : Join(path, name));
           row.directory = entry.at("directory").get<bool>(); row.link = entry.value("link", false);
+          row.kind = S(EntryKindLabel(name, row.directory, path == "@roots", chinese_));
           const auto bytes = entry.at("size").get<uint64_t>();
           const auto timestamp = entry.at("modified").get<std::string>();
           row.size = S(Size(bytes));

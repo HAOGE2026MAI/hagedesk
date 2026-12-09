@@ -103,11 +103,51 @@ struct ControlBarTooltip {
     anchor-x: length,
 }
 
-// Shared surface treatment for the capsule and its detached detail cards.
-component StreamControlSurface inherits FlatSurface {
-    background: white;
-    outline-color: UiSurface.edge;
+// Shared 3D Liquid Glass surface treatment for detached detail cards (stats, video, disconnect, transfers).
+component StreamControlSurface inherits Rectangle {
+    in property <color> outline-color: HageTheme.modal-glass-border;
     border-radius: 16px;
+    background: transparent;
+    drop-shadow-blur: 22px;
+    drop-shadow-offset-y: 7px;
+    drop-shadow-color: HageTheme.glass-shadow;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.border-radius;
+        background: HageTheme.modal-glass-bg;
+        border-width: 1px;
+        border-color: HageTheme.dark ? HageTheme.border-strong : HageTheme.glass-outer-rim;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: HageTheme.glass-contact-shadow;
+        clip: true;
+
+        // Inner white specular rim
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: max(0px, parent.width - 2px);
+            height: max(0px, parent.height - 2px);
+            border-radius: max(0px, root.border-radius - 1px);
+            background: transparent;
+            border-width: 1px;
+            border-color: root.outline-color;
+        }
+
+        // Top crystalline specular highlight
+        Rectangle {
+            x: 14px;
+            y: 1px;
+            width: max(0px, parent.width - 28px);
+            height: 1.5px;
+            border-radius: 1px;
+            background: @linear-gradient(90deg, transparent 0%, HageTheme.glass-top-specular 20%, HageTheme.glass-top-specular 80%, transparent 100%);
+        }
+
+        @children
+    }
 }
 
 component StreamNotice inherits FlatSurface {
@@ -159,14 +199,16 @@ component ControlBarButton inherits Rectangle {
         !root.show-logo && root.action-enabled && !root.muted && touch.pressed;
     // Share the fill with the slash cutout so every icon stays legible while
     // transitioning between idle, hover and pressed states.
-    private property <color> button-fill: root.muted ? ControlStyle.disabled
-        : root.button-pressed ? (root.danger ? #7a271a : root.selected ? ControlStyle.selected-pressed : ControlStyle.pressed)
+    private property <color> button-fill: root.muted ? (HageTheme.dark ? #1e293b80 : #e2e8f080)
+        : root.button-pressed ? (root.danger ? #7a271a : root.selected ? #0284c7 : (HageTheme.dark ? #ffffff24 : #0ea5e926))
         : root.button-hovered ? (root.danger ? (root.selected ? #912018 : #b42318)
-            : root.selected ? ControlStyle.selected-hover : ControlStyle.hover)
-        : root.danger ? (root.selected ? #b42318 : #d92d20)
-        : root.selected ? ControlStyle.selected : ControlStyle.surface;
-    private property <color> button-foreground: root.muted ? #8a8f96
-        : root.danger ? white : root.selected ? ControlStyle.selected-text : #303f55;
+            : root.selected ? #0ea5e9 : (HageTheme.dark ? #ffffff18 : #ffffffb8))
+        : root.danger ? (root.selected ? #b42318 : #ef4444)
+        : root.selected ? (HageTheme.dark ? #0ea5e952 : #bae6fdd9) : (HageTheme.dark ? #ffffff0d : #ffffff66);
+    private property <color> button-foreground: root.muted ? HageTheme.text-disabled
+        : root.danger ? white
+        : root.selected ? (root.button-hovered || root.button-pressed ? white : HageTheme.accent-text)
+        : HageTheme.text-primary;
     animate button-fill, button-foreground {
         duration: 90ms;
         easing: ease-out;
@@ -218,7 +260,7 @@ component ControlBarButton inherits Rectangle {
         width: 13px;
         height: 13px;
         border-radius: 6.5px;
-        background: root.muted ? #a3a9b1 : #1d4e9e;
+        background: root.muted ? HageTheme.text-disabled : HageTheme.accent;
         border-width: 1.5px;
         border-color: root.button-fill;
         accessible-role: none;
@@ -232,30 +274,47 @@ component ControlBarButton inherits Rectangle {
         }
     }
 
-    // Scale the antialiased SVG plate and mark together for subtle feedback.
+    // 3D Liquid Glass circular orb with crisp vector HageDesk mark
     if root.show-logo: Rectangle {
         width: (min(parent.width, parent.height) - 2px) * root.logo-scale;
         height: self.width;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        Image {
-            width: parent.width; height: parent.height;
-            source: @image-url("icons/circle-white.svg");
-            image-fit: contain;
-        }
-        // Keep the mark inside the circular plate without rounded clipping,
-        // which is unsupported by the software renderer. The source app icon
-        // includes a square white plate around this 104 x 76 px mark area.
-        Image {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            // Keep the mark at 24px while giving the white plate more room.
-            width: 24px * root.logo-scale;
-            height: self.width * 76 / 104;
-            source: @image-url("../../../resources/linux/crossdesk_128x128.png");
-            source-clip-x: 12; source-clip-y: 26;
-            source-clip-width: 104; source-clip-height: 76;
-            image-fit: contain;
+        border-radius: self.width / 2;
+        background: transparent;
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: HageTheme.hero-glass-shadow;
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: self.width / 2;
+            background: HageTheme.dark
+                ? @linear-gradient(180deg, #273756eb 0%, #151f33e6 100%)
+                : @linear-gradient(180deg, #fffffff5 0%, #e0f2fee0 100%);
+            border-width: 1.5px;
+            border-color: HageTheme.hero-glass-border;
+            clip: true;
+
+            // Curved upper glass dome sheen
+            Rectangle {
+                x: 3px;
+                y: 1.5px;
+                width: max(0px, parent.width - 6px);
+                height: parent.height * 0.44;
+                border-radius: self.height / 2;
+                background: HageTheme.glass-dome-sheen;
+            }
+
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 19px * root.logo-scale;
+                height: 19px * root.logo-scale;
+                source: @image-url("icons/hagedesk-mark.svg");
+                image-fit: contain;
+            }
         }
     }
 
@@ -297,9 +356,9 @@ component StreamSettingRow inherits VerticalLayout {
     spacing: 4px;
     HorizontalLayout {
         height: 18px; spacing: 8px;
-        Text { text: root.label; color: #5c626c; font-size: 11px; overflow: elide; }
+        Text { text: root.label; color: HageTheme.text-secondary; font-size: 11px; overflow: elide; }
         if root.value-text != "": Text {
-            text: root.value-text; color: #59636d;
+            text: root.value-text; color: HageTheme.text-muted;
             font-size: 11px; horizontal-alignment: right; horizontal-stretch: 0;
         }
     }
@@ -449,7 +508,7 @@ export global WindowsTitlebarTheme {
     in-out property <color> active-text: #14172b;
     in-out property <color> inactive-background: #f4f6fb;
     in-out property <color> inactive-text: #646c8a;
-    in-out property <color> highlight: #4f46e5;
+    in-out property <color> highlight: #0ea5e9;
     in-out property <color> highlight-text: white;
     in-out property <bool> high-contrast;
     in-out property <bool> dark-mode: false;
@@ -547,8 +606,8 @@ component DisplayTabs inherits Rectangle {
     private property <color> strip-bg: root.windows-titlebar
         ? WindowsTitlebarTheme.caption-background(root.window-active)
         : (HageTheme.dark
-            ? (root.window-active ? #161a29 : #1d2235)
-            : (root.window-active ? #eef1f8 : #f4f6fb));
+            ? (root.window-active ? #0f1422 : #161d30)
+            : (root.window-active ? #f4f7fb : #eef2f8));
     private property <color> caption-text: root.windows-titlebar
         ? WindowsTitlebarTheme.caption-text(root.window-active) : HageTheme.text-primary;
     private property <bool> high-contrast: root.windows-titlebar && WindowsTitlebarTheme.high-contrast;
@@ -585,13 +644,13 @@ component DisplayTabs inherits Rectangle {
         font-weight: 600;
     }
 
-    // Leading HageDesk mark
+    // Leading crisp vector HageDesk mark
     Image {
         x: 12px;
         y: (root.height - self.height) / 2;
-        width: 20px;
-        height: 20px;
-        source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+        width: 19px;
+        height: 19px;
+        source: @image-url("icons/hagedesk-mark.svg");
         image-fit: contain;
         accessible-role: none;
     }
@@ -653,26 +712,46 @@ component DisplayTabs inherits Rectangle {
                     + (self.show-inline-popout ? 28px : 14px));
                 background: transparent;
 
-                // Elevated floating capsule for active tab
+                // Elevated 3D Liquid Glass capsule for active display tab
                 if self.current && !root.high-contrast: Rectangle {
                     x: 0px;
                     y: root.tab-y;
                     width: parent.width;
                     height: root.tab-height;
-                    border-radius: 8px;
-                    background: root.active-tab-bg;
-                    border-width: 1px;
-                    border-color: HageTheme.accent-border;
-                    clip: true;
+                    border-radius: 10px;
+                    background: transparent;
+                    drop-shadow-blur: 10px;
+                    drop-shadow-offset-y: 2px;
+                    drop-shadow-color: HageTheme.glass-active-shadow;
 
-                    // Crisp bottom Indigo-to-Sky accent underline
                     Rectangle {
-                        x: (parent.width - self.width) / 2;
-                        y: parent.height - 2px;
-                        width: max(20px, parent.width - 28px);
-                        height: 2px;
-                        border-radius: 1px;
-                        background: HageTheme.brand-gradient;
+                        width: parent.width;
+                        height: parent.height;
+                        border-radius: 10px;
+                        background: HageTheme.glass-active-bg;
+                        border-width: 1px;
+                        border-color: HageTheme.glass-active-border;
+                        clip: true;
+
+                        // Upper glass dome sheen
+                        Rectangle {
+                            x: 3px;
+                            y: 1px;
+                            width: max(0px, parent.width - 6px);
+                            height: 12px;
+                            border-radius: 6px;
+                            background: HageTheme.glass-dome-sheen;
+                        }
+
+                        // Crisp bottom Sky-to-Blue accent underline
+                        Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: parent.height - 2px;
+                            width: max(20px, parent.width - 28px);
+                            height: 2px;
+                            border-radius: 1px;
+                            background: HageTheme.brand-gradient;
+                        }
                     }
                 }
 
@@ -1968,18 +2047,21 @@ export component StreamWindow inherits Window {
                 && self.x > (title-tabs.visible ? title-tabs.x + title-tabs.content-width + 10px : 10px);
             background: transparent;
 
-            // 1. Live Signal Bars & Session Timer Pill
+            // 1. Live Signal Bars & Session Timer 3D Liquid Glass Pill
             if root.session-running: Rectangle {
                 x: 0px;
                 y: 0px;
                 width: 98px;
                 height: parent.height;
-                border-radius: 8px;
-                background: root.title-stats-open ? HageTheme.accent-soft
-                    : right-stats-touch.has-hover ? right-control-center.action-color.with-alpha(0.08) : transparent;
-                border-width: root.title-stats-open ? 1px : 0px;
-                border-color: HageTheme.accent-border;
-                animate background { duration: 100ms; easing: ease-out; }
+                border-radius: 10px;
+                background: root.title-stats-open ? HageTheme.glass-active-bg
+                    : right-stats-touch.has-hover ? HageTheme.glass-bg : transparent;
+                border-width: (root.title-stats-open || right-stats-touch.has-hover) ? 1px : 0px;
+                border-color: root.title-stats-open ? HageTheme.glass-active-border : HageTheme.glass-outer-rim;
+                drop-shadow-blur: root.title-stats-open ? 10px : 0px;
+                drop-shadow-offset-y: root.title-stats-open ? 2px : 0px;
+                drop-shadow-color: HageTheme.glass-active-shadow;
+                animate border-color { duration: 110ms; easing: ease-out; }
                 accessible-role: button;
                 accessible-label: root.title-stats-open ? StreamStrings.hide-stats : StreamStrings.show-stats;
                 accessible-action-default => {
@@ -2022,12 +2104,15 @@ export component StreamWindow inherits Window {
                 y: 0px;
                 width: 28px;
                 height: parent.height;
-                border-radius: 8px;
-                background: root.title-security-open ? HageTheme.accent-soft
-                    : right-sec-touch.has-hover ? right-control-center.action-color.with-alpha(0.08) : transparent;
-                border-width: root.title-security-open ? 1px : 0px;
-                border-color: HageTheme.accent-border;
-                animate background { duration: 100ms; easing: ease-out; }
+                border-radius: 10px;
+                background: root.title-security-open ? HageTheme.glass-active-bg
+                    : right-sec-touch.has-hover ? HageTheme.glass-bg : transparent;
+                border-width: (root.title-security-open || right-sec-touch.has-hover) ? 1px : 0px;
+                border-color: root.title-security-open ? HageTheme.glass-active-border : HageTheme.glass-outer-rim;
+                drop-shadow-blur: root.title-security-open ? 10px : 0px;
+                drop-shadow-offset-y: root.title-security-open ? 2px : 0px;
+                drop-shadow-color: HageTheme.glass-active-shadow;
+                animate border-color { duration: 110ms; easing: ease-out; }
                 accessible-role: button;
                 accessible-label: "会话保护";
                 accessible-action-default => {
@@ -2080,49 +2165,62 @@ export component StreamWindow inherits Window {
                 }
             }
 
-            // 3. Sleek Indigo-Tinted "工具栏" Toggle Pill
+            // 3. 3D Liquid Glass "工具栏" Toggle Pill
             Rectangle {
                 x: right-control-center.stats-slot + 34px;
                 y: 0px;
                 width: 74px;
                 height: parent.height;
-                border-radius: 8px;
-                background: root.control-expanded ? HageTheme.accent-soft
-                    : right-cc-touch.has-hover ? right-control-center.action-color.with-alpha(0.08) : transparent;
-                border-width: root.control-expanded ? 1px : 0px;
-                border-color: HageTheme.accent-border;
-                animate background { duration: 100ms; easing: ease-out; }
-                accessible-role: button;
-                accessible-label: "工具栏";
-                accessible-action-default => {
-                    root.close-control-menus();
-                    root.control-expanded = !root.control-expanded;
-                }
+                border-radius: 10px;
+                background: transparent;
+                drop-shadow-blur: root.control-expanded ? 12px : 6px;
+                drop-shadow-offset-y: root.control-expanded ? 2px : 1px;
+                drop-shadow-color: root.control-expanded ? HageTheme.glass-active-shadow : HageTheme.glass-contact-shadow;
 
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 5px;
-                    Text {
-                        text: FontAwesomeIcons.sliders;
-                        font-family: "Font Awesome 6 Free";
-                        font-weight: 900;
-                        font-size: 11.5px;
-                        color: root.control-expanded ? HageTheme.accent : right-control-center.action-color.with-alpha(0.82);
-                        vertical-alignment: center;
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: 10px;
+                    background: root.control-expanded ? HageTheme.glass-active-bg
+                        : right-cc-touch.has-hover ? HageTheme.glass-hover-bg : HageTheme.glass-bg;
+                    border-width: 1px;
+                    border-color: root.control-expanded ? HageTheme.glass-active-border : HageTheme.glass-outer-rim;
+                    clip: true;
+
+                    Rectangle {
+                        x: 3px;
+                        y: 1px;
+                        width: max(0px, parent.width - 6px);
+                        height: 12px;
+                        border-radius: 6px;
+                        background: HageTheme.glass-dome-sheen;
                     }
-                    Text {
-                        text: "工具栏";
-                        vertical-alignment: center;
-                        font-size: 12px;
-                        font-weight: root.control-expanded ? 600 : 500;
-                        color: root.control-expanded ? HageTheme.accent-text : right-control-center.action-color.with-alpha(0.90);
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 5px;
+                        Text {
+                            text: FontAwesomeIcons.sliders;
+                            font-family: "Font Awesome 6 Free";
+                            font-weight: 900;
+                            font-size: 11.5px;
+                            color: root.control-expanded ? HageTheme.accent : right-control-center.action-color.with-alpha(0.82);
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "工具栏";
+                            vertical-alignment: center;
+                            font-size: 12px;
+                            font-weight: root.control-expanded ? 600 : 500;
+                            color: root.control-expanded ? HageTheme.accent-text : right-control-center.action-color.with-alpha(0.90);
+                        }
                     }
-                }
-                right-cc-touch := TouchArea {
-                    mouse-cursor: MouseCursor.pointer;
-                    clicked => {
-                        root.close-control-menus();
-                        root.control-expanded = !root.control-expanded;
+                    right-cc-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            root.close-control-menus();
+                            root.control-expanded = !root.control-expanded;
+                        }
                     }
                 }
             }
@@ -2443,12 +2541,62 @@ export component StreamWindow inherits Window {
                 height: root.control-toolbar-height;
                 z: 10;
 
-                if root.control-visual-expanded: StreamControlSurface {
+                // Optical 3D Water-Drop Liquid Glass Floating Capsule over live remote desktop
+                if root.control-visual-expanded: Rectangle {
                     width: root.control-surface-width;
                     height: root.control-toolbar-height;
                     x: root.control-docked-left ? 0px : parent.width - self.width;
                     border-radius: root.control-toolbar-height / 2;
                     opacity: min(1, root.control-reveal-progress / 0.15);
+                    background: transparent;
+                    drop-shadow-blur: 24px;
+                    drop-shadow-offset-y: 7px;
+                    drop-shadow-color: HageTheme.hero-glass-shadow;
+
+                    Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        border-radius: parent.border-radius;
+                        background: HageTheme.dark
+                            ? @linear-gradient(180deg, #253452d9 0%, #151f33cc 52%, #0f172ad9 100%)
+                            : @linear-gradient(180deg, #ffffffde 0%, #ffffffb2 48%, #e0f2feab 78%, #ffffffd1 100%);
+                        border-width: 1.5px;
+                        border-color: HageTheme.hero-glass-border;
+                        drop-shadow-blur: 6px;
+                        drop-shadow-offset-y: 2px;
+                        drop-shadow-color: HageTheme.glass-contact-shadow;
+                        clip: true;
+
+                        // Curved upper 3D convex glass dome sheen
+                        Rectangle {
+                            x: 6px;
+                            y: 1.5px;
+                            width: max(0px, parent.width - 12px);
+                            height: parent.height * 0.44;
+                            border-radius: self.height / 2;
+                            background: HageTheme.glass-dome-sheen;
+                        }
+
+                        // Top crystalline specular ridge
+                        Rectangle {
+                            x: 18px;
+                            y: 1px;
+                            width: max(0px, parent.width - 36px);
+                            height: 1.5px;
+                            border-radius: 1px;
+                            background: @linear-gradient(90deg, transparent 0%, HageTheme.glass-top-specular 18%, HageTheme.glass-top-specular 82%, transparent 100%);
+                        }
+
+                        // Bottom chromatic sky meniscus bounce
+                        Rectangle {
+                            x: 16px;
+                            y: parent.height - 2.5px;
+                            width: max(0px, parent.width - 32px);
+                            height: 1.5px;
+                            border-radius: 1px;
+                            background: @linear-gradient(90deg, transparent 0%, #ffffffb8 22%, #7dd3fc88 50%, #ffffffb8 78%, transparent 100%);
+                        }
+                    }
                 }
 
                 // Padding stays local; only the logo starts dragging.
@@ -3019,23 +3167,44 @@ export component StreamWindow inherits Window {
                 }
             }
 
-            // HageDesk Top-Bar Session Protection Popover
+            // HageDesk Top-Bar Session Protection 3D Liquid Glass Popover
             if root.title-security-open: session-security-popup := Rectangle {
                 x: root.title-security-x;
                 y: 6px;
                 width: root.title-security-width;
                 height: root.title-security-height;
-                border-radius: 12px;
-                background: HageTheme.surface-elevated;
-                border-width: 1px;
-                border-color: HageTheme.border-strong;
-                drop-shadow-blur: 22px;
-                drop-shadow-color: HageTheme.shadow;
-                drop-shadow-offset-y: 6px;
+                border-radius: 18px;
+                background: transparent;
+                drop-shadow-blur: 32px;
+                drop-shadow-color: HageTheme.glass-hover-shadow;
+                drop-shadow-offset-y: 10px;
                 z: 20;
-                TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
 
-                VerticalLayout {
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: 18px;
+                    background: HageTheme.modal-glass-bg;
+                    border-width: 1px;
+                    border-color: HageTheme.modal-glass-border;
+                    drop-shadow-blur: 8px;
+                    drop-shadow-offset-y: 2px;
+                    drop-shadow-color: HageTheme.glass-contact-shadow;
+                    clip: true;
+
+                    // Top crystalline specular rim
+                    Rectangle {
+                        x: 18px;
+                        y: 1px;
+                        width: max(0px, parent.width - 36px);
+                        height: 1.5px;
+                        border-radius: 1px;
+                        background: @linear-gradient(90deg, transparent 0%, HageTheme.glass-top-specular 20%, HageTheme.glass-top-specular 80%, transparent 100%);
+                    }
+
+                    TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
+
+                    VerticalLayout {
                     padding: 0px;
                     spacing: 0px;
 
@@ -3219,26 +3388,48 @@ export component StreamWindow inherits Window {
                             toggled => { root.toggle-lock-on-disconnect(); }
                         }
                     }
+                    }
                 }
             }
 
-            // HageDesk Top-Bar Connection Telemetry & Diagnostics Popover
+            // HageDesk Top-Bar Connection Telemetry & Diagnostics 3D Liquid Glass Popover
             if root.title-stats-open: session-stats-popup := Rectangle {
                 x: root.title-stats-x;
                 y: 6px;
                 width: root.title-stats-width;
                 height: root.title-stats-height;
-                border-radius: 12px;
-                background: HageTheme.surface-elevated;
-                border-width: 1px;
-                border-color: HageTheme.border-strong;
-                drop-shadow-blur: 22px;
-                drop-shadow-color: HageTheme.shadow;
-                drop-shadow-offset-y: 6px;
+                border-radius: 18px;
+                background: transparent;
+                drop-shadow-blur: 32px;
+                drop-shadow-color: HageTheme.glass-hover-shadow;
+                drop-shadow-offset-y: 10px;
                 z: 20;
-                TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
 
-                VerticalLayout {
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: 18px;
+                    background: HageTheme.modal-glass-bg;
+                    border-width: 1px;
+                    border-color: HageTheme.modal-glass-border;
+                    drop-shadow-blur: 8px;
+                    drop-shadow-offset-y: 2px;
+                    drop-shadow-color: HageTheme.glass-contact-shadow;
+                    clip: true;
+
+                    // Top crystalline specular rim
+                    Rectangle {
+                        x: 18px;
+                        y: 1px;
+                        width: max(0px, parent.width - 36px);
+                        height: 1.5px;
+                        border-radius: 1px;
+                        background: @linear-gradient(90deg, transparent 0%, HageTheme.glass-top-specular 20%, HageTheme.glass-top-specular 80%, transparent 100%);
+                    }
+
+                    TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
+
+                    VerticalLayout {
                     padding: 0px;
                     spacing: 0px;
 
@@ -3301,6 +3492,7 @@ export component StreamWindow inherits Window {
                         NetworkMetricRow { label: "编码格式："; value: root.stats-codec-mode; }
                         NetworkMetricRow { label: "编码详情："; value: root.stats-encoder; }
                     }
+                    }
                 }
             }
             disconnect-panel := StreamControlSurface {
@@ -3313,14 +3505,14 @@ export component StreamWindow inherits Window {
                     x: 12px; y: 12px; width: parent.width - 24px;
                     height: max(20px, self.preferred-height);
                     text: StreamStrings.confirm-disconnect;
-                    color: #30343b; font-size: 14px; font-weight: 600;
+                    color: HageTheme.text-primary; font-size: 14px; font-weight: 600;
                     vertical-alignment: center; wrap: word-wrap;
                 }
                 disconnect-message := Text {
                     x: 12px; y: disconnect-title.y + disconnect-title.height + 4px;
                     width: parent.width - 24px; height: max(18px, self.preferred-height);
                     text: StreamStrings.disconnect-description;
-                    color: #667085; font-size: 12px; wrap: word-wrap;
+                    color: HageTheme.text-muted; font-size: 12px; wrap: word-wrap;
                 }
                 disconnect-actions := HorizontalLayout {
                     x: parent.width - self.width - 12px;

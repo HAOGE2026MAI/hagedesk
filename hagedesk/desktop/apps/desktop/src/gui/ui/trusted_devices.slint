@@ -1,4 +1,5 @@
 import { SettingsDialog, SettingsButton } from "settings_controls.slint";
+import { HageTheme } from "hagedesk_theme.slint";
 import { WorkbenchStyle } from "workbench_controls.slint";
 import { ScrollView } from "std-widgets.slint";
 import { FlatSurface, UiSurface } from "ui_surface.slint";
@@ -118,7 +119,7 @@ export component TrustedDevicesDialog inherits Rectangle {
     private property <bool> local-fingerprint-open: false;
     callback close;
     callback action(string, string, string);
-    background: #15223835;
+    background: HageTheme.modal-scrim;
     TouchArea { }
     forward-focus: focus;
     focus := FocusScope {

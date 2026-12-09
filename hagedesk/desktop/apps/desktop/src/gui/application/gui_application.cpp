@@ -6542,8 +6542,12 @@ void GuiApplication::OpenFileManager(const std::string& remote, bool expand_task
     browser = std::make_unique<FileBrowserWindow>(transfers_, remote, controller,
         localization_language_index_);
   }
+  browser->SetDarkTheme(hage_dark_theme_);
+  const std::string local_name(ui_->main->get_hage_local_host_name());
+  if (!local_name.empty()) browser->SetLocalName(local_name);
   browser->SetPeerName(SessionDisplayName(remote));
   browser->Show(expand_tasks);
+  browser->SetDarkTheme(hage_dark_theme_);
   ui_->next_transfer_sync = {};
   SyncFileTransferNotifications();
 }
@@ -11319,6 +11323,9 @@ void GuiApplication::BindHageDeskCallbacks() {
 #if _WIN32
       RefreshWindowsStreamTitlebarTheme(view.window);
 #endif
+    }
+    for (auto& [_, browser] : ui_->file_browsers) {
+      if (browser) browser->SetDarkTheme(hage_dark_theme_);
     }
     ShowHageToast(hage_dark_theme_ ? "已切换为深邃星夜主题"
                                    : "已切换为清澄浅色主题");

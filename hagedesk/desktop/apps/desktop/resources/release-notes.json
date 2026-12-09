@@ -1,17 +1,17 @@
 {
   "zh-CN": [
-    "【修复顶栏无法拖拽窗口】精确收紧顶栏左右按钮区命中范围并增加 Win32 原生拖拽与双击最大化双重保底，点击或拖拽主窗口顶部标题栏即可顺畅移动、吸附与最大化窗口。",
-    "【左侧栏选中态与连接卡片精调】加深左侧当前选中设备底色对比；左下角改为「IP 直连 +」与「服务器: desk.hage.pw ● ⌄」两张独立精致圆角卡片。",
-    "【纯净壁纸与柔和「进入桌面 →」配色】移除壁纸左下角重复的 OS/GPU 文本；精调「进入桌面 →」文字颜色使其与默认图及壁纸更协调，鼠标悬停时平滑变色反馈清晰且克制。"
+    "【全新 3D 液态玻璃视觉体系】全应用重构为「清澄毛玻璃 + 局部 3D 液态玻璃」设计语言，支持浅色/暗曜石双主题全窗口同步（含 Win11 暗色标题栏与下拉/输入框暗色适配）。",
+    "【主界面与全景 Hero 焕新】全新矢量蓝青 Logo、微凹三格导航托盘、发光青蓝选中设备卡、无网格 3D 光学折射琉璃丝带默认背景 + 半透水滴「进入桌面 →」按钮与 4 枚微徽章功能胶囊，全面统一 7 个业务弹窗、设备墙与系统设置。",
+    "【远控光学悬浮条与对称双栏文件传输】远控窗口升级半透 3D 液态玻璃悬浮控制条与水晶 H 悬浮球；文件传输窗口重构为「本机 [发送 →] | [← 发送] 远端」对称双栏 + 底部常驻 6 列传输列表（含实时进度、收发路径与一键打开目录）。"
   ],
   "zh-Hant": [
-    "【修復頂列無法拖曳視窗】精確收緊頂列左右按鈕區命中範圍並增加 Win32 原生拖曳與雙擊最大化雙重保底，點擊或拖曳主視窗頂部標題列即可順暢移動、吸附與最大化視窗。",
-    "【左側欄選中態與連線卡片精調】加深左側目前選中裝置底色對比；左下角改為「IP 直連 +」與「伺服器: desk.hage.pw ● ⌄」兩張獨立精緻圓角卡片。",
-    "【純淨桌布與柔和「進入桌面 →」配色】移除桌布左下角重複的 OS/GPU 文字；精調「進入桌面 →」文字顏色使其與預設圖及桌布更協調，滑鼠懸停時平滑變色回饋清晰且克制。"
+    "【全新 3D 液態玻璃視覺體系】全應用重構為「清澄毛玻璃 + 局部 3D 液態玻璃」設計語言，支援淺色/暗曜石雙主題全視窗同步（含 Win11 暗色標題列與下拉/輸入框暗色適配）。",
+    "【主介面與全景 Hero 煥新】全新向量藍青 Logo、微凹三格導覽托盤、發光青藍選中裝置卡、無網格 3D 光學折射琉璃絲帶預設背景 + 半透水滴「進入桌面 →」按鈕與 4 枚微徽章功能膠囊，全面統一 7 個業務彈窗、裝置牆與系統設定。",
+    "【遠控光學懸浮條與對稱雙欄檔案傳輸】遠控視窗升級半透 3D 液態玻璃懸浮控制條與水晶 H 懸浮球；檔案傳輸視窗重構為「本機 [傳送 →] | [← 傳送] 遠端」對稱雙欄 + 底部常駐 6 欄傳輸列表（含即時進度、收發路徑與一鍵開啟目錄）。"
   ],
   "en-US": [
-    "[Fixed Main Window Titlebar Dragging] Tightened left/right caption hit-test bounds (opening a 578px native HTCAPTION drag region) and added a native Win32 drag + double-click maximize fallback so dragging the top titlebar always moves and snaps the window smoothly.",
-    "[Sidebar Selection & Stacked Cards] Darkened the active device row tint for clearer selection contrast, and styled IP Direct (+) above Server: desk.hage.pw (status dot + chevron) as two crisp individual rounded cards.",
-    "[Clean Wallpaper & Harmonized Enter Desktop CTA] Removed the redundant bottom-left OS/GPU text overlay on the wallpaper, and tuned the borderless Enter Desktop label to a harmonious sapphire/ice tint with a smooth hover color transition."
+    "[3D Liquid Glass Design System] Rebuilt the entire app with a Frosted Light + Obsidian Dark + local 3D Liquid Glass design language, syncing Light/Dark themes and Win11 DWM titlebars across all windows and native inputs.",
+    "[Redesigned Main Workspace & Hero] Introduced a crisp vector blue-cyan H mark, recessed 3-tab nav tray, glowing cyan active cards, grid-free 3D optical glass ribbon backdrop with a translucent water-drop Enter Desktop button, mini-badged feature pills, and unified modals, Device Wall & Settings.",
+    "[Optical Stream Bar & Symmetrical File Transfer] Upgraded the remote control floating bar and vector H orb to translucent 3D Liquid Glass, and redesigned File Transfer into a symmetrical Local [Send →] | [← Send] Remote layout with a persistent 6-column transfer queue."
   ]
 }

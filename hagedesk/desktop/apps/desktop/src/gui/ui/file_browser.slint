@@ -4,22 +4,25 @@ import { FlatSurface, UiSurface, SurfaceSeparator } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { FontAwesomeIcons, ControlStyle, ImGuiFontStyle } from "common.slint";
+import { HageTheme, HageRadius } from "hagedesk_theme.slint";
 
 export struct BrowserEntry {
     name: string, path: string, directory: bool, selected: bool,
-    size: string, modified: string, link: bool,
+    size: string, modified: string, kind: string, link: bool,
 }
 export struct BrowserTreeEntry {
     name: string, path: string, depth: int, expanded: bool, selected: bool,
 }
 export struct BrowserTask {
     id: int, name: string, size: string, detail: string, status: string,
-    progress: float, active: bool, failed: bool, can-cancel: bool, receiving: bool,
+    source-path: string, target-path: string,
+    progress: float, active: bool, completed: bool, cancelled: bool, failed: bool,
+    can-cancel: bool, receiving: bool, directory: bool,
     group: bool, expanded: bool, child: bool,
 }
 
 component BrowserButton inherits WorkbenchButton {
-    mouse-cursor: default;
+    mouse-cursor: pointer;
 }
 
 component BrowserScrollView inherits Rectangle {
@@ -34,6 +37,25 @@ component BrowserScrollView inherits Rectangle {
         content-width: self.visible-width;
         horizontal-scrollbar-policy: always-off;
         @children
+    }
+}
+
+component EndpointMiniTag inherits Rectangle {
+    in property <bool> is-remote: false;
+    in property <bool> chinese: true;
+    width: tag-label.preferred-width + 10px;
+    height: 18px;
+    border-radius: 5px;
+    background: root.is-remote ? HageTheme.online-soft : HageTheme.pill-bg;
+    tag-label := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.is-remote ? (root.chinese ? "远端" : "Remote") : (root.chinese ? "本机" : "Local");
+        color: root.is-remote ? HageTheme.online-text : HageTheme.text-secondary;
+        font-size: 10.5px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 
@@ -56,30 +78,31 @@ component BrowserCheckBox inherits Rectangle {
     accessible-action-default => { if root.enabled { root.toggled(); } }
     box := FlatSurface {
         x: 4px; y: (parent.height - self.height) / 2; width: 16px; height: 16px;
-        border-radius: 4px;
-        background: !root.enabled ? #f4f6f9
-            : touch.pressed ? #dce7fb
-            : root.checked || root.indeterminate ? (touch.has-hover ? #dfe9fc : #edf2fc)
-            : touch.has-hover ? #f5f8fe : white;
-        outline-color: !root.enabled ? #dce2eb
-            : touch.has-hover || touch.pressed ? #7d9edb
-            : root.checked || root.indeterminate ? #a6bce6 : #b7c3d4;
+        border-radius: 5px;
+        background: !root.enabled ? HageTheme.pill-bg
+            : (root.checked || root.indeterminate)
+                ? (touch.pressed ? HageTheme.accent-pressed : touch.has-hover ? HageTheme.accent-hover : HageTheme.accent)
+            : touch.pressed ? HageTheme.accent-soft
+            : touch.has-hover ? HageTheme.surface-hover : HageTheme.quiet-card-bg;
+        outline-color: !root.enabled ? HageTheme.border
+            : (root.checked || root.indeterminate) ? HageTheme.accent
+            : touch.has-hover || touch.pressed ? HageTheme.accent : HageTheme.border-strong;
         animate background, outline-color { duration: 100ms; }
         if root.checked && !root.indeterminate: Path {
             width: parent.width; height: parent.height;
             viewbox-width: 16; viewbox-height: 16;
             commands: "M 4 8 L 6.75 10.75 L 12 5.5";
-            stroke: root.enabled ? WorkbenchStyle.accent : #aab5c6;
-            stroke-width: 1.7px; stroke-line-cap: round; stroke-line-join: round;
+            stroke: root.enabled ? white : HageTheme.text-disabled;
+            stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
         }
         if root.indeterminate: Rectangle {
             x: 4px; y: 7px; width: 8px; height: 2px; border-radius: 1px;
-            background: root.enabled ? WorkbenchStyle.accent : #aab5c6;
+            background: root.enabled ? white : HageTheme.text-disabled;
         }
     }
     if root.show-label: Text {
-        x: 30px; width: parent.width - self.x; height: parent.height;
-        text: root.label; color: WorkbenchStyle.text; font-size: ImGuiFontStyle.base;
+        x: 26px; width: parent.width - self.x; height: parent.height;
+        text: root.label; color: WorkbenchStyle.muted; font-size: 11.5px;
         vertical-alignment: center; overflow: elide; accessible-role: none;
     }
     if root.keyboard-focus && focus.has-focus: FlatSurface {
@@ -97,7 +120,7 @@ component BrowserCheckBox inherits Rectangle {
             reject
         }
         touch := TouchArea {
-            enabled: root.enabled; mouse-cursor: default;
+            enabled: root.enabled; mouse-cursor: pointer;
             pointer-event(event) => {
                 if event.kind == PointerEventKind.down { root.keyboard-focus = false; }
             }
@@ -122,8 +145,8 @@ component BrowserSortHeader inherits FlatSurface {
     border-radius: UiRadius.control;
     outline-enabled: focus.has-focus && root.keyboard-focus;
     outline-color: UiSurface.focus;
-    background: touch.pressed ? ControlStyle.pressed.with-alpha(0.3)
-        : touch.has-hover && root.enabled ? ControlStyle.hover.with-alpha(0.2) : transparent;
+    background: touch.pressed ? HageTheme.pill-hover
+        : touch.has-hover && root.enabled ? HageTheme.nav-hover-bg : transparent;
     forward-focus: focus;
     accessible-role: button;
     accessible-enabled: root.enabled;
@@ -134,7 +157,7 @@ component BrowserSortHeader inherits FlatSurface {
         x: root.right-aligned ? parent.width - self.width - (root.active ? 14px : 0px) : 0px;
         width: min(self.preferred-width, parent.width - (root.active ? 14px : 0px));
         height: parent.height;
-        text: root.text; font-size: ImGuiFontStyle.body; font-weight: root.active ? 600 : 400;
+        text: root.text; font-size: ImGuiFontStyle.body; font-weight: root.active ? 600 : 500;
         color: root.active ? WorkbenchStyle.text : WorkbenchStyle.muted;
         vertical-alignment: center; overflow: elide; accessible-role: none;
     }
@@ -142,7 +165,7 @@ component BrowserSortHeader inherits FlatSurface {
         x: label.x + label.width + 4px; width: 10px; height: parent.height;
         text: root.descending ? FontAwesomeIcons.angle-down : FontAwesomeIcons.angle-up;
         font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 10px;
-        color: WorkbenchStyle.muted; vertical-alignment: center; accessible-role: none;
+        color: WorkbenchStyle.accent; vertical-alignment: center; accessible-role: none;
     }
     focus := FocusScope {
         enabled: root.enabled;
@@ -155,7 +178,7 @@ component BrowserSortHeader inherits FlatSurface {
             reject
         }
         touch := TouchArea {
-            enabled: root.enabled; mouse-cursor: default;
+            enabled: root.enabled; mouse-cursor: pointer;
             pointer-event(event) => { if event.kind == PointerEventKind.down { root.keyboard-focus = false; } }
             clicked => { focus.focus(); root.keyboard-focus = false; root.clicked(); }
         }
@@ -165,8 +188,6 @@ component BrowserSortHeader inherits FlatSurface {
 component BrowserPane inherits WorkbenchCard {
     in property <bool> chinese;
     in property <string> open-directory-text;
-    in property <string> heading;
-    in property <string> subtitle;
     in-out property <string> path;
     in property <string> current-path;
     in-out property <string> filter-text;
@@ -188,15 +209,18 @@ component BrowserPane inherits WorkbenchCard {
     in property <[BrowserTreeEntry]> tree;
     in property <int> sort-column;
     in property <bool> sort-descending;
-    private property <length> modified-column-width: 72px;
-    private property <length> size-column-width: 56px;
-    outline-color: root.destination ? UiSurface.hover : UiSurface.edge;
+    private property <length> modified-column-width: 96px;
+    private property <length> kind-column-width: 58px;
+    private property <length> size-column-width: 64px;
+    outline-color: root.destination ? HageTheme.glass-active-border : HageTheme.quiet-card-border;
     callback navigate(string);
+    callback refresh;
     callback up;
     callback select-entry(int);
     callback open-entry(int);
     callback open-directory(string);
     callback select-all;
+    callback clear-selection;
     callback tree-open(int);
     callback tree-toggle(int);
     callback filter(string);
@@ -219,39 +243,38 @@ component BrowserPane inherits WorkbenchCard {
     changed sort-column => { file-list.reset-scroll(); }
     changed sort-descending => { file-list.reset-scroll(); }
     VerticalLayout {
-        padding-left: 14px; padding-right: 14px;
-        padding-top: 12px; padding-bottom: 12px; spacing: 6px;
+        padding-left: 12px; padding-right: 12px;
+        padding-top: 10px; padding-bottom: 8px; spacing: 8px;
+
+        // Navigation toolbar: [↑] [↻] [📁]  [ Path input + ⌄ ]  [ Filter ]
         HorizontalLayout {
-            height: 24px; spacing: 8px;
-            Text { text: root.heading; color: WorkbenchStyle.text; font-size: ImGuiFontStyle.prominent; font-weight: 600; vertical-alignment: center; }
-            Text {
-                horizontal-stretch: 1;
-                text: root.destination ? (root.chinese ? "接收目录" : "Destination")
-                    : root.selected-count > 0 ? (root.chinese ? "已选 " + root.selected-count + " 项" : root.selected-count + " selected") : root.subtitle;
-                color: root.destination ? WorkbenchStyle.accent : WorkbenchStyle.muted;
-                font-size: ImGuiFontStyle.body; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
-            }
-            RoundedLineEdit {
-                width: min(164px, root.width * 0.4); height: 24px;
-                text <=> root.filter-text; tint-opacity: 0.15;
-                placeholder-text: root.chinese ? "筛选名称…" : "Filter by name…";
-                enabled: root.enabled && !root.busy && !root.dragging;
-                edited => { root.filter(self.text); }
-                accepted => { self.clear-focus(); }
-            }
-        }
-        HorizontalLayout {
-            height: 32px; spacing: 6px;
+            height: 30px; spacing: 5px;
             BrowserButton {
-                width: 32px; height: 32px; quiet: true; icon: FontAwesomeIcons.arrow-up;
-                tooltip: root.chinese ? "打开上一级目录" : "Open parent folder";
+                width: 28px; height: 30px; quiet: true; icon: FontAwesomeIcons.arrow-up;
+                tooltip: root.chinese ? "上一级目录" : "Parent folder";
                 tooltip-above: true; tooltip-align-left: true;
                 accessible-label: self.tooltip;
                 enabled: root.can-up && !root.busy && root.enabled && !root.dragging;
                 clicked => { root.up(); }
             }
+            BrowserButton {
+                width: 28px; height: 30px; quiet: true; icon: FontAwesomeIcons.rotate;
+                tooltip: root.chinese ? "刷新当前目录" : "Refresh folder";
+                tooltip-above: true;
+                accessible-label: self.tooltip;
+                enabled: root.enabled && !root.busy && !root.dragging;
+                clicked => { root.refresh(); }
+            }
+            tree-trigger := BrowserButton {
+                width: 28px; height: 30px; quiet: true; icon: FontAwesomeIcons.folder-open;
+                tooltip: root.chinese ? "快捷位置 / 目录树" : "Quick folders & tree";
+                tooltip-above: true;
+                enabled: root.enabled && !root.dragging;
+                accessible-label: self.tooltip;
+                clicked => { if directory-popup.is-open { directory-popup.close(); } else { directory-popup.show(); } }
+            }
             path-focus := FocusScope {
-                horizontal-stretch: 1; height: 32px;
+                horizontal-stretch: 1; height: 30px;
                 forward-focus: path-editor;
                 key-pressed(event) => {
                     if event.text == Key.Escape {
@@ -263,25 +286,54 @@ component BrowserPane inherits WorkbenchCard {
                 }
                 path-editor := RoundedLineEdit {
                     width: parent.width; height: parent.height; text <=> root.path;
-                    tint-opacity: 0.2;
+                    tint-opacity: 0.16;
+                    surrounding-background: WorkbenchStyle.surface;
+                    placeholder-text: root.chinese ? "此电脑 · 输入路径按回车打开" : "This PC · Enter path";
                     enabled: root.enabled && !root.dragging;
-                    placeholder-text: root.chinese ? "输入路径，按回车打开" : "Enter a folder path";
                     accepted => { root.navigate(self.text); self.clear-focus(); }
                 }
+                // Trailing quick-jump chevron inside path box
+                Rectangle {
+                    x: parent.width - 26px;
+                    y: 3px;
+                    width: 22px;
+                    height: 24px;
+                    border-radius: 6px;
+                    background: path-drop-touch.has-hover ? HageTheme.pill-hover : transparent;
+                    Text {
+                        text: FontAwesomeIcons.angle-down;
+                        font-family: "Font Awesome 6 Free";
+                        font-weight: 900;
+                        font-size: 10px;
+                        color: WorkbenchStyle.muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    path-drop-touch := TouchArea {
+                        enabled: root.enabled && !root.dragging;
+                        mouse-cursor: pointer;
+                        clicked => { if directory-popup.is-open { directory-popup.close(); } else { directory-popup.show(); } }
+                    }
+                }
             }
-            tree-trigger := BrowserButton {
-                width: 28px; height: 32px; quiet: true; icon: FontAwesomeIcons.folder-open;
-                enabled: root.enabled && !root.dragging;
-                accessible-label: root.chinese ? "浏览目录树" : "Browse folder tree";
-                clicked => { if directory-popup.is-open { directory-popup.close(); } else { directory-popup.show(); } }
+            RoundedLineEdit {
+                width: min(118px, root.width * 0.24); height: 30px;
+                text <=> root.filter-text; tint-opacity: 0.14;
+                surrounding-background: WorkbenchStyle.surface;
+                placeholder-text: root.chinese ? "筛选..." : "Filter...";
+                enabled: root.enabled && !root.busy && !root.dragging;
+                edited => { root.filter(self.text); }
+                accepted => { self.clear-focus(); }
             }
         }
+
+        // File table body
         body := Rectangle {
             vertical-stretch: 1;
             Rectangle {
                 width: parent.width; height: parent.height;
                 VerticalLayout {
-                    spacing: 0px;
+                    spacing: 2px;
                     Rectangle {
                         height: 28px; background: WorkbenchStyle.field-surface; border-radius: UiRadius.control;
                         HorizontalLayout {
@@ -306,6 +358,15 @@ component BrowserPane inherits WorkbenchCard {
                                 enabled: root.enabled && !root.busy && root.error == "" && !root.dragging;
                                 clicked => { root.sort(1); }
                             }
+                            Text {
+                                width: root.kind-column-width;
+                                text: root.chinese ? "类型" : "Type";
+                                color: WorkbenchStyle.muted;
+                                font-size: ImGuiFontStyle.body;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                            }
                             BrowserSortHeader {
                                 width: root.size-column-width; text: root.chinese ? "大小" : "Size"; chinese: root.chinese;
                                 active: root.sort-column == 2; descending: root.sort-descending; default-descending: true; right-aligned: true;
@@ -325,11 +386,13 @@ component BrowserPane inherits WorkbenchCard {
                             horizontal-scrollbar-policy: always-off;
                             for entry[index] in root.entries: Rectangle {
                                 x: 0px; width: file-list.width - file-list.content-gutter;
-                                height: 28px;
+                                height: 29px;
                                 border-radius: UiRadius.control;
                                 background: entry.selected
-                                    ? (row-touch.pressed ? ControlStyle.selected-pressed.with-alpha(0.4) : row-touch.has-hover ? ControlStyle.selected-hover.with-alpha(0.35) : ControlStyle.selected.with-alpha(0.3))
-                                    : row-touch.pressed ? ControlStyle.pressed.with-alpha(0.3) : row-touch.has-hover ? ControlStyle.hover.with-alpha(0.2) : transparent;
+                                    ? (row-touch.pressed ? HageTheme.accent-soft-hover : row-touch.has-hover ? HageTheme.accent-soft-hover : HageTheme.accent-soft)
+                                    : row-touch.pressed ? HageTheme.pill-hover : row-touch.has-hover ? HageTheme.nav-hover-bg : transparent;
+                                border-width: entry.selected ? 1px : 0px;
+                                border-color: HageTheme.accent-border;
                                 opacity: root.dragging && row-touch.drag-started ? 0.55 : 1;
                                 folder-menu := ContextMenuArea {
                                     enabled: entry.directory && root.enabled && !root.busy && root.error == "" && !root.dragging;
@@ -342,10 +405,38 @@ component BrowserPane inherits WorkbenchCard {
                                     HorizontalLayout {
                                         padding-left: 6px; padding-right: 8px; spacing: 8px;
                                         Rectangle { width: 24px; }
-                                        Text { width: 17px; text: entry.directory ? FontAwesomeIcons.folder-open : FontAwesomeIcons.file-lines; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 14px; color: entry.directory ? WorkbenchStyle.accent : ControlStyle.icon; vertical-alignment: center; }
-                                        Text { text: entry.name; color: entry.link ? WorkbenchStyle.muted : entry.selected ? ControlStyle.selected-text : WorkbenchStyle.text; font-size: ImGuiFontStyle.base; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                        Text { width: root.modified-column-width; text: entry.modified != "" ? entry.modified : "—"; color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.body; overflow: elide; vertical-alignment: center; horizontal-alignment: right; }
-                                        Text { width: root.size-column-width; text: entry.directory ? "—" : entry.size; color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.body; vertical-alignment: center; horizontal-alignment: right; }
+                                        Text {
+                                            width: 17px;
+                                            text: entry.directory ? FontAwesomeIcons.folder-open : FontAwesomeIcons.file-lines;
+                                            font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 14px;
+                                            color: entry.directory ? HageTheme.accent : HageTheme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: entry.name;
+                                            color: entry.link ? WorkbenchStyle.muted : entry.selected ? HageTheme.accent-text : WorkbenchStyle.text;
+                                            font-size: ImGuiFontStyle.base;
+                                            font-weight: entry.selected ? 600 : 400;
+                                            vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                                        }
+                                        Text {
+                                            width: root.modified-column-width;
+                                            text: entry.modified != "" ? entry.modified : "--";
+                                            color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.body;
+                                            overflow: elide; vertical-alignment: center; horizontal-alignment: right;
+                                        }
+                                        Text {
+                                            width: root.kind-column-width;
+                                            text: entry.kind != "" ? entry.kind : (entry.directory ? (root.chinese ? "文件夹" : "Folder") : (root.chinese ? "文件" : "File"));
+                                            color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.body;
+                                            overflow: elide; vertical-alignment: center; horizontal-alignment: right;
+                                        }
+                                        Text {
+                                            width: root.size-column-width;
+                                            text: entry.directory ? "--" : entry.size;
+                                            color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.body;
+                                            vertical-alignment: center; horizontal-alignment: right;
+                                        }
                                     }
                                     row-touch := TouchArea {
                                         // Only the row body starts drags; checkboxes remain selection controls.
@@ -353,8 +444,6 @@ component BrowserPane inherits WorkbenchCard {
                                         enabled: root.enabled && !root.busy && root.error == "";
                                         private property <bool> drag-armed;
                                         out property <bool> drag-started;
-                                        // Keep pointer capture throughout the in-window drag, so the cursor
-                                        // remains a closed hand instead of DragArea's copy/no-drop cursor.
                                         mouse-cursor: self.drag-started && root.dragging ? MouseCursor.grabbing : MouseCursor.default;
                                         function update-drag-position() {
                                             root.drag-move(self.absolute-position.x + self.mouse-x,
@@ -388,7 +477,13 @@ component BrowserPane inherits WorkbenchCard {
                                         clicked => { if !self.drag-started { root.select-entry(index); } }
                                         double-clicked => { if !self.drag-started { root.open-entry(index); } }
                                     }
-                                    BrowserCheckBox { x: 6px; y: (parent.height - self.height) / 2; width: 24px; checked: entry.selected; label: (root.chinese ? "选择 " : "Select ") + entry.name; enabled: !entry.link && root.enabled && !root.busy && root.error == "" && !root.dragging; toggled => { root.select-entry(index); } }
+                                    BrowserCheckBox {
+                                        x: 6px; y: (parent.height - self.height) / 2; width: 24px;
+                                        checked: entry.selected;
+                                        label: (root.chinese ? "选择 " : "Select ") + entry.name;
+                                        enabled: !entry.link && root.enabled && !root.busy && root.error == "" && !root.dragging;
+                                        toggled => { root.select-entry(index); }
+                                    }
                                 }
                             }
                         }
@@ -427,40 +522,78 @@ component BrowserPane inherits WorkbenchCard {
             }
             if root.drop-hover: FlatSurface {
                 width: parent.width; height: parent.height;
-                background: ControlStyle.selected.with-alpha(0.3); outline-color: UiSurface.focus; border-radius: UiRadius.control;
+                background: HageTheme.accent-soft.with-alpha(0.55); outline-color: HageTheme.accent; border-radius: UiRadius.control;
                 Rectangle {
-                    x: 8px; y: max(6px, parent.height - 68px); width: parent.width - 16px; height: 60px;
-                    background: ControlStyle.surface; border-radius: UiRadius.control;
+                    x: 8px; y: max(6px, parent.height - 64px); width: parent.width - 16px; height: 56px;
+                    background: HageTheme.modal-glass-bg; border-radius: HageRadius.card;
+                    border-width: 1px; border-color: HageTheme.glass-active-border;
                     VerticalLayout {
-                        padding: 9px; spacing: 4px;
-                        Text { text: root.chinese ? "松手复制 " + root.drag-count + " 项到此目录" : "Release to copy " + root.drag-count + " items here"; color: WorkbenchStyle.accent; font-size: ImGuiFontStyle.base; font-weight: 600; horizontal-alignment: center; }
-                        Text { text: root.path; color: WorkbenchStyle.text; font-size: ImGuiFontStyle.body; overflow: elide; horizontal-alignment: center; }
+                        padding: 8px; spacing: 3px; alignment: center;
+                        Text { text: root.chinese ? "松手复制 " + root.drag-count + " 项到此目录" : "Release to copy " + root.drag-count + " items here"; color: HageTheme.accent-text; font-size: ImGuiFontStyle.base; font-weight: 600; horizontal-alignment: center; }
+                        Text { text: root.path; color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.body; overflow: elide; horizontal-alignment: center; }
                     }
                 }
             }
         }
-        Text {
-            height: 16px;
-            text: root.busy ? root.status
-                : root.path != root.current-path ? (root.chinese ? "Enter 打开路径 · Esc 还原" : "Enter to open · Esc to restore")
-                : root.error != "" ? (root.chinese ? "目录不可用" : "Folder unavailable")
-                : root.filter-text != "" ? (root.chinese ? "筛选结果 · " : "Filtered · ") + root.status : root.status;
-            color: root.path != root.current-path ? WorkbenchStyle.accent : WorkbenchStyle.muted;
-            font-size: ImGuiFontStyle.body; overflow: elide;
+
+        // Slim pane footer: status / selected count + clear selection + show hidden
+        HorizontalLayout {
+            height: 22px; spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.busy ? root.status
+                    : root.path != root.current-path ? (root.chinese ? "Enter 打开路径 · Esc 还原" : "Enter to open · Esc to restore")
+                    : root.error != "" ? (root.chinese ? "目录不可用" : "Folder unavailable")
+                    : root.selected-count > 0 ? (root.chinese ? "已选 " + root.selected-count + " 项 · " : root.selected-count + " selected · ") + root.status
+                    : root.destination ? (root.chinese ? "接收目录 · " : "Destination · ") + root.status
+                    : root.filter-text != "" ? (root.chinese ? "筛选结果 · " : "Filtered · ") + root.status : root.status;
+                color: (root.path != root.current-path || root.selected-count > 0 || root.destination) ? HageTheme.accent-text : WorkbenchStyle.muted;
+                font-size: 11.5px; vertical-alignment: center; overflow: elide;
+            }
+            if root.selected-count > 0: Rectangle {
+                width: clr-sel-txt.preferred-width + 8px;
+                height: 20px;
+                border-radius: 6px;
+                background: clr-sel-touch.has-hover ? HageTheme.pill-hover : transparent;
+                clr-sel-txt := Text {
+                    width: parent.width; height: parent.height;
+                    text: root.chinese ? "取消选择" : "Clear";
+                    color: HageTheme.accent-text; font-size: 11px; font-weight: 500;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+                clr-sel-touch := TouchArea {
+                    enabled: !root.dragging;
+                    mouse-cursor: pointer;
+                    clicked => { root.clear-selection(); }
+                }
+            }
+            BrowserCheckBox {
+                width: root.chinese ? 94px : 114px;
+                height: 22px;
+                show-label: true;
+                label: root.chinese ? "显示隐藏项" : "Show hidden";
+                checked: root.show-hidden;
+                toggled => { root.toggle-hidden(); }
+            }
         }
     }
+
     directory-popup := PopupWindow {
-        x: 14px; y: 78px; width: root.width - 28px; height: min(330px, max(180px, root.height - 90px));
+        x: 12px; y: 46px; width: root.width - 24px; height: min(320px, max(180px, root.height - 62px));
         close-policy: close-on-click-outside;
         FlatSurface {
-            width: parent.width; height: parent.height; background: WorkbenchStyle.surface; outline-color: UiSurface.edge; border-radius: UiRadius.menu;
+            width: parent.width; height: parent.height;
+            background: HageTheme.modal-glass-bg; outline-color: HageTheme.modal-glass-border;
+            border-radius: HageRadius.card;
+            drop-shadow-blur: 24px; drop-shadow-offset-y: 8px; drop-shadow-color: HageTheme.glass-shadow;
             VerticalLayout {
-                padding: 12px; spacing: 10px;
+                padding: 12px; spacing: 8px;
                 HorizontalLayout {
                     height: 28px; spacing: 8px;
-                    BrowserButton { text: root.chinese ? "主目录" : "Home"; quiet: true; height: 28px; clicked => { root.navigate(""); directory-popup.close(); } }
-                    BrowserButton { text: root.chinese ? "磁盘" : "Drives"; quiet: true; height: 28px; clicked => { root.navigate("@roots"); directory-popup.close(); } }
+                    BrowserButton { text: root.chinese ? "此电脑 / 磁盘" : "This PC / Drives"; quiet: true; height: 28px; width: root.chinese ? 104px : 118px; clicked => { root.navigate("@roots"); directory-popup.close(); } }
+                    BrowserButton { text: root.chinese ? "用户主目录" : "Home"; quiet: true; height: 28px; width: root.chinese ? 88px : 72px; clicked => { root.navigate(""); directory-popup.close(); } }
                 }
+                SurfaceSeparator { width: parent.width - 24px; outline-color: HageTheme.divider; }
                 tree-list := Rectangle {
                     out property <length> content-gutter: 18px;
                     vertical-stretch: 1;
@@ -471,15 +604,14 @@ component BrowserPane inherits WorkbenchCard {
                         horizontal-scrollbar-policy: always-off;
                         for node[index] in root.tree: Rectangle {
                             x: 0px; width: tree-list.width - tree-list.content-gutter;
-                            height: 29px; border-radius: UiRadius.control;
-                            background: node.selected ? ControlStyle.selected.with-alpha(0.3) : tree-touch.has-hover ? ControlStyle.hover.with-alpha(0.2) : transparent;
-                            Text { x: 24px + min(node.depth, 8) * 12px; width: parent.width - self.x - 4px; height: parent.height; text: node.name; color: node.selected ? WorkbenchStyle.accent : WorkbenchStyle.text; font-size: ImGuiFontStyle.base; vertical-alignment: center; overflow: elide; }
-                            tree-touch := TouchArea { clicked => { root.tree-open(index); directory-popup.close(); } }
+                            height: 28px; border-radius: UiRadius.control;
+                            background: node.selected ? HageTheme.accent-soft : tree-touch.has-hover ? HageTheme.nav-hover-bg : transparent;
+                            Text { x: 24px + min(node.depth, 8) * 12px; width: parent.width - self.x - 4px; height: parent.height; text: node.name; color: node.selected ? HageTheme.accent-text : WorkbenchStyle.text; font-size: ImGuiFontStyle.base; vertical-alignment: center; overflow: elide; }
+                            tree-touch := TouchArea { mouse-cursor: pointer; clicked => { root.tree-open(index); directory-popup.close(); } }
                             BrowserButton { x: min(node.depth, 8) * 12px; width: 22px; height: 28px; quiet: true; icon: node.expanded ? FontAwesomeIcons.angle-down : FontAwesomeIcons.angle-right; clicked => { root.tree-toggle(index); } }
                         }
                     }
                 }
-                BrowserCheckBox { width: parent.width; show-label: true; label: root.chinese ? "显示隐藏项" : "Show hidden files"; checked: root.show-hidden; toggled => { root.toggle-hidden(); } }
             }
         }
     }
@@ -488,16 +620,17 @@ component BrowserPane inherits WorkbenchCard {
 export component FileBrowserWindow inherits Window {
     title: root.chinese ? "文件传输" : "File transfer";
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
-    preferred-width: 900px; preferred-height: 620px;
-    min-width: 760px; min-height: 500px;
-    background: WorkbenchStyle.canvas;
+    preferred-width: 1080px; preferred-height: 680px;
+    min-width: 820px; min-height: 540px;
+    background: HageTheme.shell-bg;
     default-font-size: ImGuiFontStyle.base;
     in property <bool> chinese: true;
     in property <string> send-local-text: root.chinese ? "发送到本机" : "Send to local";
     in property <string> send-remote-text: root.chinese ? "发送到远端" : "Send to remote";
-    in property <string> clear-completed-text: root.chinese ? "清除已完成" : "Clear completed";
+    in property <string> clear-completed-text: root.chinese ? "清除完结任务" : "Clear finished";
     in property <string> open-directory-text: root.chinese ? "打开目录" : "Open folder";
     in property <bool> connected: true;
+    in property <string> local-name: root.chinese ? "本机电脑" : "This PC";
     in property <string> peer-name;
     in property <string> local-role;
     in property <string> remote-role;
@@ -531,6 +664,7 @@ export component FileBrowserWindow inherits Window {
     in property <[BrowserTreeEntry]> remote-tree;
     in property <[BrowserTask]> tasks;
     in property <string> task-summary;
+    in property <int> active-task-count: 0;
     in property <string> notice;
     in property <bool> notice-error;
     in property <bool> can-upload;
@@ -546,8 +680,7 @@ export component FileBrowserWindow inherits Window {
     private property <length> drag-y;
     private property <int> drop-target: -1;
     changed drag-active => { if !root.drag-active { root.drop-target = -1; } }
-    in-out property <bool> tasks-expanded: false;
-    private property <length> task-list-max-height: min(144px, max(72px, root.height - 440px));
+    in-out property <bool> tasks-expanded: true;
     private property <int> selected-count: root.local-selected + root.remote-selected;
     private property <bool> path-pending: root.local-path != root.local-current-path || root.remote-path != root.remote-current-path;
     private property <bool> notice-visible: false;
@@ -572,6 +705,9 @@ export component FileBrowserWindow inherits Window {
     callback sort(bool, int);
     callback transfer(bool);
     callback cancel-task(int);
+    callback cancel-all;
+    callback dismiss-task(int);
+    callback open-task-folder(string);
     callback toggle-task(int);
     callback clear-finished;
     pure callback drag-data(bool, string, int) -> data-transfer;
@@ -601,11 +737,13 @@ export component FileBrowserWindow inherits Window {
         root.drag-state(data, false);
     }
     forward-focus: focus;
-    SurfaceSeparator { x: 0px; y: 0px; width: parent.width; }
+    Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        background: HageTheme.canvas-gradient;
+    }
+    SurfaceSeparator { x: 0px; y: 0px; width: parent.width; outline-color: HageTheme.divider; }
     focus := FocusScope {
         focus-on-click: true;
-        // Window sizing is defined above. Keep its layout constraints separate
-        // from children whose dimensions adapt to the current window size.
         x: 0px; y: 0px; width: root.width; height: root.height;
         key-pressed(event) => {
             if event.text == Key.Escape { root.cancel-drag(); return accept; }
@@ -613,29 +751,106 @@ export component FileBrowserWindow inherits Window {
         }
         focus-lost => { if root.drag-active { root.cancel-drag(); } }
         VerticalLayout {
-            spacing: 12px; padding: 16px;
+            spacing: 10px; padding: 14px;
+
+            // Row 1: Symmetrical Twin-Pane Header (Left: [Host][本机] ... [发送 →] | Right: [← 发送] ... [● 远端][Peer])
             HorizontalLayout {
-                height: 32px; spacing: 12px;
-                Text { text: root.chinese ? "文件传输" : "File transfer"; font-size: ImGuiFontStyle.section-title; font-weight: 600; color: WorkbenchStyle.text; vertical-alignment: center; horizontal-stretch: 1; }
-                Text { text: root.peer-name; color: WorkbenchStyle.muted; vertical-alignment: center; font-size: ImGuiFontStyle.base; overflow: elide; }
-                Rectangle {
-                    width: root.chinese ? 104px : 144px;
+                height: 34px; spacing: 12px;
+
+                // Left (Local) Header
+                HorizontalLayout {
+                    width: (parent.width - 12px) / 2;
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    Text {
+                        text: root.local-name != "" ? root.local-name : (root.chinese ? "本机电脑" : "This PC");
+                        font-size: 16.5px;
+                        font-weight: 700;
+                        color: WorkbenchStyle.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Rectangle {
+                        y: (parent.height - 20px) / 2;
+                        height: 20px;
+                        width: local-tag-txt.preferred-width + 14px;
+                        border-radius: 6px;
+                        background: HageTheme.pill-bg;
+                        local-tag-txt := Text {
+                            width: parent.width; height: parent.height;
+                            text: root.chinese ? "本机" : "Local";
+                            color: HageTheme.text-secondary;
+                            font-size: 11px; font-weight: 600;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                     BrowserButton {
-                        y: (parent.height - self.height) / 2;
-                        width: parent.width; height: 28px; icon: FontAwesomeIcons.rotate;
-                        text: root.chinese ? "刷新目录" : "Refresh folders";
-                        text-size: ImGuiFontStyle.base;
-                        accessible-label: root.chinese ? "刷新双方目录" : "Refresh both folders";
-                        enabled: root.connected && !root.drag-active && !root.local-busy && !root.remote-busy;
-                        clicked => { root.refresh(false); root.refresh(true); }
+                        y: (parent.height - 30px) / 2;
+                        width: root.chinese ? 88px : 92px;
+                        height: 30px;
+                        primary: root.local-selected > 0 && root.can-upload;
+                        text-size: 12.5px;
+                        text: root.chinese ? "发送  →" : "Send →";
+                        enabled: !root.drag-active && root.can-upload && root.local-selected > 0;
+                        clicked => { root.transfer(false); }
+                    }
+                }
+
+                // Right (Remote) Header — mirrored symmetrically
+                HorizontalLayout {
+                    width: (parent.width - 12px) / 2;
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    BrowserButton {
+                        y: (parent.height - 30px) / 2;
+                        width: root.chinese ? 88px : 92px;
+                        height: 30px;
+                        primary: root.remote-selected > 0 && root.can-download;
+                        text-size: 12.5px;
+                        text: root.chinese ? "←  发送" : "← Send";
+                        enabled: !root.drag-active && root.can-download && root.remote-selected > 0;
+                        clicked => { root.transfer(true); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        y: (parent.height - 22px) / 2;
+                        height: 22px;
+                        width: remote-tag-row.preferred-width;
+                        border-radius: 11px;
+                        background: root.connected ? HageTheme.online-soft : HageTheme.pill-bg;
+                        remote-tag-row := HorizontalLayout {
+                            padding-left: 8px; padding-right: 9px; spacing: 5px; alignment: center;
+                            Rectangle {
+                                y: (parent.height - 6px) / 2;
+                                width: 6px; height: 6px; border-radius: 3px;
+                                background: root.connected ? HageTheme.online : HageTheme.offline-dot;
+                            }
+                            Text {
+                                text: root.chinese ? "远端" : "Remote";
+                                color: root.connected ? HageTheme.online-text : WorkbenchStyle.muted;
+                                font-size: 11px; font-weight: 600; vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.peer-name != "" ? root.peer-name : (root.chinese ? "远端设备" : "Remote");
+                        font-size: 16.5px;
+                        font-weight: 700;
+                        color: WorkbenchStyle.text;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        overflow: elide;
                     }
                 }
             }
+
+            // Row 2: Twin Frosted File Panes (Local | Remote)
             HorizontalLayout {
                 vertical-stretch: 1; spacing: 12px;
                 local-pane := BrowserPane {
                     width: (parent.width - 12px) / 2;
-                    horizontal-stretch: 1; chinese: root.chinese; heading: root.chinese ? "本机" : "Local"; subtitle: root.local-role;
+                    horizontal-stretch: 1; chinese: root.chinese;
                     path <=> root.local-path; status: root.local-status; error: root.local-error; busy: root.local-busy;
                     open-directory-text: root.open-directory-text;
                     open-directory(path) => { root.open-directory(false, path); }
@@ -647,9 +862,15 @@ export component FileBrowserWindow inherits Window {
                     selected-count: root.local-selected; destination: root.remote-selected > 0;
                     transfer-ready: root.transfer-ready; selection-revision: root.selection-revision; dragging: root.drag-active; drag-count: root.drag-count;
                     drop-hover: root.drag-active && root.drop-target == 0;
-                    navigate(path) => { root.navigate(false, path); } up => { root.up(false); }
-                    select-entry(index) => { root.select-entry(false, index); } open-entry(index) => { root.open-entry(false, index); }
-                    select-all => { root.select-all(false); } tree-open(index) => { root.tree-open(false, index); } tree-toggle(index) => { root.tree-toggle(false, index); }
+                    navigate(path) => { root.navigate(false, path); }
+                    refresh => { root.refresh(false); }
+                    up => { root.up(false); }
+                    select-entry(index) => { root.select-entry(false, index); }
+                    open-entry(index) => { root.open-entry(false, index); }
+                    select-all => { root.select-all(false); }
+                    clear-selection => { root.clear-selection(); }
+                    tree-open(index) => { root.tree-open(false, index); }
+                    tree-toggle(index) => { root.tree-toggle(false, index); }
                     filter(text) => { root.filter(false, text); }
                     drag-data(path, revision) => { return root.drag-data(false, path, revision); }
                     drag-start(data, entry) => { root.start-drag(data, entry); }
@@ -659,7 +880,7 @@ export component FileBrowserWindow inherits Window {
                 }
                 remote-pane := BrowserPane {
                     width: (parent.width - 12px) / 2;
-                    horizontal-stretch: 1; chinese: root.chinese; heading: root.chinese ? "远端" : "Remote"; subtitle: root.remote-role; enabled: root.connected;
+                    horizontal-stretch: 1; chinese: root.chinese; enabled: root.connected;
                     path <=> root.remote-path; status: root.remote-status; error: root.remote-error; busy: root.remote-busy;
                     open-directory-text: root.open-directory-text;
                     open-directory(path) => { root.open-directory(true, path); }
@@ -671,9 +892,15 @@ export component FileBrowserWindow inherits Window {
                     selected-count: root.remote-selected; destination: root.local-selected > 0;
                     transfer-ready: root.transfer-ready; selection-revision: root.selection-revision; dragging: root.drag-active; drag-count: root.drag-count;
                     drop-hover: root.drag-active && root.drop-target == 1;
-                    navigate(path) => { root.navigate(true, path); } up => { root.up(true); }
-                    select-entry(index) => { root.select-entry(true, index); } open-entry(index) => { root.open-entry(true, index); }
-                    select-all => { root.select-all(true); } tree-open(index) => { root.tree-open(true, index); } tree-toggle(index) => { root.tree-toggle(true, index); }
+                    navigate(path) => { root.navigate(true, path); }
+                    refresh => { root.refresh(true); }
+                    up => { root.up(true); }
+                    select-entry(index) => { root.select-entry(true, index); }
+                    open-entry(index) => { root.open-entry(true, index); }
+                    select-all => { root.select-all(true); }
+                    clear-selection => { root.clear-selection(); }
+                    tree-open(index) => { root.tree-open(true, index); }
+                    tree-toggle(index) => { root.tree-toggle(true, index); }
                     filter(text) => { root.filter(true, text); }
                     drag-data(path, revision) => { return root.drag-data(true, path, revision); }
                     drag-start(data, entry) => { root.start-drag(data, entry); }
@@ -682,121 +909,290 @@ export component FileBrowserWindow inherits Window {
                     drag-cancel => { root.cancel-drag(); }
                 }
             }
-            WorkbenchCard {
-                height: 83px + task-content.height;
+
+            // Row 3: Docked Full-Width Transfer List Card (传输列表)
+            transfer-card := WorkbenchCard {
+                height: clamp(188px, root.height * 0.30, 240px);
+                private property <length> col-status: 148px;
+                private property <length> col-size: 72px;
+                private property <length> col-act: 58px;
+                private property <length> col-flex: max(180px, self.width - 2px - 28px - task-list.content-gutter - self.col-status - self.col-size - self.col-act - 50px);
+                private property <length> col-name: self.col-flex * 0.28;
+                private property <length> col-src: self.col-flex * 0.36;
+                private property <length> col-dst: self.col-flex * 0.36;
+
                 VerticalLayout {
                     spacing: 0px; padding: 1px;
+
+                    // Transfer list header bar
                     HorizontalLayout {
-                        height: 48px; padding-left: 12px; padding-right: 12px; spacing: 12px;
-                        VerticalLayout {
-                            alignment: center; spacing: 3px; horizontal-stretch: 1;
-                            Text {
-                                text: root.path-pending ? (root.chinese ? "按 Enter 打开路径" : "Press Enter to open the path")
-                                    : root.drag-active ? (root.chinese ? "松手复制 · Esc 取消" : "Release to copy · Esc to cancel")
-                                    : root.notice-error ? root.notice
-                                    : root.selected-count > 0 ? (root.chinese ? "已选 " + root.selected-count + " 项 · " + (root.source-remote ? "远端 → 本机" : "本机 → 远端")
-                                        : (root.source-remote ? "Remote → Local" : "Local → Remote") + " · " + root.selected-count + " selected")
-                                    : root.notice-visible ? root.notice
-                                    : (root.chinese ? "选择文件，或拖到另一侧" : "Select files or drag to the other side");
-                                color: root.notice-error && !root.drag-active && !root.path-pending ? UiSurface.error
-                                    : root.selected-count > 0 ? WorkbenchStyle.text : WorkbenchStyle.muted;
-                                font-size: ImGuiFontStyle.base; font-weight: 400; overflow: elide;
-                            }
-                            if root.selected-count > 0 && !root.path-pending && !root.drag-active && !root.notice-error: Text {
-                                text: (root.chinese ? "目标：" : "To: ") + (root.source-remote ? root.local-current-path : root.remote-current-path);
-                                color: WorkbenchStyle.muted;
-                                font-size: ImGuiFontStyle.body; overflow: elide;
-                            }
+                        height: 38px; padding-left: 14px; padding-right: 12px; spacing: 10px;
+                        Text {
+                            text: root.chinese ? "传输列表" : "Transfers";
+                            color: WorkbenchStyle.text;
+                            font-size: 13.5px; font-weight: 700;
+                            vertical-alignment: center;
                         }
-                        if root.selected-count > 0: Rectangle {
-                            width: root.chinese ? 76px : 100px;
-                            BrowserButton {
-                                y: (parent.height - self.height) / 2; width: parent.width; height: 28px; quiet: true;
-                                text-size: ImGuiFontStyle.base; text: root.chinese ? "取消选择" : "Clear selection";
-                                enabled: !root.drag-active; clicked => { root.clear-selection(); }
-                            }
+                        Text {
+                            text: root.tasks.length == 0
+                                ? (root.chinese ? "暂无传输任务" : "No transfers")
+                                : root.task-summary != "" ? root.task-summary : ("" + root.tasks.length);
+                            color: WorkbenchStyle.muted;
+                            font-size: 12px;
+                            vertical-alignment: center;
                         }
-                        Rectangle {
-                            width: max(root.chinese ? 148px : 160px, send-label-measure.preferred-width + 32px);
-                            send-label-measure := Text {
-                                visible: false;
-                                text: root.source-remote ? root.send-local-text : root.send-remote-text;
-                                font-size: ImGuiFontStyle.base; font-weight: 600;
-                            }
-                            BrowserButton {
-                                y: (parent.height - self.height) / 2; width: parent.width; height: 32px; primary: true;
-                                text-size: ImGuiFontStyle.base;
-                                enabled: !root.drag-active && (root.source-remote ? root.can-download : root.can-upload);
-                                text: send-label-measure.text;
-                                clicked => { root.transfer(root.source-remote); }
-                            }
+                        if root.drag-active || root.notice-visible: Text {
+                            horizontal-stretch: 1;
+                            text: root.drag-active
+                                ? (root.chinese ? "松手复制 · Esc 取消" : "Release to copy · Esc to cancel")
+                                : root.notice;
+                            color: root.notice-error && !root.drag-active ? HageTheme.danger : HageTheme.accent-text;
+                            font-size: 12px; vertical-alignment: center; overflow: elide;
+                        }
+                        if !(root.drag-active || root.notice-visible): Rectangle { horizontal-stretch: 1; }
+
+                        BrowserButton {
+                            y: (parent.height - 26px) / 2;
+                            width: root.chinese ? 88px : 96px;
+                            height: 26px;
+                            quiet: true;
+                            icon: FontAwesomeIcons.xmark;
+                            text-size: 12px;
+                            text: root.chinese ? "全部取消" : "Cancel all";
+                            enabled: root.active-task-count > 0;
+                            clicked => { root.cancel-all(); }
+                        }
+                        BrowserButton {
+                            y: (parent.height - 26px) / 2;
+                            width: max(108px, clear-label-measure.preferred-width + 32px);
+                            height: 26px;
+                            quiet: true;
+                            icon: FontAwesomeIcons.trash-can;
+                            text-size: 12px;
+                            text: root.clear-completed-text;
+                            enabled: root.tasks.length > 0;
+                            clicked => { root.clear-finished(); }
+                            clear-label-measure := Text { visible: false; text: root.clear-completed-text; font-size: 12px; font-weight: 500; }
                         }
                     }
-                    Rectangle { height: 1px; SurfaceSeparator { x: 12px; y: 0px; width: parent.width - 24px; } }
+
+                    // Subtle 6-column header bar (pixel-locked to data row column widths)
                     Rectangle {
-                        height: 32px;
+                        height: 26px;
+                        background: WorkbenchStyle.field-surface;
                         HorizontalLayout {
-                            padding-left: 10px; padding-right: 10px; spacing: 8px;
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                BrowserButton { x: 0px; width: min(parent.width, task-label.preferred-width + 46px); height: 32px; quiet: true; accessible-label: task-label.text; clicked => { root.tasks-expanded = !root.tasks-expanded; } }
-                                Text { x: 8px; width: 14px; height: parent.height; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: ImGuiFontStyle.base; color: ControlStyle.icon; vertical-alignment: center; text: root.tasks-expanded ? FontAwesomeIcons.angle-down : FontAwesomeIcons.angle-right; }
-                                task-label := Text { x: 30px; width: parent.width - 40px; height: parent.height; font-size: ImGuiFontStyle.base; color: WorkbenchStyle.muted; vertical-alignment: center; overflow: elide; text: (root.chinese ? "传输任务" : "Transfers") + " · " + (root.tasks.length == 0 ? (root.chinese ? "暂无任务" : "No tasks") : root.task-summary != "" ? root.task-summary : root.tasks.length); }
-                            }
-                            if root.tasks-expanded: Rectangle {
-                                width: max(100px, clear-label-measure.preferred-width + 24px);
-                                clear-label-measure := Text {
-                                    visible: false; text: root.clear-completed-text;
-                                    font-size: ImGuiFontStyle.body; font-weight: 500;
-                                }
-                                BrowserButton { y: (parent.height - self.height) / 2; width: parent.width; height: 28px; quiet: true; text-size: ImGuiFontStyle.body; text: root.clear-completed-text; clicked => { root.clear-finished(); } }
-                            }
+                            padding-left: 14px; padding-right: 14px + task-list.content-gutter; spacing: 10px;
+                            Text { width: transfer-card.col-name; text: root.chinese ? "名称" : "Name"; color: WorkbenchStyle.muted; font-size: 11.5px; font-weight: 500; vertical-alignment: center; }
+                            Text { width: transfer-card.col-status; text: root.chinese ? "状态" : "Status"; color: WorkbenchStyle.muted; font-size: 11.5px; font-weight: 500; vertical-alignment: center; }
+                            Text { width: transfer-card.col-size; text: root.chinese ? "大小" : "Size"; color: WorkbenchStyle.muted; font-size: 11.5px; font-weight: 500; vertical-alignment: center; horizontal-alignment: right; }
+                            Text { width: transfer-card.col-src; text: root.chinese ? "发送路径" : "Source path"; color: WorkbenchStyle.muted; font-size: 11.5px; font-weight: 500; vertical-alignment: center; }
+                            Text { width: transfer-card.col-dst; text: root.chinese ? "接收路径" : "Target path"; color: WorkbenchStyle.muted; font-size: 11.5px; font-weight: 500; vertical-alignment: center; }
+                            Text { width: transfer-card.col-act; text: root.chinese ? "操作" : "Action"; color: WorkbenchStyle.muted; font-size: 11.5px; font-weight: 500; vertical-alignment: center; horizontal-alignment: right; }
                         }
                     }
+
+                    SurfaceSeparator { width: parent.width; outline-color: HageTheme.divider; }
+
+                    // Transfer rows viewport
                     task-content := Rectangle {
-                        height: root.tasks-expanded ? min(root.task-list-max-height, root.tasks.length == 0 ? 40px : task-rows.preferred-height) : 0px;
-                        visible: root.tasks-expanded;
+                        vertical-stretch: 1;
                         clip: true;
-                        SurfaceSeparator { x: 12px; y: 0px; width: parent.width - 24px; }
-                        if root.tasks.length == 0: Text { text: root.chinese ? "暂无传输任务" : "No transfers yet"; color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.base; horizontal-alignment: center; vertical-alignment: center; }
+                        if root.tasks.length == 0: Text {
+                            text: root.chinese ? "选择文件后点击顶部「发送 → / ← 发送」，或直接拖到另一侧开始传输"
+                                : "Select files and click Send, or drag them to the other side";
+                            color: WorkbenchStyle.muted; font-size: 12px;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
                         task-list := BrowserScrollView {
-                            x: 16px; width: parent.width - 32px; height: parent.height;
+                            x: 0px; width: parent.width; height: parent.height;
                             visible: root.tasks.length > 0;
                             task-rows := VerticalLayout {
-                                spacing: 2px; padding-top: 4px; padding-bottom: 4px; padding-right: task-list.content-gutter;
+                                spacing: 1px; padding-top: 4px; padding-bottom: 4px;
+                                padding-left: 14px; padding-right: 14px + task-list.content-gutter;
                                 for task in root.tasks: Rectangle {
-                                    height: task.group || task.active ? 46px : 32px;
+                                    height: 34px;
+                                    border-radius: 7px;
+                                    background: row-t-hover.has-hover ? HageTheme.nav-hover-bg : transparent;
+                                    row-t-hover := TouchArea { mouse-cursor: default; }
+
                                     HorizontalLayout {
-                                        spacing: 12px;
-                                        padding-left: task.child ? 32px : 0px;
-                                        if task.group: BrowserButton {
-                                            width: 26px; height: 26px; quiet: true;
-                                            text: task.expanded ? "▾" : "▸";
-                                            accessible-label: task.name;
-                                            clicked => { root.toggle-task(task.id); }
+                                        spacing: 10px;
+
+                                        // Col 1: Name
+                                        HorizontalLayout {
+                                            width: transfer-card.col-name;
+                                            spacing: 7px;
+                                            padding-left: task.child ? 20px : 0px;
+                                            if task.group: BrowserButton {
+                                                y: (parent.height - 22px) / 2;
+                                                width: 22px; height: 22px; quiet: true;
+                                                text: task.expanded ? "▾" : "▸";
+                                                accessible-label: task.name;
+                                                clicked => { root.toggle-task(task.id); }
+                                            }
+                                            Text {
+                                                width: 15px;
+                                                text: task.directory || task.group ? FontAwesomeIcons.folder-open : FontAwesomeIcons.file-lines;
+                                                font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px;
+                                                color: task.directory || task.group ? HageTheme.accent : HageTheme.text-muted;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: task.name;
+                                                color: WorkbenchStyle.text;
+                                                font-size: 12px;
+                                                font-weight: 500;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                            }
                                         }
-                                        Text { width: 18px; text: task.receiving ? "↓" : "↑"; color: WorkbenchStyle.accent; font-size: 16px; vertical-alignment: center; }
-                                        VerticalLayout {
-                                            padding-top: 5px; padding-bottom: 5px; spacing: 3px; alignment: center; horizontal-stretch: 1;
-                                            Rectangle {
-                                                height: 16px;
-                                                task-name := Text {
-                                                    x: 0px;
-                                                    width: min(self.preferred-width, max(0px, parent.width - task-size.preferred-width - 8px));
-                                                    height: parent.height; text: task.name; color: WorkbenchStyle.text;
-                                                    font-size: ImGuiFontStyle.base; overflow: elide; vertical-alignment: center;
-                                                }
-                                                task-size := Text {
-                                                    x: task-name.width + 8px; width: self.preferred-width; height: parent.height;
-                                                    text: task.size; color: WorkbenchStyle.muted;
-                                                    font-size: ImGuiFontStyle.body; vertical-alignment: center;
+
+                                        // Col 2: Status (progress bar when active; crisp icon+label when completed/failed)
+                                        HorizontalLayout {
+                                            width: transfer-card.col-status;
+                                            spacing: 6px;
+                                            if task.active: Rectangle {
+                                                width: 66px;
+                                                Rectangle {
+                                                    x: 0px; y: (parent.height - 5px) / 2;
+                                                    width: parent.width; height: 5px;
+                                                    background: HageTheme.pill-bg;
+                                                    border-radius: 2.5px; clip: true;
+                                                    Rectangle {
+                                                        x: 0px; y: 0px;
+                                                        width: parent.width * task.progress; height: 5px;
+                                                        border-radius: 2.5px;
+                                                        background: HageTheme.brand-gradient;
+                                                    }
                                                 }
                                             }
-                                            if task.active || task.group: Text { text: task.detail; color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.body; overflow: elide; }
+                                            if task.completed: Text {
+                                                width: 12px;
+                                                text: FontAwesomeIcons.check;
+                                                font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 11px;
+                                                color: task.receiving ? HageTheme.accent : HageTheme.online;
+                                                vertical-alignment: center;
+                                            }
+                                            if task.failed: Text {
+                                                width: 12px;
+                                                text: FontAwesomeIcons.xmark;
+                                                font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 11px;
+                                                color: HageTheme.danger;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: task.status;
+                                                color: task.failed ? HageTheme.danger
+                                                    : task.completed ? (task.receiving ? HageTheme.accent-text : HageTheme.online-text)
+                                                    : task.active ? HageTheme.accent-text : WorkbenchStyle.muted;
+                                                font-size: 11.5px;
+                                                font-weight: task.active || task.completed ? 500 : 400;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                            }
                                         }
-                                        Rectangle { width: root.width < 820px ? 80px : 110px; Rectangle { x: 0px; y: (parent.height - 4px) / 2; width: parent.width; height: 4px; background: WorkbenchStyle.separator; border-radius: 2px; Rectangle { x: 0px; y: 0px; width: parent.width * task.progress; height: 4px; border-radius: 2px; background: task.failed ? UiSurface.error : WorkbenchStyle.accent; } } }
-                                        Text { width: root.width < 820px ? 92px : 110px; text: task.status; color: task.failed ? UiSurface.error : WorkbenchStyle.muted; font-size: ImGuiFontStyle.body; vertical-alignment: center; horizontal-alignment: right; }
-                                        Rectangle { width: 56px; if task.can-cancel: BrowserButton { y: (parent.height - self.height) / 2; width: 56px; height: 26px; text: root.chinese ? "取消" : "Cancel"; text-size: ImGuiFontStyle.body; quiet: true; clicked => { root.cancel-task(task.id); } } }
+
+                                        // Col 3: Size
+                                        Text {
+                                            width: transfer-card.col-size;
+                                            text: task.size;
+                                            color: WorkbenchStyle.muted;
+                                            font-size: 11.5px;
+                                            vertical-alignment: center;
+                                            horizontal-alignment: right;
+                                        }
+
+                                        // Col 4: Source Path ([本机/远端] + path)
+                                        HorizontalLayout {
+                                            width: transfer-card.col-src;
+                                            spacing: 6px;
+                                            EndpointMiniTag {
+                                                y: (parent.height - 18px) / 2;
+                                                is-remote: task.receiving;
+                                                chinese: root.chinese;
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: task.source-path != "" ? task.source-path : "--";
+                                                color: WorkbenchStyle.muted;
+                                                font-size: 11.5px;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        // Col 5: Target Path ([远端/本机] + path)
+                                        HorizontalLayout {
+                                            width: transfer-card.col-dst;
+                                            spacing: 6px;
+                                            EndpointMiniTag {
+                                                y: (parent.height - 18px) / 2;
+                                                is-remote: !task.receiving;
+                                                chinese: root.chinese;
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: task.target-path != "" ? task.target-path : "--";
+                                                color: WorkbenchStyle.muted;
+                                                font-size: 11.5px;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        // Col 6: Actions (cancel active / open local folder / dismiss finished)
+                                        HorizontalLayout {
+                                            width: transfer-card.col-act;
+                                            spacing: 4px;
+                                            alignment: end;
+                                            if task.can-cancel: Rectangle {
+                                                y: (parent.height - 24px) / 2;
+                                                width: 24px; height: 24px; border-radius: 6px;
+                                                background: cancel-row-t.has-hover ? HageTheme.danger-soft : transparent;
+                                                Text {
+                                                    text: FontAwesomeIcons.xmark;
+                                                    font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 11.5px;
+                                                    color: cancel-row-t.has-hover ? HageTheme.danger : WorkbenchStyle.muted;
+                                                    horizontal-alignment: center; vertical-alignment: center;
+                                                }
+                                                cancel-row-t := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.cancel-task(task.id); }
+                                                }
+                                            }
+                                            if task.completed && (task.receiving ? task.target-path != "" : task.source-path != ""): Rectangle {
+                                                y: (parent.height - 24px) / 2;
+                                                width: 24px; height: 24px; border-radius: 6px;
+                                                background: open-loc-t.has-hover ? HageTheme.pill-hover : transparent;
+                                                Text {
+                                                    text: FontAwesomeIcons.folder-open;
+                                                    font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 11.5px;
+                                                    color: open-loc-t.has-hover ? HageTheme.accent : WorkbenchStyle.muted;
+                                                    horizontal-alignment: center; vertical-alignment: center;
+                                                }
+                                                open-loc-t := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.open-task-folder(task.receiving ? task.target-path : task.source-path); }
+                                                }
+                                            }
+                                            if !task.active && !task.child: Rectangle {
+                                                y: (parent.height - 24px) / 2;
+                                                width: 24px; height: 24px; border-radius: 6px;
+                                                background: del-row-t.has-hover ? HageTheme.danger-soft : transparent;
+                                                Text {
+                                                    text: FontAwesomeIcons.trash-can;
+                                                    font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 11px;
+                                                    color: del-row-t.has-hover ? HageTheme.danger : WorkbenchStyle.muted;
+                                                    horizontal-alignment: center; vertical-alignment: center;
+                                                }
+                                                del-row-t := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.dismiss-task(task.id); }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -806,25 +1202,26 @@ export component FileBrowserWindow inherits Window {
             }
         }
     }
-    // Visual only: pointer capture and drop validation stay with the source row.
+
+    // Visual drag badge: pointer capture and drop validation stay with the source row.
     if root.drag-active: FlatSurface {
         private property <bool> label-on-left: root.drag-x - 12px + self.width > root.width - 8px;
         z: 100;
         width: min(300px, max(112px, drag-label.preferred-width + 54px + drag-badge.width));
         height: 40px;
-        // Keep the icon's top-left corner at the pointer when the label flips at the right edge.
         x: root.drag-x - drag-icon.x;
         y: root.drag-y - drag-icon.y;
-        border-radius: UiRadius.control;
-        background: WorkbenchStyle.surface;
-        outline-color: root.drop-target >= 0 ? WorkbenchStyle.accent : UiSurface.hover;
-        opacity: 0.94;
+        border-radius: HageRadius.card;
+        background: HageTheme.modal-glass-bg;
+        outline-color: root.drop-target >= 0 ? HageTheme.accent : HageTheme.glass-outer-rim;
+        drop-shadow-blur: 18px; drop-shadow-offset-y: 5px; drop-shadow-color: HageTheme.glass-shadow;
+        opacity: 0.96;
         drag-icon := Text {
             x: parent.label-on-left ? parent.width - 30px : 12px;
             y: (parent.height - self.height) / 2; width: 18px; height: 18px;
             text: root.drag-entry.directory ? FontAwesomeIcons.folder-open : FontAwesomeIcons.file-lines;
             font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 17px;
-            color: root.drag-entry.directory ? WorkbenchStyle.accent : ControlStyle.icon;
+            color: root.drag-entry.directory ? HageTheme.accent : WorkbenchStyle.muted;
             horizontal-alignment: left; vertical-alignment: top;
         }
         drag-label := Text {
@@ -838,7 +1235,7 @@ export component FileBrowserWindow inherits Window {
             visible: root.drag-count > 1;
             x: parent.width - self.width - (parent.label-on-left ? 38px : 10px); y: 10px;
             width: root.drag-count > 1 ? max(24px, count-label.preferred-width + 12px) : 0px;
-            height: 20px; border-radius: 10px; background: WorkbenchStyle.accent;
+            height: 20px; border-radius: 10px; background: HageTheme.accent;
             count-label := Text {
                 width: parent.width; height: parent.height; text: root.drag-count;
                 color: white; font-size: ImGuiFontStyle.body; font-weight: 600;

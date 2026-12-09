@@ -2,6 +2,7 @@ import { FlatSurface, UiSurface } from "ui_surface.slint";
 import { LineEdit } from "std-widgets.slint";
 import { UiRadius } from "ui_radius.slint";
 import { ControlStyle } from "common.slint";
+import { HageTheme } from "hagedesk_theme.slint";
 
 // Retain the standard editor's selection, clipboard, clear button and input
 // method support. Its frame receives the shared field tint and rounded shape.
@@ -18,7 +19,7 @@ export component RoundedLineEdit inherits Rectangle {
     callback edited();
     height: 30px;
     border-radius: UiRadius.control;
-    background: white;
+    background: HageTheme.dark ? #141c2f : white;
     clip: true;
     forward-focus: editor;
 

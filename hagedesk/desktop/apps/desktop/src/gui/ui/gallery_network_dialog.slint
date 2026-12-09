@@ -1,5 +1,6 @@
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
+import { HageTheme, HageRadius } from "hagedesk_theme.slint";
 import { GalleryStrings } from "device_strings.slint";
 import { EndpointPopup } from "detail_popup.slint";
 import { CompactButton, ScrollingText, HoverTooltip } from "common.slint";
@@ -208,15 +209,16 @@ export component GalleryNetworkDialog inherits Rectangle {
     private property <int> hovered-index: -1;
     private property <length> hovered-badge-x;
     callback close();
-    background: #00000042;
+    background: HageTheme.modal-scrim;
     TouchArea { clicked => { root.close(); } }
     FlatSurface {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: min(760px, parent.width - 32px);
         height: min(120px + root.list-height, parent.height - 32px);
-        background: white; border-radius: UiRadius.surface;
-        outline-color: UiSurface.edge;
+        background: HageTheme.modal-glass-bg; border-radius: HageRadius.modal;
+        outline-color: HageTheme.modal-glass-border;
+        drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: HageTheme.glass-hover-shadow;
         TouchArea {}
         FocusScope {
             init => { self.focus(); }

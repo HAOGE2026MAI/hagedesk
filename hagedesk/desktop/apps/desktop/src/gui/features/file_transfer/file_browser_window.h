@@ -19,7 +19,9 @@ class FileBrowserWindow {
   FileBrowserWindow(FileTransferManager& transfers, std::string remote,
                     bool controller, int language);
   void Show(bool expand_tasks = false);
+  void SetLocalName(const std::string& name);
   void SetPeerName(const std::string& name);
+  void SetDarkTheme(bool dark);
   void UpdateActionLabels(int language);
   // False means this connection ended; the UI owner should discard the window.
   bool Tick();
@@ -95,6 +97,11 @@ class FileBrowserWindow {
   std::map<uint32_t, Request> requests_;
   std::set<uint32_t> dismissed_, completed_, expanded_tasks_;
   std::map<uint32_t, FileTransferManager::FileTransferState::FileTransferInfo> history_;
+  struct TaskRoute {
+    std::string source_dir;
+    std::string target_dir;
+  };
+  std::map<std::string, TaskRoute> route_by_name_;
   std::shared_ptr<slint::VectorModel<ui::BrowserTask>> tasks_ =
       std::make_shared<slint::VectorModel<ui::BrowserTask>>();
   std::chrono::steady_clock::time_point next_sync_{}, refresh_at_{};

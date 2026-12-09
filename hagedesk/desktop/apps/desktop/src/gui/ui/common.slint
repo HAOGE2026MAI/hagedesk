@@ -1,5 +1,6 @@
 import { FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
+import { HageTheme } from "hagedesk_theme.slint";
 
 // Keep codec names readable in narrow status panels without changing row height.
 export component ScrollingText inherits Rectangle {
@@ -75,16 +76,16 @@ export global ControlStyle {
 
 // Action buttons use a light surface and a crisp edge, distinct from fields.
 export global ButtonStyle {
-    out property <color> surface: #ffffff;
-    out property <color> hover: #f0f5ff;
-    out property <color> pressed: #dfe9fa;
-    out property <color> border: #b8c7db;
-    out property <color> hover-border: #7e9fd1;
-    out property <color> pressed-border: #6488bf;
-    out property <color> disabled-border: #dce2eb;
-    out property <color> selected: #3564e3;
-    out property <color> selected-hover: #4574f0;
-    out property <color> selected-pressed: #254cc0;
+    out property <color> surface: HageTheme.dark ? #1b253d : #ffffff;
+    out property <color> hover: HageTheme.dark ? #233150 : #f0f5ff;
+    out property <color> pressed: HageTheme.dark ? #162238 : #dfe9fa;
+    out property <color> border: HageTheme.dark ? #ffffff24 : #b8c7db;
+    out property <color> hover-border: HageTheme.dark ? #38bdf873 : #7e9fd1;
+    out property <color> pressed-border: HageTheme.dark ? #38bdf8a6 : #6488bf;
+    out property <color> disabled-border: HageTheme.dark ? #ffffff12 : #dce2eb;
+    out property <color> selected: #0ea5e9;
+    out property <color> selected-hover: #38bdf8;
+    out property <color> selected-pressed: #0284c7;
 }
 
 // ImGui loads a 32px font atlas and applies per-window font scales. These
@@ -331,7 +332,7 @@ export component CompactComboBox inherits FlatSurface {
         width: parent.width - self.x - (root.show-arrow ? 28px : self.x);
         height: parent.height;
         text: root.model[root.current-index];
-        color: root.enabled && root.option-enabled(root.current-index) ? #202124 : #8b8f95;
+        color: root.enabled && root.option-enabled(root.current-index) ? HageTheme.text-primary : HageTheme.text-disabled;
         font-size: root.subtle ? 12px : ImGuiFontStyle.body;
         overflow: elide;
         vertical-alignment: center;
@@ -388,7 +389,7 @@ export component CompactComboBox inherits FlatSurface {
             width: parent.width;
             height: parent.height * root.popup-progress;
             opacity: root.popup-progress;
-            background: white;
+            background: HageTheme.surface-elevated;
             outline-color: root.normal-outline-color;
             border-radius: UiRadius.menu;
             clip: true;
@@ -408,12 +409,12 @@ export component CompactComboBox inherits FlatSurface {
                     width: parent.width;
                     height: 23px;
                     border-radius: UiRadius.control;
-                    background: !self.selectable ? white : index == root.current-index
+                    background: !self.selectable ? transparent : index == root.current-index
                         ? (option-touch.pressed ? ButtonStyle.pressed : ButtonStyle.hover)
-                        : option-touch.pressed ? ButtonStyle.pressed : option-touch.has-hover ? ButtonStyle.hover : white;
+                        : option-touch.pressed ? ButtonStyle.pressed : option-touch.has-hover ? ButtonStyle.hover : transparent;
                     Text {
                         x: 6px; width: parent.width - 28px; height: parent.height; text: choice;
-                        color: !parent.selectable ? #8b8f95 : index == root.current-index ? ControlStyle.selected-text : #202124;
+                        color: !parent.selectable ? HageTheme.text-disabled : index == root.current-index ? HageTheme.accent-text : HageTheme.text-primary;
                         accessible-role: none;
                         font-weight: index == root.current-index ? 600 : 400;
                         font-size: root.subtle ? 12px : ImGuiFontStyle.body; overflow: elide; vertical-alignment: center;
@@ -460,7 +461,7 @@ export component ImGuiCheckBox inherits FlatSurface {
     width: 21px;
     height: 21px;
     background: !root.enabled ? ControlStyle.disabled
-        : root.checked ? (check-touch.pressed ? #254cc0 : check-touch.has-hover ? #4574f0 : #3564e3)
+        : root.checked ? (check-touch.pressed ? #0284c7 : check-touch.has-hover ? #38bdf8 : #0ea5e9)
         : check-touch.pressed ? ControlStyle.pressed : check-touch.has-hover ? ControlStyle.hover : ControlStyle.surface;
     outline-color: check-touch.has-hover && root.enabled ? UiSurface.focus : UiSurface.edge;
     border-radius: 4px;
@@ -484,11 +485,12 @@ export component MiniToggleSwitch inherits Rectangle {
     in property <bool> enabled: true;
     callback toggled(bool);
 
-    width: 29px;
+    width: 30px;
     height: 16px;
-    background: !root.enabled ? (root.checked ? #6e9ddacc : #9a9a9acc)
-              : root.checked ? #2463c7 : #9a9a9a;
+    background: !root.enabled ? (root.checked ? #7dd3fc99 : #cbd5e1)
+              : root.checked ? #0ea5e9 : #cbd5e1;
     border-radius: 8px;
+    animate background { duration: 140ms; easing: ease-out; }
     Rectangle {
         x: root.checked ? parent.width - self.width - 2px : 2px;
         y: 2px;
@@ -496,6 +498,7 @@ export component MiniToggleSwitch inherits Rectangle {
         height: 12px;
         border-radius: 6px;
         background: white;
+        animate x { duration: 140ms; easing: ease-in-out; }
     }
     TouchArea {
         enabled: root.enabled;
@@ -543,10 +546,10 @@ export component PrimaryButton inherits FlatSurface {
 
     min-width: 72px;
     height: 32px;
-    background: !root.enabled ? #b8c1d1
-              : touch.pressed ? #254cc0
-              : touch.has-hover ? #4574f0
-              : #3564e3;
+    background: !root.enabled ? #cbd5e1
+              : touch.pressed ? #0369a1
+              : touch.has-hover ? #0284c7
+              : #0ea5e9;
     outline-enabled: false;
     border-radius: UiRadius.control;
     animate background { duration: 100ms; }
@@ -606,19 +609,23 @@ export component ToggleSwitch inherits Rectangle {
     callback clicked();
     callback toggled(bool);
 
-    width: 36px;
-    height: 20px;
-    background: !root.enabled ? #d0d5dd : root.checked ? #2463c7 : #98a2b3;
+    width: 38px;
+    height: 22px;
+    background: !root.enabled ? #cbd5e1 : root.checked ? #0ea5e9 : #cbd5e1;
     border-radius: self.height / 2;
+    animate background { duration: 140ms; easing: ease-out; }
 
     Rectangle {
         x: root.checked ? parent.width - self.width - 3px : 3px;
         y: 3px;
-        width: 14px;
-        height: 14px;
-        border-radius: 7px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
         background: white;
-        animate x { duration: 100ms; easing: ease-in-out; }
+        drop-shadow-blur: 4px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #0f172a26;
+        animate x { duration: 140ms; easing: ease-in-out; }
     }
 
     TouchArea {
@@ -641,7 +648,10 @@ export component SectionTitle inherits Text {
 }
 
 export component DialogSurface inherits FlatSurface {
-    background: white;
-    outline-color: UiSurface.edge;
-    border-radius: UiRadius.surface;
+    background: #fffffff2;
+    outline-color: #ffffffe6;
+    border-radius: UiRadius.modal;
+    drop-shadow-blur: 32px;
+    drop-shadow-offset-y: 12px;
+    drop-shadow-color: #0f172a1f;
 }

@@ -1,5 +1,6 @@
 import { FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
+import { HageTheme, HageRadius } from "hagedesk_theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { CompactButton, ImGuiCheckBox, ControlStyle, FontAwesomeIcons, IconButton } from "common.slint";
@@ -23,15 +24,16 @@ export component DeviceGroupDialog inherits Rectangle {
     callback save(string);
     callback cancel();
     private property <length> scrollbar-gutter: root.options.length > 5 ? 14px : 0px;
-    background: #00000040;
+    background: HageTheme.modal-scrim;
     TouchArea {}
     dialog := FlatSurface {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: min(360px, parent.width - 40px);
         height: 208px + group-list.height + (root.error == "" ? 0px : 32px);
-        background: white; border-radius: UiRadius.surface;
-        outline-color: UiSurface.edge;
+        background: HageTheme.modal-glass-bg; border-radius: HageRadius.modal;
+        outline-color: HageTheme.modal-glass-border;
+        drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: HageTheme.glass-hover-shadow;
         TouchArea {}
         Text {
             x: 18px; y: 16px; height: 24px;

@@ -4,19 +4,19 @@ import { GalleryStrings } from "device_strings.slint";
 
 export global DeviceCardStyle {
     out property <length> toolbar-width: 104px;
-    out property <color> offline-preview: #626870;
-    out property <color> offline-background: #e4e6e9;
-    out property <color> offline-border: #c9cdd2;
-    out property <color> offline-text: #68707a;
-    out property <color> offline-placeholder: #eceef1;
+    out property <color> offline-preview: #cbd5e1;
+    out property <color> offline-background: #f1f5f9e0;
+    out property <color> offline-border: #e2e8f0;
+    out property <color> offline-text: #64748b;
+    out property <color> offline-placeholder: #475569;
 }
 
 component CardAction inherits IconButton {
-    width: 26px; height: 23px;
-    border-radius: UiRadius.control;
-    icon-size: 12px; icon-color: white;
+    width: 26px; height: 24px;
+    border-radius: 12px;
+    icon-size: 11.5px; icon-color: white;
     hover-background: #ffffff2e;
-    pressed-background: #598cf273;
+    pressed-background: #0ea5e988;
     tooltip-above: true;
 }
 
@@ -29,8 +29,9 @@ export component DeviceCardActions inherits Rectangle {
     callback remove-device();
     callback connect-device();
     callback disconnect-device();
-    width: DeviceCardStyle.toolbar-width; height: 23px;
-    background: #4a4e55dc; border-radius: UiRadius.control;
+    width: DeviceCardStyle.toolbar-width; height: 24px;
+    background: #0f172ad9; border-radius: 12px;
+    border-width: 1px; border-color: #ffffff38;
     HorizontalLayout {
         spacing: 0px;
         CardAction {

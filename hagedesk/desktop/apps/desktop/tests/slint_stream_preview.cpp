@@ -43,11 +43,11 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
                   bool dark_theme = false) {
   auto stream = crossdesk::ui::StreamWindow::create();
   auto& screen = *platform.adapter;
-  stream->window().set_size(slint::LogicalSize({1280, 720}));
   if (stream->window().window_handle().register_font_from_data(
           fa_solid_900_ttf, fa_solid_900_ttf_len)) {
     std::cerr << "Font Awesome registration failed\n";
   }
+  stream->window().set_size(slint::LogicalSize({1280, 720}));
   stream->global<crossdesk::ui::HageTheme>().set_dark(dark_theme);
   stream->set_windows_titlebar(windows_titlebar);
   if (windows_titlebar) {
@@ -150,11 +150,11 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
                          bool dark_theme) {
   auto main = crossdesk::ui::MainWindow::create();
   auto& screen = *platform.adapter;
-  main->window().set_size(slint::LogicalSize({1100, 720}));
   if (main->window().window_handle().register_font_from_data(
           fa_solid_900_ttf, fa_solid_900_ttf_len)) {
     std::cerr << "Font Awesome registration failed\n";
   }
+  main->window().set_size(slint::LogicalSize({1100, 720}));
   main->global<crossdesk::ui::HageTheme>().set_dark(dark_theme);
   main->set_current_version("1.2.1");
   main->set_hage_windows_titlebar(true);
@@ -207,6 +207,15 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
   main->set_hage_devices(
       std::make_shared<slint::VectorModel<crossdesk::ui::HageDeviceItem>>(
           std::move(devices)));
+  std::vector<crossdesk::ui::HageQuickAppItem> quick_apps{
+      {"资源管理器", "explorer.exe"},
+      {"性能监视", "taskmgr.exe"},
+      {"终端", "wt.exe"},
+      {"VS Code", "code"},
+  };
+  main->set_hage_quick_apps(
+      std::make_shared<slint::VectorModel<crossdesk::ui::HageQuickAppItem>>(
+          std::move(quick_apps)));
   main->show();
   screen.Settle();
   const float left_w = main->get_hage_caption_left_width();
@@ -221,23 +230,187 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
     std::cerr << "FAIL: MainWindow caption drag region invalid!\n";
     std::exit(1);
   }
-  // Frame 1: Device 0 with default Image 2 wallpaper + borderless "进入桌面 →" (idle)
+  // Frame 1: Device 0 with luminous aurora default wallpaper + Liquid Glass "进入桌面 →" (idle)
   WritePpm(screen, directory + "/main-" + tag + "-default-wp.ppm");
 
-  // Hover center of hero card to inspect hover color shift of "进入桌面 →"
-  main->window().dispatch_pointer_move_event(slint::LogicalPosition({650, 290}));
+  // Hover center of Hero Viewport to inspect Liquid Glass hover lift & glow
+  main->window().dispatch_pointer_move_event(slint::LogicalPosition({680, 290}));
   screen.Settle();
   WritePpm(screen, directory + "/main-" + tag + "-default-wp-hover.ppm");
 
-  // Click Device 1 to inspect synced desktop wallpaper + borderless "进入桌面 →"
-  screen.Click(110, 185);
+  // Click Device 1 (second 64px card in redesigned sidebar: y ~ 305)
+  screen.Click(130, 305);
   screen.Settle();
   WritePpm(screen, directory + "/main-" + tag + "-custom-wp.ppm");
 
-  // Click Device 2 to inspect active remote session state
-  screen.Click(110, 226);
+  // Click Device 2 (third 64px card in redesigned sidebar: y ~ 378) to inspect active remote session state
+  screen.Click(130, 378);
   screen.Settle();
   WritePpm(screen, directory + "/main-" + tag + "-active.ppm");
+
+  if (!dark_theme) {
+    // Step 3 Subviews & Modals visual audit (Light theme)
+    main->set_local_id("823 614 226");
+    main->set_local_password("A7k9M2");
+    main->set_hage_local_machine_id("HD-WIN-9F3C2E81A4B0");
+    main->set_hage_device_bound(true);
+    main->set_ip_direct_enabled(true);
+    main->set_lan_listening(true);
+    main->set_lan_listener_ip("192.168.1.105");
+    // 1. Click "远程协助" in 3-col nav tray (x ~ 215, y ~ 146)
+    screen.Click(215, 146);
+    screen.Settle();
+    WritePpm(screen, directory + "/step3-assist.ppm");
+
+    // 2. Click "IP直连" in bottom status bar (x ~ 38, y ~ 698)
+    screen.Click(38, 698);
+    screen.Settle();
+    WritePpm(screen, directory + "/step3-ip-modal.ppm");
+
+    // Dismiss IP modal by clicking outside (top-left backdrop), then open Account popover (x ~ 920, y ~ 23)
+    screen.Click(30, 30);
+    screen.Click(920, 23);
+    screen.Settle();
+    WritePpm(screen, directory + "/step3-account.ppm");
+
+    // Dismiss Account popover, open Settings dialog with realistic Chinese labels
+    screen.Click(30, 30);
+    std::vector<slint::SharedString> gtexts(220, "");
+    gtexts[34] = "保存";
+    gtexts[54] = "设备墙";
+    gtexts[113] = "常规设置";
+    main->global<crossdesk::ui::GalleryStrings>().set_texts(
+        std::make_shared<slint::VectorModel<slint::SharedString>>(std::move(gtexts)));
+    main->global<crossdesk::ui::UiStrings>().set_settings("系统设置");
+    main->global<crossdesk::ui::UiStrings>().set_cancel("取消");
+    main->set_settings_open(true);
+    screen.Settle();
+    WritePpm(screen, directory + "/step3-settings.ppm");
+    main->set_settings_open(false);
+  }
+  if (dark_theme) {
+    std::vector<slint::SharedString> gtexts(220, "");
+    gtexts[34] = "保存";
+    gtexts[54] = "设备墙";
+    gtexts[113] = "常规设置";
+    main->global<crossdesk::ui::GalleryStrings>().set_texts(
+        std::make_shared<slint::VectorModel<slint::SharedString>>(std::move(gtexts)));
+    main->global<crossdesk::ui::UiStrings>().set_settings("系统设置");
+    main->global<crossdesk::ui::UiStrings>().set_cancel("取消");
+    main->set_settings_open(true);
+    screen.Settle();
+    WritePpm(screen, directory + "/step3-settings-dark.ppm");
+    main->set_settings_open(false);
+  }
+}
+
+void RenderGalleryWall(RenderTestPlatform& platform,
+                       const std::string& directory) {
+  auto wall = crossdesk::ui::MainWindow::create();
+  auto& screen = *platform.adapter;
+  if (wall->window().window_handle().register_font_from_data(
+          fa_solid_900_ttf, fa_solid_900_ttf_len)) {
+    std::cerr << "Font Awesome registration failed\n";
+  }
+  wall->window().set_size(slint::LogicalSize({1100, 720}));
+  wall->global<crossdesk::ui::HageTheme>().set_dark(false);
+  wall->set_gallery_mode(true);
+  wall->set_gallery_count(6);
+  wall->set_gallery_connected(4);
+  wall->set_gallery_groups(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"全部设备", "渲染农场", "办公区"}));
+  std::vector<crossdesk::ui::GalleryTile> tiles;
+  const char* names[6] = {"DESKTOP-2B8B8FA", "G1-主力渲染站", "DESKTOP-59VJCDF",
+                          "工作室 Mac Mini", "测试机 Lab-04", "备用编译机"};
+  for (int i = 0; i < 6; ++i) {
+    crossdesk::ui::GalleryTile t{};
+    t.id = slint::SharedString(std::to_string(823614220 + i));
+    t.name = names[i];
+    t.host_name = names[i];
+    t.online = (i < 5);
+    t.connected = (i < 4);
+    t.presence_known = true;
+    t.selected = (i == 0);
+    t.has_frame = (i < 4);
+    if (t.has_frame) t.frame = DesktopBackdrop(480, 270);
+    t.status = t.online ? "在线待命" : "设备离线";
+    tiles.push_back(t);
+  }
+  wall->set_gallery_tiles(
+      std::make_shared<slint::VectorModel<crossdesk::ui::GalleryTile>>(
+          std::move(tiles)));
+  wall->show();
+  screen.Settle();
+  WritePpm(screen, directory + "/step3-gallery.ppm");
+}
+
+void RenderFileBrowser(RenderTestPlatform& platform,
+                       const std::string& directory,
+                       const std::string& tag,
+                       bool dark_theme) {
+  auto fb = crossdesk::ui::FileBrowserWindow::create();
+  auto& screen = *platform.adapter;
+  if (fb->window().window_handle().register_font_from_data(
+          fa_solid_900_ttf, fa_solid_900_ttf_len)) {
+    std::cerr << "Font Awesome registration failed\n";
+  }
+  fb->window().set_size(slint::LogicalSize({1100, 680}));
+  fb->global<crossdesk::ui::HageTheme>().set_dark(dark_theme);
+  fb->set_chinese(true);
+  fb->set_connected(true);
+  fb->set_transfer_ready(true);
+  fb->set_local_name("YJH-公司台式机");
+  fb->set_peer_name("YJH-公司笔记本");
+  fb->set_local_path("C:\\Users\\admin\\Desktop");
+  fb->set_local_current_path("C:\\Users\\admin\\Desktop");
+  fb->set_remote_path("D:\\Projects\\HageDesk");
+  fb->set_remote_current_path("D:\\Projects\\HageDesk");
+  fb->set_local_status("共 6 项");
+  fb->set_remote_status("共 5 项");
+  fb->set_local_up(true);
+  fb->set_remote_up(true);
+  fb->set_local_selected(1);
+  fb->set_can_upload(true);
+  fb->set_can_download(true);
+  fb->set_tasks_expanded(true);
+  fb->set_active_task_count(1);
+  fb->set_task_summary("已传输 4 个文件 · 1 个进行中");
+
+  std::vector<crossdesk::ui::BrowserEntry> local_entries{
+      {"release-v1.2.2", "C:\\Users\\admin\\Desktop\\release-v1.2.2", true, false, "", "2026/12/09 17:45", "文件夹", false},
+      {"HageDesk-win-x64-v1.2.2.zip", "C:\\Users\\admin\\Desktop\\HageDesk-win-x64-v1.2.2.zip", false, true, "32.8 MB", "2026/12/09 17:42", "ZIP", false},
+      {"design-spec.pdf", "C:\\Users\\admin\\Desktop\\design-spec.pdf", false, false, "4.2 MB", "2026/12/09 15:10", "PDF", false},
+      {"logs-20261209.zip", "C:\\Users\\admin\\Desktop\\logs-20261209.zip", false, false, "1.6 MB", "2026/12/08 23:32", "ZIP", false},
+      {"screenshot.png", "C:\\Users\\admin\\Desktop\\screenshot.png", false, false, "412 KB", "2026/12/08 21:15", "PNG", false},
+      {"notes.md", "C:\\Users\\admin\\Desktop\\notes.md", false, false, "14 KB", "2026/12/08 19:05", "MD", false},
+  };
+  std::vector<crossdesk::ui::BrowserEntry> remote_entries{
+      {"builds", "D:\\Projects\\HageDesk\\builds", true, false, "", "2026/12/09 16:20", "文件夹", false},
+      {"configs", "D:\\Projects\\HageDesk\\configs", true, false, "", "2026/12/09 11:02", "文件夹", false},
+      {"version.json", "D:\\Projects\\HageDesk\\version.json", false, false, "1.8 KB", "2026/12/09 14:30", "JSON", false},
+      {"CHANGELOG.md", "D:\\Projects\\HageDesk\\CHANGELOG.md", false, false, "28 KB", "2026/12/09 14:25", "MD", false},
+      {"README.md", "D:\\Projects\\HageDesk\\README.md", false, false, "12 KB", "2026/12/07 10:15", "MD", false},
+  };
+  std::vector<crossdesk::ui::BrowserTask> tasks{
+      {1, "HageDesk-win-x64-v1.2.2.zip", "32.8 MB", "24.6 MB / 32.8 MB", "75% · 18.4 MB/s",
+       "C:\\Users\\admin\\Desktop\\HageDesk-win-x64-v1.2.2.zip", "D:\\Projects\\HageDesk",
+       0.75f, true, false, false, false, true, false, false, false, false, false},
+      {2, "design-spec.pdf", "4.2 MB", "传输完成", "已接收",
+       "D:\\Projects\\HageDesk\\design-spec.pdf", "C:\\Users\\admin\\Desktop\\design-spec.pdf",
+       1.0f, false, true, false, false, false, true, false, false, false, false},
+      {3, "release-v1.2.1", "100.7 MB", "传输完成", "已发送",
+       "C:\\Users\\admin\\Desktop\\release-v1.2.1", "D:\\Projects\\HageDesk\\builds",
+       1.0f, false, true, false, false, false, false, true, false, false, false},
+      {4, "screenshot.png", "412 KB", "传输完成", "已接收",
+       "D:\\Projects\\HageDesk\\screenshot.png", "C:\\Users\\admin\\Desktop\\screenshot.png",
+       1.0f, false, true, false, false, false, true, false, false, false, false},
+  };
+  fb->set_local_entries(std::make_shared<slint::VectorModel<crossdesk::ui::BrowserEntry>>(std::move(local_entries)));
+  fb->set_remote_entries(std::make_shared<slint::VectorModel<crossdesk::ui::BrowserEntry>>(std::move(remote_entries)));
+  fb->set_tasks(std::make_shared<slint::VectorModel<crossdesk::ui::BrowserTask>>(std::move(tasks)));
+  fb->show();
+  screen.Settle();
+  WritePpm(screen, directory + "/step3-file-browser-" + tag + ".ppm");
 }
 
 }  // namespace
@@ -251,6 +424,9 @@ int main(int argc, char** argv) {
   auto* backend = platform.get();
   slint::platform::set_platform(std::move(platform));
   RenderMainWorkspace(*backend, argv[1], "light", false);
+  RenderGalleryWall(*backend, argv[1]);
+  RenderFileBrowser(*backend, argv[1], "light", false);
+  RenderFileBrowser(*backend, argv[1], "dark", true);
   RenderMainWorkspace(*backend, argv[1], "dark", true);
   RenderStates(*backend, argv[1], "caption", true, false);
   RenderStates(*backend, argv[1], "caption-dark", true, true);
