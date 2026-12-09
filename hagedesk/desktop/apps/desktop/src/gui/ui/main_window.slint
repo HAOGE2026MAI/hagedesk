@@ -454,6 +454,7 @@ export component MainWindow inherits Window {
     in property <[HageQuickAppItem]> hage-quick-apps;
     in property <[HageTunnelItem]> hage-tunnel-rules;
     in property <string> hage-local-machine-id: "";
+    in property <string> hage-local-host-name: "";
     in property <string> hage-account-username: "";
     in property <string> hage-account-role: "";
     in property <bool> hage-auth-busy: false;
@@ -473,6 +474,8 @@ export component MainWindow inherits Window {
     in-out property <bool> hage-tunnel-open: false;
     in property <string> hage-tunnel-target: "";
     callback hage-connect-device(string, bool);
+    callback hage-disconnect-device(string);
+    callback hage-focus-device-session(string);
     callback hage-open-files(string);
     callback hage-open-terminal(string, string);
     callback hage-send-terminal(string);
@@ -1609,6 +1612,7 @@ export component MainWindow inherits Window {
             local-id: root.local-id;
             local-password: root.local-password;
             local-machine-id: root.hage-local-machine-id;
+            local-host-name: root.hage-local-host-name;
             server-label: root.hage-server-label;
             signal-online: root.signal-connected;
             account-username: root.hage-account-username;
@@ -1638,6 +1642,8 @@ export component MainWindow inherits Window {
             tunnel-target-name: root.hage-tunnel-target;
             tunnel-rules: root.hage-tunnel-rules;
             connect-device(id, view-only) => { root.hage-connect-device(id, view-only); }
+            disconnect-device(id) => { root.hage-disconnect-device(id); }
+            focus-device-session(id) => { root.hage-focus-device-session(id); }
             open-device-files(id) => { root.hage-open-files(id); }
             open-device-terminal(id, sh) => { root.hage-open-terminal(id, sh); }
             send-terminal-line(line) => { root.hage-send-terminal(line); }

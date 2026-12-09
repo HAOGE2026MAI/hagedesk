@@ -217,6 +217,7 @@ struct RemoteSession {
   std::atomic<bool> video_paused_by_subscription_{false};
   bool reconnecting_stream_ = false;
   uint64_t connected_since_ms_ = 0;
+  uint64_t session_connected_at_ms_ = 0;
   uint64_t last_initial_frame_refresh_ms_ = 0;
   int initial_frame_refresh_attempts_ = 0;
   bool force_h264_fallback_ = false;

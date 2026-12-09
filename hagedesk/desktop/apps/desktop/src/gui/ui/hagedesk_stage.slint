@@ -13,6 +13,57 @@ export struct HageDeviceItem {
     has-thumbnail: bool,
     thumbnail: image,
     last-seen: string,
+    active-sessions: int,
+    connected: bool,
+    view-only: bool,
+    session-duration: string,
+}
+
+// Crisp UU-style monitor with radiating signal/WiFi waves (used in banner & hero overlay)
+component RemoteControlGlyph inherits Rectangle {
+    in property <color> tint: #2563eb;
+    in property <length> icon-width: 20px;
+    in property <length> icon-height: 18px;
+    width: root.icon-width;
+    height: root.icon-height;
+    background: transparent;
+
+    // Monitor outline frame (open bottom gap for signal waves on small variant, clean frame on large)
+    Rectangle {
+        x: 0px;
+        y: root.icon-height * 0.16;
+        width: parent.width;
+        height: root.icon-height * 0.66;
+        border-radius: max(2.5px, root.icon-height * 0.11);
+        border-width: max(1.4px, root.icon-height * 0.08);
+        border-color: root.tint;
+        background: transparent;
+    }
+
+    // Monitor stand bar
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.icon-height * 0.90;
+        width: parent.width * 0.48;
+        height: max(1.5px, root.icon-height * 0.08);
+        border-radius: 1px;
+        background: root.tint;
+    }
+
+    // WiFi signal waves inside/above monitor
+    Text {
+        x: 0px;
+        y: root.icon-height * 0.02;
+        width: parent.width;
+        height: root.icon-height * 0.72;
+        text: FontAwesomeIcons.wifi;
+        font-family: "Font Awesome 6 Free";
+        font-weight: 900;
+        color: root.tint;
+        font-size: root.icon-height * 0.42;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 export struct HageQuickAppItem {
@@ -36,6 +87,7 @@ export component HageDeskStage inherits Rectangle {
     in property <string> local-id: "";
     in property <string> local-password: "";
     in property <string> local-machine-id: "";
+    in property <string> local-host-name: "";
     in property <string> server-label: "desk.hage.pw";
     in property <bool> signal-online: false;
     in property <string> account-username: "";
@@ -105,9 +157,12 @@ export component HageDeskStage inherits Rectangle {
     private property <string> quick-app-cmd-draft: "";
     private property <bool> my-devices-expanded: true;
     private property <bool> assist-section-expanded: true;
+    private property <bool> control-banner-expanded: false;
 
     // Callbacks wired to GuiApplication
     callback connect-device(string, bool);           // (device_id, view_only)
+    callback disconnect-device(string);              // (device_id)
+    callback focus-device-session(string);           // (device_id)
     callback open-device-files(string);              // (device_id)
     callback open-device-terminal(string, string);   // (device_id, shell)
     callback send-terminal-line(string);             // (command line)
@@ -158,6 +213,10 @@ export component HageDeskStage inherits Rectangle {
             is-favorite: false,
             has-thumbnail: false,
             last-seen: "",
+            active-sessions: 0,
+            connected: false,
+            view-only: false,
+            session-duration: "",
         };
 
     background: #f4f6f9;
@@ -459,8 +518,11 @@ export component HageDeskStage inherits Rectangle {
 
                                 HorizontalLayout {
                                     padding-left: 12px;
-                                    padding-right: (dev-touch.has-hover || rename-row-touch.has-hover || del-row-touch.has-hover
-                                        || (root.nav-mode == 0 && root.selected-index == idx)) ? 58px : 12px;
+                                    padding-right: (dev-touch.has-hover || rename-row-touch.has-hover || del-row-touch.has-hover)
+                                        ? 58px
+                                        : (dev.active-sessions > 0
+                                            ? 46px
+                                            : ((root.nav-mode == 0 && root.selected-index == idx) ? 58px : 12px));
                                     spacing: 8px;
 
                                     Rectangle {
@@ -502,13 +564,49 @@ export component HageDeskStage inherits Rectangle {
                                 dev-touch := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => {
+                                        if root.selected-index != idx {
+                                            root.control-banner-expanded = false;
+                                        }
                                         root.selected-index = idx;
                                         root.nav-mode = 0;
                                         root.device-more-open = false;
                                     }
                                 }
 
-                                // Subtle rename & delete icon buttons on hover or active row (placed above dev-touch)
+                                // UU-style active remote-control pill badge [📶 1] on right side of row
+                                if dev.active-sessions > 0 && !(dev-touch.has-hover || rename-row-touch.has-hover || del-row-touch.has-hover): Rectangle {
+                                    x: parent.width - self.width - 8px;
+                                    y: 9px;
+                                    width: max(32px, ctrl-pill-row.preferred-width + 10px);
+                                    height: 20px;
+                                    border-radius: 5px;
+                                    background: #eff6ff;
+                                    border-width: 1px;
+                                    border-color: #60a5fa;
+                                    ctrl-pill-row := HorizontalLayout {
+                                        padding-left: 5px;
+                                        padding-right: 5px;
+                                        spacing: 3px;
+                                        alignment: center;
+                                        Text {
+                                            text: FontAwesomeIcons.wifi;
+                                            font-family: "Font Awesome 6 Free";
+                                            font-weight: 900;
+                                            font-size: 9.5px;
+                                            color: #2563eb;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: dev.active-sessions;
+                                            color: #1d4ed8;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                // Subtle rename & delete icon buttons on hover (or active row when idle)
                                 Rectangle {
                                     x: parent.width - 56px;
                                     y: 7px;
@@ -516,7 +614,7 @@ export component HageDeskStage inherits Rectangle {
                                     height: 24px;
                                     border-radius: 6px;
                                     visible: dev-touch.has-hover || rename-row-touch.has-hover || del-row-touch.has-hover
-                                        || (root.nav-mode == 0 && root.selected-index == idx);
+                                        || (dev.active-sessions == 0 && root.nav-mode == 0 && root.selected-index == idx);
                                     background: rename-row-touch.has-hover ? #dbeafe : transparent;
                                     Text {
                                         text: FontAwesomeIcons.pen;
@@ -545,7 +643,7 @@ export component HageDeskStage inherits Rectangle {
                                     height: 24px;
                                     border-radius: 6px;
                                     visible: dev-touch.has-hover || rename-row-touch.has-hover || del-row-touch.has-hover
-                                        || (root.nav-mode == 0 && root.selected-index == idx);
+                                        || (dev.active-sessions == 0 && root.nav-mode == 0 && root.selected-index == idx);
                                     background: del-row-touch.has-hover ? #fee2e2 : transparent;
                                     Text {
                                         text: FontAwesomeIcons.trash-can;
@@ -813,13 +911,19 @@ export component HageDeskStage inherits Rectangle {
                 }
 
                 // --- VIEW 0: SELECTED DEVICE STAGE (UU REMOTE STYLE) ---
-                if root.nav-mode == 0 && root.has-selected: VerticalLayout {
+                if root.nav-mode == 0 && root.has-selected: ScrollView {
+                    width: parent.width;
+                    height: parent.height;
+                    viewport-width: self.visible-width;
+
+                VerticalLayout {
+                    width: parent.visible-width;
                     alignment: start;
                     padding-top: 22px;
                     padding-left: 36px;
                     padding-right: 36px;
                     padding-bottom: 20px;
-                    spacing: 16px;
+                    spacing: 14px;
 
                 // Top Device Header Row
                 HorizontalLayout {
@@ -1033,6 +1137,249 @@ export component HageDeskStage inherits Rectangle {
                     }
                 }
 
+                // ==================== ACTIVE CONTROL STATUS BANNER (UU REMOTE STYLE) ====================
+                if root.active-device.connected: Rectangle {
+                    border-radius: 8px;
+                    background: white;
+                    border-width: 1px;
+                    border-color: root.control-banner-expanded ? #60a5fa : #cfe3ff;
+                    clip: true;
+
+                    VerticalLayout {
+                        spacing: 0px;
+
+                        // Light-blue header strip: [Monitor+WiFi] 被控中 | 本机正在控制此电脑    [断开所有远控] ⌄
+                        Rectangle {
+                            height: 46px;
+                            background: ctrl-hdr-touch.has-hover ? #dcecff : #e8f3ff;
+
+                            // Clicking anywhere on header strip toggles expanded session details
+                            ctrl-hdr-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.control-banner-expanded = !root.control-banner-expanded; }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 14px;
+                                spacing: 10px;
+                                alignment: start;
+
+                                RemoteControlGlyph {
+                                    y: 14px;
+                                    icon-width: 20px;
+                                    icon-height: 18px;
+                                    tint: #1d4ed8;
+                                }
+
+                                Text {
+                                    text: "被控中";
+                                    color: #1d4ed8;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    width: 1px;
+                                    y: 16px;
+                                    height: 14px;
+                                    background: #bfdbfe;
+                                }
+
+                                Text {
+                                    text: root.active-device.view-only ? "本机正在观看此电脑" : "本机正在控制此电脑";
+                                    color: #2563eb;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+
+                                // "断开所有远控" button (above header TouchArea)
+                                Rectangle {
+                                    y: 9px;
+                                    width: 96px;
+                                    height: 28px;
+                                    border-radius: 5px;
+                                    background: disc-all-t.pressed ? #fee2e2
+                                              : disc-all-t.has-hover ? #fef2f2 : white;
+                                    border-width: 1px;
+                                    border-color: disc-all-t.has-hover ? #fca5a5 : #cbd5e1;
+
+                                    Text {
+                                        text: "断开所有远控";
+                                        color: disc-all-t.has-hover ? #dc2626 : #1e293b;
+                                        font-size: 12px;
+                                        font-weight: 500;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    disc-all-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.control-banner-expanded = false;
+                                            root.disconnect-device(root.active-device.device-id);
+                                        }
+                                    }
+                                }
+
+                                // Expand / Collapse chevron
+                                Rectangle {
+                                    width: 22px;
+                                    height: 28px;
+                                    y: 9px;
+                                    background: transparent;
+                                    Text {
+                                        text: root.control-banner-expanded ? FontAwesomeIcons.angle-up : FontAwesomeIcons.angle-down;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        color: #2563eb;
+                                        font-size: 13px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.control-banner-expanded = !root.control-banner-expanded; }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Expanded details drawer: 本账号设备 + [Windows图标] 本机电脑 [本机] / [远程控制] 连接时长 00:00:04   [断开远控]
+                        if root.control-banner-expanded: Rectangle {
+                            height: 1px;
+                            background: #93c5fd;
+                        }
+                        if root.control-banner-expanded: Rectangle {
+                            background: white;
+                            VerticalLayout {
+                                padding-top: 10px;
+                                padding-bottom: 14px;
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 10px;
+
+                                Text {
+                                    text: "本账号设备";
+                                    color: #64748b;
+                                    font-size: 12px;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    alignment: start;
+
+                                    // Blue rounded OS tile matching UU Remote's Windows icon
+                                    Rectangle {
+                                        width: 36px;
+                                        height: 36px;
+                                        y: 2px;
+                                        border-radius: 7px;
+                                        background: #3b82f6;
+                                        Text {
+                                            text: FontAwesomeIcons.table-cells-large;
+                                            font-family: "Font Awesome 6 Free";
+                                            font-weight: 900;
+                                            color: white;
+                                            font-size: 17px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        alignment: center;
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            alignment: start;
+                                            Text {
+                                                text: root.local-host-name != "" ? root.local-host-name : "本机电脑";
+                                                color: #0f172a;
+                                                font-size: 13.5px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            Rectangle {
+                                                y: 1px;
+                                                width: local-tag-lbl.preferred-width + 10px;
+                                                height: 18px;
+                                                border-radius: 4px;
+                                                background: #eff6ff;
+                                                local-tag-lbl := Text {
+                                                    text: "本机";
+                                                    color: #2563eb;
+                                                    font-size: 11px;
+                                                    font-weight: 500;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: start;
+                                            Rectangle {
+                                                width: mode-tag-lbl.preferred-width + 10px;
+                                                height: 18px;
+                                                border-radius: 3px;
+                                                background: transparent;
+                                                border-width: 1px;
+                                                border-color: #cbd5e1;
+                                                mode-tag-lbl := Text {
+                                                    text: root.active-device.view-only ? "观看模式" : "远程控制";
+                                                    color: #64748b;
+                                                    font-size: 11px;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            Text {
+                                                text: "连接时长 " + (root.active-device.session-duration != "" ? root.active-device.session-duration : "00:00:00");
+                                                color: #64748b;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        y: 5px;
+                                        width: 88px;
+                                        height: 30px;
+                                        border-radius: 6px;
+                                        background: disc-one-t.pressed ? #fee2e2
+                                                  : disc-one-t.has-hover ? #fef2f2 : white;
+                                        border-width: 1px;
+                                        border-color: disc-one-t.has-hover ? #fca5a5 : #cbd5e1;
+                                        Text {
+                                            text: "断开远控";
+                                            color: disc-one-t.has-hover ? #dc2626 : #1e293b;
+                                            font-size: 12.5px;
+                                            font-weight: 500;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        disc-one-t := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.control-banner-expanded = false;
+                                                root.disconnect-device(root.active-device.device-id);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // HERO CARD + FUSED 5-BUTTON QUICK ACTION BAR
                 Rectangle {
                     border-radius: 14px;
@@ -1046,7 +1393,7 @@ export component HageDeskStage inherits Rectangle {
 
                         // Rounded Hero Desktop Preview Area
                         Rectangle {
-                            height: 250px;
+                            height: root.active-device.connected ? 214px : 250px;
                             background: @linear-gradient(135deg, #1e3a8a 0%, #2563eb 48%, #0f172a 100%);
                             clip: true;
 
@@ -1057,11 +1404,13 @@ export component HageDeskStage inherits Rectangle {
                                 image-fit: cover;
                             }
 
-                            // Subtle bottom gradient scrim for legible CTA
+                            // Subtle bottom gradient scrim (deepened when connected for crisp overlay legibility)
                             Rectangle {
                                 width: parent.width;
                                 height: parent.height;
-                                background: @linear-gradient(180deg, #00000010 0%, #00000058 100%);
+                                background: root.active-device.connected
+                                    ? @linear-gradient(180deg, #0f172a70 0%, #0f172a90 100%)
+                                    : @linear-gradient(180deg, #00000010 0%, #00000058 100%);
                             }
 
                             // GPU / Hardware badge at top-left
@@ -1081,8 +1430,56 @@ export component HageDeskStage inherits Rectangle {
                                 }
                             }
 
-                            // Centered prominent "进入桌面 →" CTA (exact UU Remote hero button!)
-                            Rectangle {
+                            // Connected Overlay (exact UU Remote Figure 1 & 4: icon + 已建立远程连接 + 显示远控窗口)
+                            if root.active-device.connected: VerticalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                alignment: center;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    alignment: center;
+                                    RemoteControlGlyph {
+                                        icon-width: 44px;
+                                        icon-height: 38px;
+                                        tint: #ffffffe6;
+                                    }
+                                }
+
+                                Text {
+                                    text: "已建立远程连接";
+                                    color: #ffffffeb;
+                                    font-size: 13.5px;
+                                    font-weight: 500;
+                                    horizontal-alignment: center;
+                                }
+
+                                HorizontalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 128px;
+                                        height: 34px;
+                                        border-radius: 6px;
+                                        background: show-win-t.pressed ? #1e40af
+                                                  : show-win-t.has-hover ? #1d4ed8 : #2563eb;
+                                        Text {
+                                            text: "显示远控窗口";
+                                            color: white;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        show-win-t := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.focus-device-session(root.active-device.device-id); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Idle CTA: Centered prominent "进入桌面 →"
+                            if !root.active-device.connected: Rectangle {
                                 x: (parent.width - self.width) / 2;
                                 y: parent.height - 78px;
                                 width: 164px;
@@ -1355,6 +1752,7 @@ export component HageDeskStage inherits Rectangle {
                             }
                         }
                     }
+                }
                 }
             }
 

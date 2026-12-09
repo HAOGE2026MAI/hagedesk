@@ -2036,6 +2036,23 @@ void GuiApplication::InitializeUi() {
   ui_->main->set_hage_tunnel_rules(ui_->hage_tunnel_model);
   ui_->main->set_hage_local_machine_id(
       UiText(hagedesk::FormatShortMachineId(local_machine_id_)));
+  {
+    std::string host_name;
+#ifdef _WIN32
+    char host_buf[256] = {};
+    DWORD host_len = sizeof(host_buf);
+    if (GetComputerNameA(host_buf, &host_len) && host_len > 0) {
+      host_name.assign(host_buf, host_len);
+    }
+#else
+    char host_buf[256] = {};
+    if (gethostname(host_buf, sizeof(host_buf) - 1) == 0 && host_buf[0] != '\0') {
+      host_name.assign(host_buf);
+    }
+#endif
+    ui_->main->set_hage_local_host_name(
+        UiText(host_name.empty() ? "本机电脑" : host_name));
+  }
   hub_remember_login_ =
       hagedesk::LoadRememberLoginPreference(local_machine_id_);
   ui_->main->set_hage_remember_login(hub_remember_login_);
@@ -7498,7 +7515,11 @@ void GuiApplication::ShowStreamWindow(const std::shared_ptr<RemoteSession>& sess
 #if defined(__APPLE__)
     MacActivateWindow(window.appkit_view());
 #elif defined(_WIN32)
-    SetForegroundWindow(window.win32_hwnd());
+    const HWND hwnd = window.win32_hwnd();
+    if (hwnd) {
+      ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+      SetForegroundWindow(hwnd);
+    }
 #elif defined(__linux__) && !defined(__OHOS__)
     if (window.wayland_surface()) {
       platform::ActivateWaylandWindow(window.wayland_display(), window.wayland_surface(), {});
@@ -10630,6 +10651,26 @@ void GuiApplication::BindHageDeskCallbacks() {
     ConnectHageDevice(std::string(id), view_only);
   });
 
+  main->on_hage_disconnect_device([this](slint::SharedString raw_id) {
+    const std::string id = CompactPeerId(std::string(raw_id));
+    if (id.empty()) return;
+    if (auto s = FindRemoteSession(id); s && !s->closing_) {
+      DisconnectSession(id);
+      hub_devices_revision_.fetch_add(1, std::memory_order_relaxed);
+      ShowHageToast("已断开远程连接");
+    }
+  });
+
+  main->on_hage_focus_device_session([this](slint::SharedString raw_id) {
+    const std::string id = CompactPeerId(std::string(raw_id));
+    if (id.empty()) return;
+    if (auto s = FindRemoteSession(id); s && !s->closing_) {
+      ShowStreamWindow(s);
+    } else {
+      ConnectHageDevice(id, false);
+    }
+  });
+
   main->on_hage_open_files([this](slint::SharedString raw_id) {
     const std::string id = CompactPeerId(std::string(raw_id));
     if (id.empty()) return;
@@ -11321,7 +11362,49 @@ void GuiApplication::SyncHageDeskStage() {
     }
   }
 
-  // Rebuild merged UU device list when Hub devices, recent connections, or presence change.
+  // Rebuild merged UU device list when Hub devices, recent connections, active
+  // sessions, or presence change.
+  const uint64_t stage_now_ms = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+  struct ActiveControlSnapshot {
+    int count = 0;
+    bool view_only = false;
+    uint64_t elapsed_sec = 0;
+  };
+  const auto query_active_control = [&](const std::string& cid) -> ActiveControlSnapshot {
+    ActiveControlSnapshot snap{};
+    if (cid.empty()) return snap;
+    auto s = FindRemoteSession(cid);
+    if (!s || s->closing_ || s->wall_managed_) return snap;
+    const bool live = s->connection_established_ ||
+                      s->connection_status_ ==
+                          MiniRtcConnectionStatus::MiniRtcConnectionConnected;
+    if (!live) return snap;
+    if (s->session_connected_at_ms_ == 0) {
+      s->session_connected_at_ms_ =
+          s->connected_since_ms_ > 0 ? s->connected_since_ms_ : stage_now_ms;
+    }
+    snap.count = 1;
+    snap.view_only = s->view_only_.load(std::memory_order_relaxed);
+    snap.elapsed_sec = stage_now_ms > s->session_connected_at_ms_
+                           ? (stage_now_ms - s->session_connected_at_ms_) / 1000
+                           : 0;
+    return snap;
+  };
+  const auto format_hhmmss = [](uint64_t total_sec) -> std::string {
+    const uint64_t hrs = total_sec / 3600;
+    const uint64_t mins = (total_sec % 3600) / 60;
+    const uint64_t secs = total_sec % 60;
+    char buf[32]{};
+    std::snprintf(buf, sizeof(buf), "%02llu:%02llu:%02llu",
+                  static_cast<unsigned long long>(hrs),
+                  static_cast<unsigned long long>(mins),
+                  static_cast<unsigned long long>(secs));
+    return std::string(buf);
+  };
+
   std::vector<hagedesk::HubDevice> hub_snapshot;
   {
     std::lock_guard<std::mutex> lock(hub_devices_mutex_);
@@ -11334,10 +11417,24 @@ void GuiApplication::SyncHageDeskStage() {
       << ui_->hage_selected_device_id;
   for (const auto& d : hub_snapshot) {
     const std::string cid = CompactPeerId(d.device_id);
-    const bool live_online = d.online || device_presence_cache_.IsOnline(cid);
+    const auto ctrl = query_active_control(cid);
+    const bool live_online =
+        d.online || device_presence_cache_.IsOnline(cid) || ctrl.count > 0;
     sig << '|' << d.device_id << ':' << d.machine_id << ':' << d.alias
         << ':' << live_online << ':' << d.is_favorite << ':'
-        << d.quick_apps.size();
+        << d.quick_apps.size() << ':' << ctrl.count << ':' << ctrl.view_only
+        << ':' << ctrl.elapsed_sec;
+  }
+  if (!logged_in) {
+    for (const auto& [_, rec] : recent_connections_) {
+      if (!rec.controller_id.empty() || !rec.lan.address.empty()) continue;
+      const std::string cid = CompactPeerId(rec.remote_id);
+      const auto ctrl = query_active_control(cid);
+      if (ctrl.count > 0) {
+        sig << "|r:" << cid << ':' << ctrl.count << ':' << ctrl.view_only
+            << ':' << ctrl.elapsed_sec;
+      }
+    }
   }
   const std::string cur_sig = sig.str();
   if (cur_sig == ui_->hage_devices_signature) return;
@@ -11364,15 +11461,23 @@ void GuiApplication::SyncHageDeskStage() {
     if (cid.empty() || IsSelfDevice(cid, d.machine_id) || !seen.insert(cid).second) {
       continue;
     }
+    const auto ctrl = query_active_control(cid);
     ui::HageDeviceItem item{};
     item.device_id = UiText(cid);
     item.alias = UiText(d.alias.empty() ? cid : d.alias);
     item.group_name = UiText(d.group_name);
     item.os_type = UiText(d.os_type.empty() ? "windows" : d.os_type);
     item.gpu_name = UiText(d.gpu_name);
-    item.online = d.online || device_presence_cache_.IsOnline(cid);
+    item.online =
+        d.online || device_presence_cache_.IsOnline(cid) || ctrl.count > 0;
     item.is_favorite = d.is_favorite;
     item.has_thumbnail = lookup_thumb(cid, item.thumbnail);
+    item.active_sessions = ctrl.count;
+    item.connected = ctrl.count > 0;
+    item.view_only = ctrl.view_only;
+    if (ctrl.count > 0) {
+      item.session_duration = UiText(format_hhmmss(ctrl.elapsed_sec));
+    }
     merged.push_back(std::move(item));
   }
 
@@ -11384,13 +11489,20 @@ void GuiApplication::SyncHageDeskStage() {
       if (!rec.controller_id.empty() || !rec.lan.address.empty()) continue;
       const std::string cid = CompactPeerId(rec.remote_id);
       if (cid.empty() || IsSelfDevice(cid) || !seen.insert(cid).second) continue;
+      const auto ctrl = query_active_control(cid);
       ui::HageDeviceItem item{};
       item.device_id = UiText(cid);
       item.alias = UiText(settings_.RecentConnectionDisplayName(rec));
       item.os_type = UiText(HostPlatformName(rec.platform));
-      item.online = device_presence_cache_.IsOnline(cid);
+      item.online = device_presence_cache_.IsOnline(cid) || ctrl.count > 0;
       item.is_favorite = ui_->hage_local_favorites.count(cid) > 0;
       item.has_thumbnail = lookup_thumb(cid, item.thumbnail);
+      item.active_sessions = ctrl.count;
+      item.connected = ctrl.count > 0;
+      item.view_only = ctrl.view_only;
+      if (ctrl.count > 0) {
+        item.session_duration = UiText(format_hhmmss(ctrl.elapsed_sec));
+      }
       merged.push_back(std::move(item));
     }
   }
@@ -11438,10 +11550,24 @@ void GuiApplication::SyncHageDeskStage() {
             << ui_->hage_selected_device_id;
   for (const auto& d : hub_snapshot) {
     const std::string cid = CompactPeerId(d.device_id);
-    const bool live_online = d.online || device_presence_cache_.IsOnline(cid);
+    const auto ctrl = query_active_control(cid);
+    const bool live_online =
+        d.online || device_presence_cache_.IsOnline(cid) || ctrl.count > 0;
     final_sig << '|' << d.device_id << ':' << d.machine_id << ':' << d.alias
               << ':' << live_online << ':' << d.is_favorite << ':'
-              << d.quick_apps.size();
+              << d.quick_apps.size() << ':' << ctrl.count << ':'
+              << ctrl.view_only << ':' << ctrl.elapsed_sec;
+  }
+  if (!logged_in) {
+    for (const auto& [_, rec] : recent_connections_) {
+      if (!rec.controller_id.empty() || !rec.lan.address.empty()) continue;
+      const std::string cid = CompactPeerId(rec.remote_id);
+      const auto ctrl = query_active_control(cid);
+      if (ctrl.count > 0) {
+        final_sig << "|r:" << cid << ':' << ctrl.count << ':'
+                  << ctrl.view_only << ':' << ctrl.elapsed_sec;
+      }
+    }
   }
   ui_->hage_devices_signature = final_sig.str();
 

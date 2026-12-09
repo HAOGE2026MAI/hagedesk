@@ -20,7 +20,7 @@ Self-hosted remote desktop suite (Windows Desktop client + MiniRTC media stack +
 
 ## Synced Local Commits
 
-- `hagedesk/desktop` (`hagedesk`): `05dc816 (2026-12-09) chore(release): bump version to v1.1.7 and update release notes`
+- `hagedesk/desktop` (`hagedesk`): `91571d5 (2026-12-09) chore(release): bump version to v1.1.8 and update release notes`
 - `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `17005e1 (2026-12-09) fix(wmf): prevent NVIDIA H.264 HRD starvation, chroma drift, and missing BT.601 color tags`
 
 ## Excluded From GitHub Mirror
