@@ -593,6 +593,42 @@ bool HubClient::TriggerWol(const std::string& device_id,
   return true;
 }
 
+bool HubClient::UploadDeviceWallpaper(
+    const std::string& device_id, const std::vector<unsigned char>& jpeg_bytes,
+    std::string* error_out) {
+  if (device_id.empty() || jpeg_bytes.empty() ||
+      jpeg_bytes.size() > 512 * 1024) {
+    return false;
+  }
+  httplib::Client cli(hub_url_);
+  ConfigureClient(cli, hub_url_, custom_ca_pem_, leaf_spki_pin_hex_);
+  const std::string payload(reinterpret_cast<const char*>(jpeg_bytes.data()),
+                            jpeg_bytes.size());
+  auto res = cli.Post(
+      "/api/v1/devices/" + UrlEncodePathSegment(device_id) + "/thumbnail",
+      AuthHeaders(access_token_), payload, "image/jpeg");
+  if (!res || res->status != 200) {
+    if (error_out) *error_out = ExtractError(res);
+    return false;
+  }
+  return true;
+}
+
+std::optional<std::vector<unsigned char>> HubClient::DownloadDeviceWallpaper(
+    const std::string& device_id, std::string* error_out) {
+  if (device_id.empty()) return std::nullopt;
+  httplib::Client cli(hub_url_);
+  ConfigureClient(cli, hub_url_, custom_ca_pem_, leaf_spki_pin_hex_);
+  auto res = cli.Get(
+      "/api/v1/devices/" + UrlEncodePathSegment(device_id) + "/thumbnail",
+      AuthHeaders(access_token_));
+  if (!res || res->status != 200 || res->body.empty()) {
+    if (error_out) *error_out = ExtractError(res);
+    return std::nullopt;
+  }
+  return std::vector<unsigned char>(res->body.begin(), res->body.end());
+}
+
 std::string HubClient::FetchGpuBlacklistJson(std::string* error_out) {
   httplib::Client cli(hub_url_);
   ConfigureClient(cli, hub_url_, custom_ca_pem_, leaf_spki_pin_hex_);

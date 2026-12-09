@@ -144,6 +144,7 @@ export component HageDeskStage inherits Rectangle {
     }
 
     // Local draft inputs
+    private property <string> search-draft: "";
     private property <string> direct-id-draft: "";
     private property <string> lan-address-draft: "";
     private property <string> server-token-draft: "";
@@ -156,6 +157,23 @@ export component HageDeskStage inherits Rectangle {
     private property <bool> my-devices-expanded: true;
     private property <bool> assist-section-expanded: true;
     private property <bool> control-banner-expanded: false;
+
+    // Unified Window Titlebar integration (Windows frameless caption + Dark/Light sync)
+    in property <string> app-version: "";
+    in property <bool> windows-titlebar: false;
+    in property <bool> window-maximized: false;
+    in property <length> caption-height: 46px;
+    out property <length> caption-left-width: top-left-cluster.width + 24px;
+    out property <length> caption-right-width: top-right-cluster.width + 8px;
+    out property <bool> has-internal-modal:
+        root.account-panel-open
+        || root.server-modal-open
+        || root.quick-app-modal-open
+        || root.lan-direct-modal-open
+        || root.delete-confirm-open
+        || root.rename-modal-open
+        || root.terminal-open
+        || root.tunnel-open;
 
     // Callbacks wired to GuiApplication
     callback connect-device(string, bool);               // (device_id, view_only)
@@ -197,6 +215,10 @@ export component HageDeskStage inherits Rectangle {
     callback copy-lan-address(string);
     callback clear-lan-error();
     callback toggle-theme();
+    callback search-devices(string);
+    callback minimize-window();
+    callback toggle-maximize-window();
+    callback close-window();
 
     private property <bool> has-selected:
         root.devices.length > 0 && root.selected-index >= 0 && root.selected-index < root.devices.length;
@@ -231,25 +253,25 @@ export component HageDeskStage inherits Rectangle {
         height: parent.height;
         spacing: 0px;
 
-        // ==================== TOP APPLICATION HEADER (52px) ====================
+        // ==================== UNIFIED TOP TITLEBAR (46px) ====================
         Rectangle {
-            height: 52px;
+            height: root.caption-height;
             background: HageTheme.shell-bg;
 
             HorizontalLayout {
-                padding-left: 18px;
-                padding-right: 16px;
-                spacing: 10px;
+                padding-left: 16px;
+                padding-right: root.windows-titlebar ? 0px : 14px;
+                spacing: 0px;
 
-                // Brand Identity
-                HorizontalLayout {
+                // Left Brand + Version Pill (clickable for About/Updates)
+                top-left-cluster := HorizontalLayout {
                     spacing: 9px;
                     alignment: start;
 
                     Image {
-                        width: 26px;
-                        height: 26px;
-                        y: 13px;
+                        width: 22px;
+                        height: 22px;
+                        y: (parent.height - 22px) / 2;
                         source: @image-url("../../../resources/linux/crossdesk_128x128.png");
                         image-fit: contain;
                     }
@@ -257,154 +279,38 @@ export component HageDeskStage inherits Rectangle {
                     Text {
                         text: "HageDesk";
                         color: HageTheme.text-primary;
-                        font-size: 16px;
+                        font-size: 15px;
                         font-weight: 700;
                         vertical-alignment: center;
                     }
-                }
 
-                Rectangle { horizontal-stretch: 1; }
-
-                // Compact Utility Controls
-                HorizontalLayout {
-                    spacing: 7px;
-                    alignment: end;
-
-                    // Server status & switcher pill
+                    // Version / Update Pill
                     Rectangle {
-                        y: 11px;
-                        height: 30px;
-                        width: hdr-srv-row.preferred-width + 18px;
-                        border-radius: 15px;
-                        background: hdr-srv-touch.has-hover ? HageTheme.pill-hover : HageTheme.pill-bg;
-                        border-width: 1px;
-                        border-color: HageTheme.border;
-                        hdr-srv-row := HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 6px;
-                            alignment: center;
-                            Rectangle {
-                                width: 7px;
-                                height: 7px;
-                                y: 11.5px;
-                                border-radius: 3.5px;
-                                background: root.signal-online ? HageTheme.online : HageTheme.warn;
-                            }
-                            Text {
-                                text: root.server-label;
-                                color: HageTheme.text-secondary;
-                                font-size: 12px;
-                                font-weight: 500;
-                                vertical-alignment: center;
-                            }
-                        }
-                        hdr-srv-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.account-panel-open = false;
-                                root.server-modal-open = true;
-                            }
-                        }
-                    }
-
-                    // LAN Direct IP trigger
-                    Rectangle {
-                        y: 11px;
-                        height: 30px;
-                        width: 78px;
-                        border-radius: 9px;
-                        background: hdr-lan-touch.has-hover ? HageTheme.pill-hover : transparent;
-                        HorizontalLayout {
-                            alignment: center;
+                        y: (parent.height - 22px) / 2;
+                        height: 22px;
+                        width: ver-pill-row.preferred-width + 14px;
+                        border-radius: 6px;
+                        background: hdr-about-touch.has-hover ? HageTheme.pill-hover
+                                  : root.update-available ? HageTheme.accent-soft : HageTheme.pill-bg;
+                        border-width: root.update-available ? 1px : 0px;
+                        border-color: HageTheme.accent-border;
+                        ver-pill-row := HorizontalLayout {
+                            padding-left: 7px;
+                            padding-right: 7px;
                             spacing: 5px;
-                            Text {
-                                text: FontAwesomeIcons.network-wired;
-                                font-family: "Font Awesome 6 Free";
-                                font-weight: 900;
-                                color: HageTheme.accent;
-                                font-size: 11px;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: "IP 直连";
-                                color: HageTheme.text-secondary;
-                                font-size: 12px;
-                                font-weight: 500;
-                                vertical-alignment: center;
-                            }
-                        }
-                        hdr-lan-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.account-panel-open = false;
-                                root.clear-lan-error();
-                                root.lan-direct-modal-open = true;
-                            }
-                        }
-                    }
-
-                    // Mist Light / Obsidian Dark Theme Switcher
-                    Rectangle {
-                        y: 11px;
-                        height: 30px;
-                        width: 66px;
-                        border-radius: 9px;
-                        background: hdr-theme-touch.has-hover ? HageTheme.pill-hover : transparent;
-                        HorizontalLayout {
                             alignment: center;
-                            spacing: 5px;
-                            Text {
-                                text: HageTheme.dark ? FontAwesomeIcons.sun : FontAwesomeIcons.moon;
-                                font-family: "Font Awesome 6 Free";
-                                font-weight: 900;
-                                color: HageTheme.dark ? #fbbf24 : HageTheme.violet-text;
-                                font-size: 11.5px;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: HageTheme.dark ? "浅色" : "深色";
-                                color: HageTheme.text-secondary;
-                                font-size: 12px;
-                                font-weight: 500;
-                                vertical-alignment: center;
-                            }
-                        }
-                        hdr-theme-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.toggle-theme(); }
-                        }
-                    }
-
-                    // About & Updates
-                    Rectangle {
-                        y: 11px;
-                        height: 30px;
-                        width: 82px;
-                        border-radius: 9px;
-                        background: hdr-about-touch.has-hover ? HageTheme.pill-hover : transparent;
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 5px;
                             if root.update-available: Rectangle {
-                                width: 7px;
-                                height: 7px;
-                                y: 11.5px;
-                                border-radius: 3.5px;
+                                width: 6px;
+                                height: 6px;
+                                y: 8px;
+                                border-radius: 3px;
                                 background: HageTheme.accent;
                             }
-                            if !root.update-available: Text {
-                                text: FontAwesomeIcons.circle-info;
-                                font-family: "Font Awesome 6 Free";
-                                font-weight: 900;
-                                color: HageTheme.text-muted;
-                                font-size: 11.5px;
-                                vertical-alignment: center;
-                            }
                             Text {
-                                text: root.update-available ? "有新版本" : "关于/更新";
-                                color: root.update-available ? HageTheme.accent-text : HageTheme.text-secondary;
-                                font-size: 12px;
+                                text: root.update-available ? "发现新版本"
+                                    : (root.app-version != "" ? "v" + root.app-version : "v1.2.0");
+                                color: root.update-available ? HageTheme.accent-text : HageTheme.text-muted;
+                                font-size: 11px;
                                 font-weight: root.update-available ? 600 : 500;
                                 vertical-alignment: center;
                             }
@@ -417,40 +323,70 @@ export component HageDeskStage inherits Rectangle {
                             }
                         }
                     }
+                }
 
-                    // Account Trigger Pill
+                // Native draggable caption spacer
+                Rectangle { horizontal-stretch: 1; }
+
+                // Right Controls: Theme Toggle + Account Pill + Integrated Window Controls
+                top-right-cluster := HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    // Compact Mist Light / Obsidian Dark Icon Toggle
                     Rectangle {
-                        y: 10px;
-                        height: 32px;
-                        width: min(176px, acct-btn-row.preferred-width + 20px);
-                        border-radius: 16px;
+                        y: (parent.height - 30px) / 2;
+                        width: 30px;
+                        height: 30px;
+                        border-radius: 8px;
+                        background: hdr-theme-touch.has-hover ? HageTheme.pill-hover : transparent;
+                        Text {
+                            text: HageTheme.dark ? FontAwesomeIcons.sun : FontAwesomeIcons.moon;
+                            font-family: "Font Awesome 6 Free";
+                            font-weight: 900;
+                            color: HageTheme.dark ? #fbbf24 : HageTheme.text-secondary;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        hdr-theme-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.toggle-theme(); }
+                        }
+                    }
+
+                    // Clean Account Capsule
+                    Rectangle {
+                        y: (parent.height - 30px) / 2;
+                        height: 30px;
+                        width: min(176px, acct-btn-row.preferred-width + 18px);
+                        border-radius: 15px;
                         background: root.account-panel-open ? HageTheme.accent-soft-hover
-                                  : hdr-user-touch.has-hover ? HageTheme.pill-hover
-                                  : root.account-username != "" ? HageTheme.accent-soft : HageTheme.pill-bg;
+                                  : hdr-user-touch.has-hover ? HageTheme.surface-hover
+                                  : HageTheme.surface-elevated;
                         border-width: 1px;
-                        border-color: root.account-panel-open ? HageTheme.accent
-                                    : root.account-username != "" ? HageTheme.accent-border : HageTheme.border;
+                        border-color: root.account-panel-open ? HageTheme.accent : HageTheme.border;
 
                         acct-btn-row := HorizontalLayout {
-                            padding-left: 7px;
-                            padding-right: 11px;
+                            padding-left: 5px;
+                            padding-right: 10px;
                             spacing: 6px;
                             alignment: center;
 
                             Rectangle {
-                                y: 5px;
+                                y: 4px;
                                 width: 20px;
                                 height: 20px;
                                 border-radius: 10px;
                                 background: root.account-username != ""
                                     ? HageTheme.brand-gradient
-                                    : HageTheme.surface-hover;
+                                    : HageTheme.pill-bg;
                                 Text {
                                     text: FontAwesomeIcons.user;
                                     font-family: "Font Awesome 6 Free";
                                     font-weight: 900;
                                     color: root.account-username != "" ? white : HageTheme.text-muted;
-                                    font-size: 10px;
+                                    font-size: 9.5px;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
@@ -458,7 +394,7 @@ export component HageDeskStage inherits Rectangle {
 
                             Text {
                                 text: root.account-username != "" ? root.account-username : "登录账号";
-                                color: root.account-username != "" ? HageTheme.accent-text : HageTheme.text-primary;
+                                color: HageTheme.text-primary;
                                 font-size: 12px;
                                 font-weight: 600;
                                 vertical-alignment: center;
@@ -482,12 +418,89 @@ export component HageDeskStage inherits Rectangle {
                             }
                         }
                     }
+
+                    // Integrated Windows Caption Buttons (matches Light & Dark seamlessly from y=0)
+                    if root.windows-titlebar: HorizontalLayout {
+                        padding-left: 6px;
+                        spacing: 0px;
+
+                        // Minimize
+                        Rectangle {
+                            width: 44px;
+                            height: parent.height;
+                            background: cap-min.pressed ? HageTheme.caption-pressed
+                                      : cap-min.has-hover ? HageTheme.caption-hover : transparent;
+                            Rectangle {
+                                x: (parent.width - 10px) / 2;
+                                y: parent.height / 2;
+                                width: 10px;
+                                height: 1px;
+                                background: HageTheme.text-secondary;
+                            }
+                            cap-min := TouchArea {
+                                clicked => { root.minimize-window(); }
+                            }
+                        }
+
+                        // Maximize / Restore
+                        Rectangle {
+                            width: 44px;
+                            height: parent.height;
+                            background: cap-max.pressed ? HageTheme.caption-pressed
+                                      : cap-max.has-hover ? HageTheme.caption-hover : transparent;
+                            if !root.window-maximized: Rectangle {
+                                x: (parent.width - 10px) / 2;
+                                y: (parent.height - 10px) / 2;
+                                width: 10px;
+                                height: 10px;
+                                border-width: 1px;
+                                border-color: HageTheme.text-secondary;
+                                background: transparent;
+                            }
+                            if root.window-maximized: Rectangle {
+                                x: (parent.width - 10px) / 2;
+                                y: (parent.height - 10px) / 2;
+                                width: 10px;
+                                height: 10px;
+                                background: transparent;
+                                Rectangle {
+                                    x: 2px; y: 0px; width: 8px; height: 8px;
+                                    border-width: 1px; border-color: HageTheme.text-secondary;
+                                }
+                                Rectangle {
+                                    x: 0px; y: 2px; width: 8px; height: 8px;
+                                    background: HageTheme.shell-bg;
+                                    border-width: 1px; border-color: HageTheme.text-secondary;
+                                }
+                            }
+                            cap-max := TouchArea {
+                                clicked => { root.toggle-maximize-window(); }
+                            }
+                        }
+
+                        // Close
+                        Rectangle {
+                            width: 44px;
+                            height: parent.height;
+                            background: cap-cls.pressed ? HageTheme.caption-close-pressed
+                                      : cap-cls.has-hover ? HageTheme.caption-close-hover : transparent;
+                            Text {
+                                text: FontAwesomeIcons.xmark;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                font-size: 12px;
+                                color: (cap-cls.has-hover || cap-cls.pressed) ? white : HageTheme.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            cap-cls := TouchArea {
+                                clicked => { root.close-window(); }
+                            }
+                        }
+                    }
                 }
             }
         }
-
-        // Top hairline divider
-        Rectangle { height: 1px; background: HageTheme.divider; }
 
         // ==================== TWO-COLUMN WORKSPACE BODY ====================
         HorizontalLayout {
@@ -496,47 +509,118 @@ export component HageDeskStage inherits Rectangle {
 
             // ==================== LEFT NAVIGATION SIDEBAR ====================
             Rectangle {
-                width: 236px;
+                width: 242px;
                 background: HageTheme.shell-bg;
 
                 VerticalLayout {
-                    padding-top: 10px;
-                    padding-bottom: 10px;
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 4px;
+                    padding-top: 6px;
+                    padding-bottom: 12px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 6px;
 
-                    // Section: 我的设备
+                    // Quick Device Search Input (matching reference layout)
                     Rectangle {
-                        height: 32px;
+                        height: 34px;
                         border-radius: 9px;
-                        background: mydev-hdr-touch.has-hover ? HageTheme.nav-hover-bg : transparent;
+                        background: HageTheme.search-bg;
+                        border-width: 1px;
+                        border-color: search-inp.has-focus ? HageTheme.accent : HageTheme.border;
+
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 8px;
-                            spacing: 8px;
+                            spacing: 7px;
+
                             Text {
-                                text: FontAwesomeIcons.display;
+                                text: FontAwesomeIcons.magnifying-glass;
                                 font-family: "Font Awesome 6 Free";
                                 font-weight: 900;
-                                font-size: 12.5px;
-                                color: HageTheme.accent;
+                                color: HageTheme.text-muted;
+                                font-size: 11.5px;
                                 vertical-alignment: center;
                             }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px;
+                                if root.search-draft == "": Text {
+                                    x: 0px;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "搜索设备...";
+                                    color: HageTheme.text-muted;
+                                    font-size: 12.5px;
+                                    vertical-alignment: center;
+                                }
+                                search-inp := TextInput {
+                                    x: 0px;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text <=> root.search-draft;
+                                    color: HageTheme.text-primary;
+                                    font-size: 12.5px;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    edited => { root.search-devices(self.text); }
+                                }
+                            }
+
+                            if root.search-draft != "": Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                y: 8px;
+                                border-radius: 9px;
+                                background: clr-srch.has-hover ? HageTheme.pill-hover : transparent;
+                                Text {
+                                    text: FontAwesomeIcons.xmark;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    color: HageTheme.text-muted;
+                                    font-size: 10px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                clr-srch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.search-draft = "";
+                                        root.search-devices("");
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Section: 我的设备 + count
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 8px;
+                        background: mydev-hdr-touch.has-hover ? HageTheme.nav-hover-bg : transparent;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
                             Text {
                                 text: "我的设备";
-                                color: HageTheme.text-primary;
-                                font-size: 13px;
+                                color: HageTheme.text-muted;
+                                font-size: 12px;
                                 font-weight: 600;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
+                            }
+                            if root.devices.length > 0: Text {
+                                text: "" + root.devices.length;
+                                color: HageTheme.text-muted;
+                                font-size: 11.5px;
+                                vertical-alignment: center;
                             }
                             Text {
                                 text: root.my-devices-expanded ? FontAwesomeIcons.angle-up : FontAwesomeIcons.angle-down;
                                 font-family: "Font Awesome 6 Free";
                                 font-weight: 900;
                                 color: HageTheme.text-muted;
-                                font-size: 11px;
+                                font-size: 10.5px;
                                 vertical-alignment: center;
                             }
                         }
@@ -560,25 +644,18 @@ export component HageDeskStage inherits Rectangle {
                                     ? HageTheme.nav-active-bg
                                     : dev-touch.has-hover ? HageTheme.nav-hover-bg : transparent;
                                 border-width: (root.nav-mode == 0 && root.selected-index == idx) ? 1px : 0px;
-                                border-color: HageTheme.accent-border;
-
-                                // Left Indigo-to-Sky active accent indicator
-                                if root.nav-mode == 0 && root.selected-index == idx: Rectangle {
-                                    x: 2px;
-                                    y: 9px;
-                                    width: 3px;
-                                    height: 21px;
-                                    border-radius: 1.5px;
-                                    background: HageTheme.brand-gradient;
-                                }
+                                border-color: HageTheme.nav-active-border;
+                                drop-shadow-blur: (root.nav-mode == 0 && root.selected-index == idx && !HageTheme.dark) ? 8px : 0px;
+                                drop-shadow-offset-y: (root.nav-mode == 0 && root.selected-index == idx && !HageTheme.dark) ? 2px : 0px;
+                                drop-shadow-color: #1e1b4b12;
 
                                 HorizontalLayout {
-                                    padding-left: 12px;
+                                    padding-left: 11px;
                                     padding-right: (dev-touch.has-hover || rename-row-touch.has-hover || del-row-touch.has-hover)
-                                        ? 58px
+                                        ? 56px
                                         : (dev.active-sessions > 0
                                             ? 46px
-                                            : ((root.nav-mode == 0 && root.selected-index == idx) ? 58px : 12px));
+                                            : ((root.nav-mode == 0 && root.selected-index == idx) ? 56px : 11px));
                                     spacing: 8px;
 
                                     Rectangle {
@@ -589,21 +666,17 @@ export component HageDeskStage inherits Rectangle {
                                         background: dev.online ? HageTheme.online : HageTheme.offline-dot;
                                     }
 
-                                    Rectangle {
-                                        width: 23px;
-                                        height: 23px;
-                                        y: 8px;
-                                        border-radius: 7px;
-                                        background: dev.online ? HageTheme.brand-gradient : HageTheme.surface-hover;
-                                        Text {
-                                            text: FontAwesomeIcons.display;
-                                            font-family: "Font Awesome 6 Free";
-                                            font-weight: 900;
-                                            color: dev.online ? white : HageTheme.text-muted;
-                                            font-size: 10.5px;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
+                                    Text {
+                                        text: FontAwesomeIcons.display;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        color: dev.online
+                                            ? ((root.nav-mode == 0 && root.selected-index == idx) ? HageTheme.accent : HageTheme.text-secondary)
+                                            : HageTheme.text-muted;
+                                        font-size: 13px;
+                                        width: 16px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
                                     }
 
                                     Text {
@@ -725,13 +798,13 @@ export component HageDeskStage inherits Rectangle {
                         }
                     }
 
-                    // 全部设备 (DeskHub multi-screen wall)
+                    // 全部设备墙 (DeskHub multi-screen wall)
                     if root.my-devices-expanded: Rectangle {
                         height: 36px;
                         border-radius: 9px;
                         background: all-dev-touch.has-hover ? HageTheme.nav-hover-bg : transparent;
                         HorizontalLayout {
-                            padding-left: 26px;
+                            padding-left: 11px;
                             spacing: 9px;
                             alignment: start;
                             Text {
@@ -757,31 +830,21 @@ export component HageDeskStage inherits Rectangle {
                         }
                     }
 
-                    Rectangle { height: 6px; }
-                    Rectangle { height: 1px; background: HageTheme.divider; }
                     Rectangle { height: 4px; }
 
                     // Section: 远程协助
                     Rectangle {
-                        height: 32px;
-                        border-radius: 9px;
+                        height: 30px;
+                        border-radius: 8px;
                         background: assist-hdr-touch.has-hover ? HageTheme.nav-hover-bg : transparent;
                         HorizontalLayout {
-                            padding-left: 10px;
+                            padding-left: 8px;
                             padding-right: 8px;
-                            spacing: 8px;
-                            Text {
-                                text: FontAwesomeIcons.bolt;
-                                font-family: "Font Awesome 6 Free";
-                                font-weight: 900;
-                                font-size: 12.5px;
-                                color: HageTheme.accent-secondary;
-                                vertical-alignment: center;
-                            }
+                            spacing: 6px;
                             Text {
                                 text: "远程协助";
-                                color: HageTheme.text-primary;
-                                font-size: 13px;
+                                color: HageTheme.text-muted;
+                                font-size: 12px;
                                 font-weight: 600;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
@@ -791,7 +854,7 @@ export component HageDeskStage inherits Rectangle {
                                 font-family: "Font Awesome 6 Free";
                                 font-weight: 900;
                                 color: HageTheme.text-muted;
-                                font-size: 11px;
+                                font-size: 10.5px;
                                 vertical-alignment: center;
                             }
                         }
@@ -816,7 +879,7 @@ export component HageDeskStage inherits Rectangle {
                                 background: HageTheme.brand-gradient;
                             }
                             HorizontalLayout {
-                                padding-left: 26px;
+                                padding-left: 11px;
                                 spacing: 9px;
                                 alignment: start;
                                 Text {
@@ -855,7 +918,7 @@ export component HageDeskStage inherits Rectangle {
                                 background: HageTheme.brand-gradient;
                             }
                             HorizontalLayout {
-                                padding-left: 26px;
+                                padding-left: 11px;
                                 spacing: 9px;
                                 alignment: start;
                                 Text {
@@ -915,7 +978,120 @@ export component HageDeskStage inherits Rectangle {
                         }
                     }
 
-                    Rectangle { height: 1px; background: HageTheme.divider; }
+                    // Bottom Stacked Connection Card: IP Direct ABOVE Server (desk.hage.pw)
+                    Rectangle {
+                        border-radius: 12px;
+                        background: HageTheme.surface-elevated;
+                        border-width: 1px;
+                        border-color: HageTheme.border;
+                        drop-shadow-blur: HageTheme.dark ? 0px : 8px;
+                        drop-shadow-offset-y: HageTheme.dark ? 0px : 2px;
+                        drop-shadow-color: #1e1b4b10;
+                        clip: true;
+
+                        VerticalLayout {
+                            spacing: 0px;
+
+                            // Row 1 (TOP): IP 直连
+                            Rectangle {
+                                height: 39px;
+                                background: side-lan-touch.has-hover ? HageTheme.surface-hover : transparent;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 9px;
+                                    Text {
+                                        text: FontAwesomeIcons.network-wired;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        color: HageTheme.sky-text;
+                                        font-size: 12px;
+                                        width: 16px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: "IP 直连";
+                                        color: HageTheme.text-primary;
+                                        font-size: 12.5px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Text {
+                                        text: FontAwesomeIcons.plus;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        color: HageTheme.text-muted;
+                                        font-size: 11px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                side-lan-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.account-panel-open = false;
+                                        root.clear-lan-error();
+                                        root.lan-direct-modal-open = true;
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: HageTheme.divider; }
+
+                            // Row 2 (BOTTOM): Server Profile (desk.hage.pw)
+                            Rectangle {
+                                height: 39px;
+                                background: side-srv-touch.has-hover ? HageTheme.surface-hover : transparent;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: FontAwesomeIcons.server;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        color: HageTheme.accent;
+                                        font-size: 12px;
+                                        width: 16px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle {
+                                        width: 7px;
+                                        height: 7px;
+                                        y: 16px;
+                                        border-radius: 3.5px;
+                                        background: root.signal-online ? HageTheme.online : HageTheme.warn;
+                                    }
+                                    Text {
+                                        text: root.server-label;
+                                        color: HageTheme.text-primary;
+                                        font-size: 12.5px;
+                                        font-weight: 500;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Text {
+                                        text: FontAwesomeIcons.up-down;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        color: HageTheme.text-muted;
+                                        font-size: 10.5px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                side-srv-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.account-panel-open = false;
+                                        root.server-modal-open = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // Bottom Pinned Settings Row
                     Rectangle {
@@ -950,14 +1126,14 @@ export component HageDeskStage inherits Rectangle {
                 }
             }
 
-            // Hairline vertical divider
-            Rectangle { width: 1px; background: HageTheme.divider; }
-
-            // ==================== RIGHT WORKSPACE CANVAS ====================
+            // ==================== RIGHT ELEVATED WORKSPACE CANVAS ====================
             Rectangle {
                 horizontal-stretch: 1;
                 background: HageTheme.stage-bg;
-                border-width: 0px;
+                border-top-left-radius: 14px;
+                border-width: 1px;
+                border-color: HageTheme.border;
+                clip: true;
 
                 // --- VIEW 0: SELECTED DEVICE WORKSPACE ---
                 if root.nav-mode == 0 && root.has-selected: ScrollView {
@@ -1106,7 +1282,7 @@ export component HageDeskStage inherits Rectangle {
                                     border-width: 1px;
                                     border-color: root.device-more-open ? HageTheme.accent-border : HageTheme.border;
                                     Text {
-                                        text: FontAwesomeIcons.ellipsis-vertical;
+                                        text: FontAwesomeIcons.ellipsis;
                                         font-family: "Font Awesome 6 Free";
                                         font-weight: 900;
                                         color: root.device-more-open ? HageTheme.accent-text : HageTheme.text-secondary;
@@ -1436,288 +1612,302 @@ export component HageDeskStage inherits Rectangle {
                             }
                         }
 
-                        // ==================== STANDALONE DESKTOP PREVIEW CARD ====================
+                        // ==================== UNIFIED HERO WALLPAPER CARD + ATTACHED TOOL BAR ====================
                         Rectangle {
-                            height: root.active-device.connected ? 204px : 232px;
                             border-radius: 16px;
-                            background: HageTheme.hero-canvas-gradient;
+                            background: HageTheme.surface-elevated;
                             border-width: 1px;
                             border-color: HageTheme.border;
-                            drop-shadow-blur: 20px;
-                            drop-shadow-offset-y: 6px;
+                            drop-shadow-blur: 18px;
+                            drop-shadow-offset-y: 5px;
                             drop-shadow-color: HageTheme.shadow;
                             clip: true;
 
-                            if root.active-device.has-thumbnail: Image {
-                                width: parent.width;
-                                height: parent.height;
-                                source: root.active-device.thumbnail;
-                                image-fit: cover;
-                            }
+                            VerticalLayout {
+                                spacing: 0px;
 
-                            // Soft depth gradient scrim
-                            Rectangle {
-                                width: parent.width;
-                                height: parent.height;
-                                background: root.active-device.connected
-                                    ? @linear-gradient(180deg, #11132280 0%, #111322a8 100%)
-                                    : @linear-gradient(180deg, #0f172a18 0%, #1e1b4b68 100%);
-                            }
+                                // Top Desktop Wallpaper / Theme Canvas (NEVER live screen capture)
+                                Rectangle {
+                                    height: root.active-device.connected ? 214px : 254px;
+                                    background: HageTheme.hero-canvas-gradient;
+                                    clip: true;
 
-                            // Connected State Overlay
-                            if root.active-device.connected: VerticalLayout {
-                                width: parent.width;
-                                height: parent.height;
-                                alignment: center;
-                                spacing: 10px;
-
-                                HorizontalLayout {
-                                    alignment: center;
-                                    RemoteSessionGlyph {
-                                        icon-width: 44px;
-                                        icon-height: 38px;
-                                        tint: #ffffffeb;
+                                    // Show device's synced desktop wallpaper when available;
+                                    // otherwise display HageDesk's built-in default wallpaper (Image 2).
+                                    Image {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        source: root.active-device.has-thumbnail
+                                            ? root.active-device.thumbnail
+                                            : @image-url("../assets/images/default_wallpaper.jpg");
+                                        image-fit: cover;
                                     }
-                                }
 
-                                Text {
-                                    text: "远程会话已连接";
-                                    color: #ffffffeb;
-                                    font-size: 13.5px;
-                                    font-weight: 500;
-                                    horizontal-alignment: center;
-                                }
-
-                                HorizontalLayout {
-                                    alignment: center;
+                                    // Adaptive contrast veil:
+                                    // - Connected: dark translucent overlay for session focus
+                                    // - Default light wallpaper in Light mode: ultra-subtle transparent mist
+                                    // - Default wallpaper in Dark mode: sleek midnight translucent glaze
+                                    // - Custom device wallpaper: organic bottom-weighted depth scrim
                                     Rectangle {
-                                        width: 142px;
-                                        height: 36px;
-                                        border-radius: 10px;
-                                        background: show-win-t.pressed ? HageTheme.accent-pressed
-                                                  : show-win-t.has-hover ? HageTheme.brand-gradient-hover
-                                                  : HageTheme.brand-gradient;
-                                        Text {
-                                            text: "切换到远控窗口";
-                                            color: white;
-                                            font-size: 13px;
-                                            font-weight: 600;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        background: root.active-device.connected
+                                            ? @linear-gradient(180deg, #0d122488 0%, #0d1224b2 100%)
+                                            : (!root.active-device.has-thumbnail && !HageTheme.dark)
+                                                ? (enter-touch.has-hover
+                                                    ? @linear-gradient(180deg, #0f172a08 0%, #1e1b4b1a 100%)
+                                                    : @linear-gradient(180deg, #ffffff00 0%, #0f172a0d 100%))
+                                                : (!root.active-device.has-thumbnail && HageTheme.dark)
+                                                    ? (enter-touch.has-hover
+                                                        ? @linear-gradient(180deg, #0b0f1e68 0%, #0b0f1ea0 100%)
+                                                        : @linear-gradient(180deg, #0b0f1e7c 0%, #0b0f1eb2 100%))
+                                                    : (enter-touch.has-hover
+                                                        ? @linear-gradient(180deg, #0f172a1c 0%, #0f172a6e 100%)
+                                                        : @linear-gradient(180deg, #0f172a10 0%, #0f172a58 100%));
+                                    }
+
+                                    // Connected State Overlay
+                                    if root.active-device.connected: VerticalLayout {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        alignment: center;
+                                        spacing: 10px;
+
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            RemoteSessionGlyph {
+                                                icon-width: 44px;
+                                                icon-height: 38px;
+                                                tint: #ffffffeb;
+                                            }
                                         }
-                                        show-win-t := TouchArea {
-                                            mouse-cursor: pointer;
-                                            clicked => { root.focus-device-session(root.active-device.device-id); }
+
+                                        Text {
+                                            text: "远程会话已连接";
+                                            color: #ffffffeb;
+                                            font-size: 13.5px;
+                                            font-weight: 500;
+                                            horizontal-alignment: center;
+                                        }
+
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 142px;
+                                                height: 36px;
+                                                border-radius: 10px;
+                                                background: show-win-t.pressed ? HageTheme.accent-pressed
+                                                          : show-win-t.has-hover ? HageTheme.brand-gradient-hover
+                                                          : HageTheme.brand-gradient;
+                                                Text {
+                                                    text: "切换到远控窗口";
+                                                    color: white;
+                                                    font-size: 13px;
+                                                    font-weight: 600;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                                show-win-t := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.focus-device-session(root.active-device.device-id); }
+                                                }
+                                            }
                                         }
                                     }
-                                }
-                            }
 
-                            // Idle Primary Action CTA (Luminous Indigo-Cerulean Pill)
-                            if !root.active-device.connected: Rectangle {
-                                x: (parent.width - self.width) / 2;
-                                y: (parent.height - self.height) / 2 + 22px;
-                                width: 174px;
-                                height: 44px;
-                                border-radius: 22px;
-                                background: enter-touch.pressed ? HageTheme.accent-pressed
-                                          : enter-touch.has-hover ? HageTheme.brand-gradient-hover
-                                          : HageTheme.brand-gradient;
-                                border-width: 1px;
-                                border-color: #ffffff38;
-                                drop-shadow-blur: 18px;
-                                drop-shadow-offset-y: 4px;
-                                drop-shadow-color: #1e1b4b66;
-
-                                Text {
-                                    text: "进入桌面  →";
-                                    color: white;
-                                    font-size: 14.5px;
-                                    font-weight: 600;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-
-                                enter-touch := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.connect-device(root.active-device.device-id, false); }
-                                }
-                            }
-                        }
-
-                        // ==================== DETACHED 4-COLUMN TOOL DOCK ====================
-                        HorizontalLayout {
-                            spacing: 10px;
-
-                            // 1. 文件传输 (Sky Blue accent)
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                height: 54px;
-                                border-radius: 12px;
-                                background: act-file.has-hover ? HageTheme.surface-hover : HageTheme.surface;
-                                border-width: 1px;
-                                border-color: act-file.has-hover ? HageTheme.accent-border : HageTheme.border;
-                                HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 10px;
-                                    spacing: 10px;
-                                    alignment: center;
-                                    Rectangle {
-                                        y: 12px;
-                                        width: 30px;
-                                        height: 30px;
-                                        border-radius: 9px;
-                                        background: HageTheme.sky-soft;
-                                        Text {
-                                            text: FontAwesomeIcons.folder-open;
-                                            font-family: "Font Awesome 6 Free";
-                                            font-weight: 900;
-                                            color: HageTheme.sky-text;
-                                            font-size: 13px;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
+                                    // Idle Clickable Hero Surface + Borderless "进入桌面 →" directly on wallpaper
+                                    enter-touch := TouchArea {
+                                        enabled: !root.active-device.connected;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        mouse-cursor: pointer;
+                                        clicked => { root.connect-device(root.active-device.device-id, false); }
                                     }
-                                    Text {
-                                        text: "文件传输";
-                                        color: HageTheme.text-primary;
-                                        font-size: 13px;
+
+                                    // Subtle bottom-left OS / hardware caption on wallpaper
+                                    if !root.active-device.connected: Text {
+                                        x: 16px;
+                                        y: parent.height - 28px;
+                                        width: parent.width - 32px;
+                                        text: (root.active-device.os-type != "" ? root.active-device.os-type : "Windows")
+                                            + (root.active-device.gpu-name != "" ? "  ·  " + root.active-device.gpu-name : "");
+                                        color: (!root.active-device.has-thumbnail && !HageTheme.dark)
+                                            ? #334155cc : #ffffffcc;
+                                        font-size: 12px;
                                         font-weight: 500;
-                                        vertical-alignment: center;
+                                        overflow: elide;
                                     }
-                                }
-                                act-file := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.open-device-files(root.active-device.device-id); }
-                                }
-                            }
 
-                            // 2. 观看模式 (Violet accent)
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                height: 54px;
-                                border-radius: 12px;
-                                background: act-view.has-hover ? HageTheme.surface-hover : HageTheme.surface;
-                                border-width: 1px;
-                                border-color: act-view.has-hover ? HageTheme.accent-border : HageTheme.border;
-                                HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 10px;
-                                    spacing: 10px;
-                                    alignment: center;
-                                    Rectangle {
-                                        y: 12px;
-                                        width: 30px;
-                                        height: 30px;
-                                        border-radius: 9px;
-                                        background: HageTheme.violet-soft;
+                                    // Borderless centered "进入桌面 →" text directly over the wallpaper (NO background box)
+                                    if !root.active-device.connected: Rectangle {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        background: transparent;
+
+                                        // Soft 1px shadow/halo for effortless legibility on any wallpaper without a box
                                         Text {
-                                            text: FontAwesomeIcons.eye;
-                                            font-family: "Font Awesome 6 Free";
-                                            font-weight: 900;
-                                            color: HageTheme.violet-text;
-                                            font-size: 13px;
+                                            x: 0px;
+                                            y: 1px;
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text: "进入桌面  →";
+                                            color: (!root.active-device.has-thumbnail && !HageTheme.dark)
+                                                ? #ffffffcc : #00000088;
+                                            font-size: 18px;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+
+                                        Text {
+                                            x: 0px;
+                                            y: 0px;
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text: "进入桌面  →";
+                                            color: (!root.active-device.has-thumbnail && !HageTheme.dark)
+                                                ? (enter-touch.has-hover ? HageTheme.accent : #141936)
+                                                : (enter-touch.has-hover ? #e0e7ff : white);
+                                            font-size: 18px;
+                                            font-weight: 700;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;
                                         }
                                     }
-                                    Text {
-                                        text: "观看模式";
-                                        color: HageTheme.text-primary;
-                                        font-size: 13px;
-                                        font-weight: 500;
-                                        vertical-alignment: center;
-                                    }
                                 }
-                                act-view := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.connect-device(root.active-device.device-id, true); }
-                                }
-                            }
 
-                            // 3. 远程终端 (Indigo accent)
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                height: 54px;
-                                border-radius: 12px;
-                                background: act-term.has-hover ? HageTheme.surface-hover : HageTheme.surface;
-                                border-width: 1px;
-                                border-color: act-term.has-hover ? HageTheme.accent-border : HageTheme.border;
-                                HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 10px;
-                                    spacing: 10px;
-                                    alignment: center;
-                                    Rectangle {
-                                        y: 12px;
-                                        width: 30px;
-                                        height: 30px;
-                                        border-radius: 9px;
-                                        background: HageTheme.accent-soft;
-                                        Text {
-                                            text: FontAwesomeIcons.code;
-                                            font-family: "Font Awesome 6 Free";
-                                            font-weight: 900;
-                                            color: HageTheme.accent-text;
-                                            font-size: 13px;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
+                                Rectangle { height: 1px; background: HageTheme.divider; }
+
+                                // Attached 4-Column Action Bar (matching reference card footer)
+                                Rectangle {
+                                    height: 48px;
+                                    background: HageTheme.surface-elevated;
+
+                                    HorizontalLayout {
+                                        spacing: 0px;
+
+                                        // 1. 文件传输 (Sky)
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            background: act-file.has-hover ? HageTheme.surface-hover : transparent;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                spacing: 7px;
+                                                Text {
+                                                    text: FontAwesomeIcons.folder-open;
+                                                    font-family: "Font Awesome 6 Free";
+                                                    font-weight: 900;
+                                                    color: HageTheme.sky-text;
+                                                    font-size: 13px;
+                                                    vertical-alignment: center;
+                                                }
+                                                Text {
+                                                    text: "文件传输";
+                                                    color: HageTheme.text-primary;
+                                                    font-size: 13px;
+                                                    font-weight: 500;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            act-file := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.open-device-files(root.active-device.device-id); }
+                                            }
+                                        }
+
+                                        Rectangle { width: 1px; y: 14px; height: 20px; background: HageTheme.divider; }
+
+                                        // 2. 观看模式 (Violet)
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            background: act-view.has-hover ? HageTheme.surface-hover : transparent;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                spacing: 7px;
+                                                Text {
+                                                    text: FontAwesomeIcons.eye;
+                                                    font-family: "Font Awesome 6 Free";
+                                                    font-weight: 900;
+                                                    color: HageTheme.violet-text;
+                                                    font-size: 13px;
+                                                    vertical-alignment: center;
+                                                }
+                                                Text {
+                                                    text: "观看模式";
+                                                    color: HageTheme.text-primary;
+                                                    font-size: 13px;
+                                                    font-weight: 500;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            act-view := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.connect-device(root.active-device.device-id, true); }
+                                            }
+                                        }
+
+                                        Rectangle { width: 1px; y: 14px; height: 20px; background: HageTheme.divider; }
+
+                                        // 3. 远程终端 (Indigo)
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            background: act-term.has-hover ? HageTheme.surface-hover : transparent;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                spacing: 7px;
+                                                Text {
+                                                    text: FontAwesomeIcons.terminal;
+                                                    font-family: "Font Awesome 6 Free";
+                                                    font-weight: 900;
+                                                    color: HageTheme.accent;
+                                                    font-size: 12.5px;
+                                                    vertical-alignment: center;
+                                                }
+                                                Text {
+                                                    text: "远程终端";
+                                                    color: HageTheme.text-primary;
+                                                    font-size: 13px;
+                                                    font-weight: 500;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            act-term := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.open-device-terminal(root.active-device.device-id, "cmd"); }
+                                            }
+                                        }
+
+                                        Rectangle { width: 1px; y: 14px; height: 20px; background: HageTheme.divider; }
+
+                                        // 4. 端口映射 (Teal)
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            background: act-tun.has-hover ? HageTheme.surface-hover : transparent;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                spacing: 7px;
+                                                Text {
+                                                    text: FontAwesomeIcons.network-wired;
+                                                    font-family: "Font Awesome 6 Free";
+                                                    font-weight: 900;
+                                                    color: HageTheme.teal-text;
+                                                    font-size: 12.5px;
+                                                    vertical-alignment: center;
+                                                }
+                                                Text {
+                                                    text: "端口映射";
+                                                    color: HageTheme.text-primary;
+                                                    font-size: 13px;
+                                                    font-weight: 500;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            act-tun := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.open-device-tunnel(root.active-device.device-id); }
+                                            }
                                         }
                                     }
-                                    Text {
-                                        text: "远程终端";
-                                        color: HageTheme.text-primary;
-                                        font-size: 13px;
-                                        font-weight: 500;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                act-term := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.open-device-terminal(root.active-device.device-id, "cmd"); }
-                                }
-                            }
-
-                            // 4. 端口映射 (Teal accent)
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                height: 54px;
-                                border-radius: 12px;
-                                background: act-tun.has-hover ? HageTheme.surface-hover : HageTheme.surface;
-                                border-width: 1px;
-                                border-color: act-tun.has-hover ? HageTheme.accent-border : HageTheme.border;
-                                HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 10px;
-                                    spacing: 10px;
-                                    alignment: center;
-                                    Rectangle {
-                                        y: 12px;
-                                        width: 30px;
-                                        height: 30px;
-                                        border-radius: 9px;
-                                        background: HageTheme.teal-soft;
-                                        Text {
-                                            text: FontAwesomeIcons.arrow-up-right-from-square;
-                                            font-family: "Font Awesome 6 Free";
-                                            font-weight: 900;
-                                            color: HageTheme.teal-text;
-                                            font-size: 12.5px;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
-                                    }
-                                    Text {
-                                        text: "端口映射";
-                                        color: HageTheme.text-primary;
-                                        font-size: 13px;
-                                        font-weight: 500;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                act-tun := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.open-device-tunnel(root.active-device.device-id); }
                                 }
                             }
                         }
@@ -1727,7 +1917,7 @@ export component HageDeskStage inherits Rectangle {
                             spacing: 10px;
 
                             HorizontalLayout {
-                                height: 24px;
+                                height: 28px;
                                 Text {
                                     text: "快速启动";
                                     color: HageTheme.text-primary;
@@ -1737,26 +1927,32 @@ export component HageDeskStage inherits Rectangle {
                                     horizontal-stretch: 1;
                                 }
                                 Rectangle {
-                                    width: 78px;
+                                    width: 88px;
+                                    height: 28px;
+                                    border-radius: 8px;
+                                    background: app-mgr-t.has-hover ? HageTheme.surface-hover : HageTheme.surface-elevated;
+                                    border-width: 1px;
+                                    border-color: HageTheme.border;
                                     HorizontalLayout {
-                                        alignment: end;
+                                        alignment: center;
                                         spacing: 5px;
                                         Text {
                                             text: FontAwesomeIcons.table-cells-large;
                                             font-family: "Font Awesome 6 Free";
                                             font-weight: 900;
-                                            color: HageTheme.accent;
+                                            color: HageTheme.text-secondary;
                                             font-size: 11px;
                                             vertical-alignment: center;
                                         }
                                         Text {
                                             text: "应用管理";
-                                            color: HageTheme.text-muted;
+                                            color: HageTheme.text-secondary;
                                             font-size: 12px;
+                                            font-weight: 500;
                                             vertical-alignment: center;
                                         }
                                     }
-                                    TouchArea {
+                                    app-mgr-t := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.quick-app-modal-open = true; }
                                     }
@@ -2277,8 +2473,8 @@ export component HageDeskStage inherits Rectangle {
         }
 
         HageAccountPanel {
-            x: max(14px, parent.width - self.width - 14px);
-            y: 54px;
+            x: max(14px, parent.width - self.width - (root.windows-titlebar ? 142px : 14px));
+            y: root.caption-height + 4px;
             z: 50;
             account-username: root.account-username;
             account-role: root.account-role;

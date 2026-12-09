@@ -1,20 +1,20 @@
 {
   "zh-CN": [
-    "【全新原创蓝紫双主题】推出 HageDesk 原创「清澄浅色（Mist Light）」与「深邃星夜（Obsidian Dark）」双主题体系，支持右上角一键实时切换并跨版本持久化，主界面与所有远程窗口标题栏、弹窗同步联动变色。",
-    "【更简洁高质感工作台布局】重构主界面信息架构：顶部极简控制栏、独立设备指令头与快捷操作簇、圆角质感桌面预览卡与渐变主按钮，下方升级为独立四列 Bento 彩色工具坞（天蓝文件传输、紫罗兰观看模式、靛蓝远程终端、青绿端口映射），一眼清晰、操作顺手。",
-    "【远控窗口悬浮胶囊顶栏与诊断弹窗】全新设计的 40px 蓝紫双主题远控顶栏，显示器标签升级为垂直居中悬浮胶囊配蓝紫渐变指示条；将实时信号计时、会话保护与「工具栏」整合至右侧紧凑操作簇，并全面适配「会话保护」与「连接状态」浅/深色弹窗。",
-    "【开源合规与完整致谢】完善「关于」页面开源组件与许可证声明，完整列明 HageDesk、上游 CrossDesk、MiniRTC 及 Font Awesome Free 等第三方开源项目归属，满足自用与对外分发合规要求。"
+    "【暗/浅色顶栏完全统一】主窗口升级为一体化 46px 顶栏并同步 Windows 10/11 DWM 暗色与边框属性，暗色主题下从最顶部到底部完全一致，彻底告别顶部浅色标题栏割裂；远程窗口顶栏亦不再被系统浅色主题色覆盖。",
+    "【极简现代工作台与左侧重排】左侧栏顶部新增实时设备搜索框；左下角新增连接卡片，按操作习惯将「IP 直连」置于「desk.hage.pw」服务器入口上方；右侧工作区采用圆角抬升画布与一体化卡片底部四列工具栏。",
+    "【设备桌面壁纸同步与内置默认图】主卡片不再显示实时桌面截图预览，改为自动同步展示各设备本机桌面壁纸主题，无壁纸或纯色背景时优雅展示内置玻璃流光默认图。",
+    "【无底框「进入桌面 →」】移除按钮底框，将「进入桌面 →」直接清爽叠加于壁纸之上，并根据浅色/深色主题与壁纸明暗自适应文字可读性。"
   ],
   "zh-Hant": [
-    "【全新原創藍紫雙主題】推出 HageDesk 原創「清澄淺色（Mist Light）」與「深邃星夜（Obsidian Dark）」雙主題體系，支援右上角一鍵即時切換並跨版本持久化，主介面與所有遠端視窗標題列、彈窗同步聯動變色。",
-    "【更簡潔高質感工作台佈局】重構主介面資訊架構：頂部極簡控制列、獨立裝置指令頭與快捷操作簇、圓角質感桌面預覽卡與漸層主按鈕，下方升級為獨立四列 Bento 彩色工具塢（天藍檔案傳輸、紫羅蘭觀看模式、靛藍遠端終端、青綠連接埠映射），一目了然、操作順手。",
-    "【遠控視窗懸浮膠囊頂列與診斷彈窗】全新設計的 40px 藍紫雙主題遠控頂列，顯示器標籤升級為垂直置中懸浮膠囊配藍紫漸層指示條；將即時訊號計時、工作階段保護與「工具列」整合至右側緊湊操作簇，並全面適配「工作階段保護」與「連線狀態」淺/深色彈窗。",
-    "【開源合規與完整致謝】完善「關於」頁面開源元件與授權聲明，完整列明 HageDesk、上游 CrossDesk、MiniRTC 及 Font Awesome Free 等第三方開源專案歸屬，滿足自用與對外分發合規要求。"
+    "【暗/淺色頂列完全統一】主視窗升級為一體化 46px 頂列並同步 Windows 10/11 DWM 暗色與邊框屬性，暗色主題下從最頂部到底部完全一致，徹底告別頂部淺色標題列割裂；遠端視窗頂列亦不再被系統淺色主題色覆蓋。",
+    "【極簡現代工作台與左側重排】左側欄頂部新增即時裝置搜尋框；左下角新增連線卡片，將「IP 直連」置於「desk.hage.pw」伺服器入口上方；右側工作區採用圓角抬升畫布與一體化卡片底部四列工具列。",
+    "【裝置桌面桌布同步與內建預設圖】主卡片不再顯示即時桌面截圖預覽，改為自動同步展示各裝置本機桌面桌布主題，無桌布或純色背景時自動顯示內建玻璃流光預設圖。",
+    "【無底框「進入桌面 →」】移除按鈕底框，將「進入桌面 →」直接清爽疊加於桌布之上，並依淺色/深色主題與桌布明暗自適應文字可讀性。"
   ],
   "en-US": [
-    "[Original Indigo-Violet Dual Theme] Introduced HageDesk's original Mist Light and Obsidian Dark dual-theme palette with a one-click live theme toggle persisted across upgrades, syncing the main workspace, Windows caption chrome, and all live remote stream windows.",
-    "[Streamlined Bento Workspace] Redesigned the main workspace with a clean command header, dedicated right-aligned quick actions, a standalone rounded desktop preview card with gradient primary CTA, and a detached 4-column color-coded Bento tool dock (File Transfer, View-Only, Remote Terminal, Port Forwarding).",
-    "[Floating Capsule Stream Titlebar] Replaced the remote window top bar with a 40px light/dark themed header featuring floating capsule display tabs with an indigo-sky accent bar, a unified right-side telemetry/shield/Toolbar cluster, and themed Session Protection & Connection Telemetry popups.",
-    "[Open-Source Attribution] Expanded the About dialog license notices with explicit attribution for HageDesk, upstream CrossDesk, MiniRTC, and Font Awesome Free for clean personal and public distribution."
+    "[Unified Dark/Light Titlebar] Integrated a seamless 46px Windows titlebar into MainWindow with Windows 10/11 DWM dark-mode sync so Dark Mode stays completely dark from y=0, and prevented Windows light accent colors from overriding StreamWindow's dark bar.",
+    "[Streamlined Workspace & Sidebar Order] Added a live device search input at the top of the sidebar, moved IP Direct above desk.hage.pw inside a bottom-left connection card, and unified the hero card with an attached 4-column tool footer.",
+    "[Desktop Wallpaper Sync & Default Artwork] Replaced live desktop screenshots on device cards with each host's synced desktop wallpaper theme, falling back cleanly to the built-in glass-wave default wallpaper when unavailable.",
+    "[Borderless Enter Desktop CTA] Removed the pill box around Enter Desktop so the text renders cleanly directly over the wallpaper with adaptive light/dark legibility."
   ]
 }

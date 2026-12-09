@@ -22,6 +22,7 @@ import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { AnnouncementItem, MessagePanel, MessageStrings } from "message_panel.slint";
 import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle } from "common.slint";
 import { HageDeskStage, HageDeviceItem, HageQuickAppItem, HageTunnelItem } from "hagedesk_stage.slint";
+import { HageTheme } from "hagedesk_theme.slint";
 import "../assets/fonts/message_spacing.ttf";
 
 export struct RecentConnection {
@@ -441,12 +442,34 @@ export component MainWindow inherits Window {
     max-width: (root.gallery-mode || root.uu-mode) ? 16384px : root.minimum-window-width;
     min-height: root.minimum-window-height;
     max-height: (root.gallery-mode || root.uu-mode) ? 16384px : root.minimum-window-height;
-    no-frame: root.custom-titlebar;
-    background: root.wayland-titlebar ? transparent : white;
+    no-frame: root.custom-titlebar || root.hage-windows-titlebar;
+    background: root.wayland-titlebar ? transparent : HageTheme.shell-bg;
     default-font-size: ImGuiFontStyle.base;
 
     // HageDesk modern workspace stage (Classic View kept gated by !uu-mode)
     in-out property <bool> uu-mode: true;
+    in property <bool> hage-windows-titlebar: false;
+    in-out property <bool> hage-window-maximized: false;
+    in-out property <length> hage-caption-height: 46px;
+    out property <length> hage-caption-left-width: hage-stage.caption-left-width;
+    out property <length> hage-caption-right-width: hage-stage.caption-right-width;
+    out property <bool> hage-modal-blocking:
+        !root.show-hage-stage
+        || hage-stage.has-internal-modal
+        || root.settings-open
+        || root.about-open
+        || root.controller-panel-open
+        || root.lan-open
+        || root.update-open
+        || root.update-confirm-open
+        || root.feedback-open
+        || root.trusted-devices-open
+        || root.connection-dialog-open
+        || root.permission-dialog-open
+        || root.portable-service-dialog-open
+        || root.release-welcome-open
+        || root.hage-terminal-open
+        || root.hage-tunnel-open;
     private property <bool> show-hage-stage: !root.gallery-mode && root.uu-mode;
     private property <bool> show-classic-workbench: !root.gallery-mode && !root.uu-mode;
     in property <[HageDeviceItem]> hage-devices;
@@ -501,6 +524,8 @@ export component MainWindow inherits Window {
     callback hage-bind-self(string);
     callback hage-refresh-devices();
     callback hage-toggle-theme();
+    callback hage-search-devices(string);
+    callback hage-toggle-maximize-window();
 
     // Fixed role for this window instance; opening DeskHub creates another window.
     in property <bool> gallery-mode: false;
@@ -1602,12 +1627,17 @@ export component MainWindow inherits Window {
             z: 8;
             clicked => { root.open-gallery(); }
         }
-        if root.show-hage-stage: HageDeskStage {
+        hage-stage := HageDeskStage {
+            visible: root.show-hage-stage;
             x: 0px;
             y: 0px;
             width: parent.width;
             height: parent.height;
             z: 15;
+            app-version: root.current-version;
+            windows-titlebar: root.hage-windows-titlebar;
+            window-maximized: root.hage-window-maximized;
+            caption-height: root.hage-caption-height;
             devices: root.hage-devices;
             selected-index <=> root.hage-selected-index;
             local-id: root.local-id;
@@ -1684,6 +1714,10 @@ export component MainWindow inherits Window {
             copy-lan-address(addr) => { root.lan-copy-text(addr); }
             clear-lan-error() => { root.connection-input-error = ""; }
             toggle-theme() => { root.hage-toggle-theme(); }
+            search-devices(q) => { root.hage-search-devices(q); }
+            minimize-window() => { root.minimize-main-window(); }
+            toggle-maximize-window() => { root.hage-toggle-maximize-window(); }
+            close-window() => { root.close-main-window(); }
         }
         controlled-button := WorkbenchButton {
             visible: root.show-classic-workbench && root.controllers.length > 0;

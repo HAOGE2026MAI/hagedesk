@@ -156,7 +156,9 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
     std::cerr << "Font Awesome registration failed\n";
   }
   main->global<crossdesk::ui::HageTheme>().set_dark(dark_theme);
-  main->set_hage_account_username("haoge");
+  main->set_current_version("1.2.0");
+  main->set_hage_windows_titlebar(true);
+  main->set_hage_account_username("18353161552");
   main->set_hage_account_role("管理员");
   main->set_hage_local_host_name("YJH-工作室主机");
   main->set_hage_server_label("desk.hage.pw");
@@ -165,10 +167,33 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
   std::vector<crossdesk::ui::HageDeviceItem> devices;
   {
     crossdesk::ui::HageDeviceItem d{};
+    d.device_id = "448654326";
+    d.alias = "DESKTOP-59VJCDF";
+    d.os_type = "Windows";
+    d.gpu_name = "NVIDIA GeForce GTX 1060 6GB";
+    d.online = true;
+    d.is_favorite = false;
+    d.has_thumbnail = false;  // No wallpaper -> displays default Image 2!
+    devices.push_back(d);
+  }
+  {
+    crossdesk::ui::HageDeviceItem d{};
     d.device_id = "884920142";
-    d.alias = "G1-主力渲染站";
-    d.os_type = "Windows 11";
+    d.alias = "DESKTOP-2B8B8FA";
+    d.os_type = "Windows";
     d.gpu_name = "NVIDIA GeForce RTX 4080";
+    d.online = true;
+    d.is_favorite = true;
+    d.has_thumbnail = true;   // Simulated synced desktop wallpaper!
+    d.thumbnail = DesktopBackdrop(960, 540);
+    devices.push_back(d);
+  }
+  {
+    crossdesk::ui::HageDeviceItem d{};
+    d.device_id = "663109244";
+    d.alias = "G1-主力渲染站";
+    d.os_type = "Windows";
+    d.gpu_name = "NVIDIA GeForce RTX 4090";
     d.online = true;
     d.is_favorite = true;
     d.has_thumbnail = true;
@@ -179,44 +204,23 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
     d.session_duration = "00:14:28";
     devices.push_back(d);
   }
-  {
-    crossdesk::ui::HageDeviceItem d{};
-    d.device_id = "712039481";
-    d.alias = "S1-开发测试机";
-    d.os_type = "Windows 11";
-    d.gpu_name = "NVIDIA GeForce RTX 3060";
-    d.online = true;
-    d.is_favorite = false;
-    d.has_thumbnail = false;
-    devices.push_back(d);
-  }
-  {
-    crossdesk::ui::HageDeviceItem d{};
-    d.device_id = "663109244";
-    d.alias = "MacBook-Pro";
-    d.os_type = "macOS";
-    d.gpu_name = "Apple M3 Pro";
-    d.online = false;
-    d.is_favorite = false;
-    d.has_thumbnail = false;
-    devices.push_back(d);
-  }
   main->set_hage_devices(
       std::make_shared<slint::VectorModel<crossdesk::ui::HageDeviceItem>>(
           std::move(devices)));
   main->show();
   screen.Settle();
+  // Frame 1: Device 0 with default Image 2 wallpaper + borderless "进入桌面 →"
+  WritePpm(screen, directory + "/main-" + tag + "-default-wp.ppm");
+
+  // Click Device 1 to inspect synced desktop wallpaper + borderless "进入桌面 →"
+  screen.Click(110, 185);
+  screen.Settle();
+  WritePpm(screen, directory + "/main-" + tag + "-custom-wp.ppm");
+
+  // Click Device 2 to inspect active remote session state
+  screen.Click(110, 226);
+  screen.Settle();
   WritePpm(screen, directory + "/main-" + tag + "-active.ppm");
-
-  // Click the active session banner to inspect the expanded session details card.
-  screen.Click(500, 165);
-  screen.Settle();
-  WritePpm(screen, directory + "/main-" + tag + "-expanded.ppm");
-
-  // Click second device in left sidebar to inspect the ready-to-connect hero state.
-  screen.Click(110, 178);
-  screen.Settle();
-  WritePpm(screen, directory + "/main-" + tag + "-ready.ppm");
 }
 
 }  // namespace

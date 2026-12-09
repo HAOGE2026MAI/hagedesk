@@ -176,21 +176,6 @@ bool SupportsControlHandCursor([[maybe_unused]] const slint::Window& window) {
 #endif
 }
 
-#if _WIN32
-void ApplyWindowsMainWindowTheme(HWND window, bool dark) {
-  if (!window) return;
-  const BOOL use_dark = dark ? TRUE : FALSE;
-  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &use_dark,
-                        sizeof(use_dark));
-  const COLORREF caption = dark ? RGB(15, 18, 29) : RGB(245, 247, 252);
-  DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
-#ifdef DWMWA_TEXT_COLOR
-  const COLORREF text = dark ? RGB(241, 245, 255) : RGB(20, 23, 43);
-  DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &text, sizeof(text));
-#endif
-}
-#endif
-
 std::optional<std::string> GenerateRandomPassword(std::string_view current) {
   constexpr std::string_view alphabet =
       "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -1511,6 +1496,9 @@ struct GuiApplication::SlintUi {
   std::pair<std::string, std::string> hage_pending_quick_launch;
   std::unordered_map<std::string, std::vector<hagedesk::QuickAppEntry>> hage_local_quick_apps;
   std::unordered_set<std::string> hage_local_favorites;
+  std::unordered_map<std::string, slint::Image> hage_wallpaper_images;
+  std::unordered_map<std::string, std::chrono::steady_clock::time_point>
+      hage_wallpaper_fetched_at;
   bool file_dialog_open = false;
 #if _WIN32
   struct ReceiveFolderDialog {
@@ -2074,6 +2062,10 @@ void GuiApplication::InitializeUi() {
   ui_->main->set_hage_remember_login(hub_remember_login_);
   hage_dark_theme_ = hagedesk::LoadDarkThemePreference(local_machine_id_);
   ui_->main->global<ui::HageTheme>().set_dark(hage_dark_theme_);
+  ui_->wall->global<ui::HageTheme>().set_dark(hage_dark_theme_);
+#if _WIN32
+  ui_->main->set_hage_windows_titlebar(true);
+#endif
   BindHageDeskCallbacks();
   RestoreHubSessionAsync();
   InitializeSystemTray();
@@ -2090,8 +2082,12 @@ void GuiApplication::PresentInitialMainWindow() {
   ui_->main->show();
 #if _WIN32
   ConfigureWindowsWindowIcons(ui_->main->window().win32_hwnd());
-  ApplyWindowsMainWindowTheme(ui_->main->window().win32_hwnd(),
-                              hage_dark_theme_);
+  if (ui_->main->get_hage_windows_titlebar() &&
+      ui_->main->window().win32_hwnd() &&
+      !ConfigureWindowsMainTitlebar(ui_->main)) {
+    ui_->main->set_hage_windows_titlebar(false);
+  }
+  RefreshWindowsMainTitlebarTheme(ui_->main);
 #elif defined(__APPLE__)
   ConfigureMainWindowChrome(ui_->main->window().appkit_view());
   PrepareNativeFileDialog();
@@ -2111,7 +2107,11 @@ void GuiApplication::ShowMainWindow(const std::string& activation_token) {
 #if _WIN32
   const HWND window = ui_->main->window().win32_hwnd();
   ConfigureWindowsWindowIcons(window);
-  ApplyWindowsMainWindowTheme(window, hage_dark_theme_);
+  if (ui_->main->get_hage_windows_titlebar() && window &&
+      !ConfigureWindowsMainTitlebar(ui_->main)) {
+    ui_->main->set_hage_windows_titlebar(false);
+  }
+  RefreshWindowsMainTitlebarTheme(ui_->main);
   ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(window);
 #endif
@@ -4532,6 +4532,11 @@ void GuiApplication::SyncMainWindow() {
   SyncAnnouncements();
 #if _WIN32
   ConfigureWindowsWindowIcons(ui_->main->window().win32_hwnd());
+  if (ui_->main->get_hage_windows_titlebar() &&
+      ui_->main->window().win32_hwnd() &&
+      !ConfigureWindowsMainTitlebar(ui_->main)) {
+    ui_->main->set_hage_windows_titlebar(false);
+  }
 #endif
 #if defined(__APPLE__)
   if (ui_->main_native_titlebar_attempts > 0) {
@@ -10279,6 +10284,9 @@ void GuiApplication::LogoutHubAccountAsync() {
   hub_device_register_inflight_ = false;
   hub_registered_device_id_.clear();
   hub_registered_password_snapshot_.clear();
+  hage_uploaded_wallpaper_digest_.clear();
+  ui_->hage_wallpaper_images.clear();
+  ui_->hage_wallpaper_fetched_at.clear();
   hub_next_device_refresh_ = {};
   if (!hub_presence_ids_.empty()) {
     hub_presence_ids_.clear();
@@ -10310,9 +10318,18 @@ void GuiApplication::RefreshHubDevicesAsync(bool silent) {
   const std::string exclude_device = CompactPeerId(std::string(client_id_));
   hub_next_device_refresh_ =
       std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  // Skip re-downloading wallpapers fetched within the last 5 minutes.
+  std::unordered_set<std::string> fresh_wallpapers;
+  const auto wp_now = std::chrono::steady_clock::now();
+  for (const auto& [dev_id, fetched_at] : ui_->hage_wallpaper_fetched_at) {
+    if (wp_now - fetched_at < std::chrono::minutes(5)) {
+      fresh_wallpapers.insert(dev_id);
+    }
+  }
   auto async_state = hage_async_state_;
   GuiApplication* app = this;
-  std::thread([async_state, app, silent, exclude_machine, exclude_device]() {
+  std::thread([async_state, app, silent, exclude_machine, exclude_device,
+               fresh_wallpapers = std::move(fresh_wallpapers)]() mutable {
     if (async_state->shutting_down.load(std::memory_order_acquire)) return;
     std::string err;
     auto cli = async_state->MakeClientSnapshot();
@@ -10320,6 +10337,15 @@ void GuiApplication::RefreshHubDevicesAsync(bool silent) {
         cli.ListDevices(&err, exclude_machine, exclude_device);
     if (async_state->shutting_down.load(std::memory_order_acquire)) return;
     if (err.empty()) {
+      // Collect device IDs whose synced desktop wallpaper needs fetching.
+      std::vector<std::string> wallpaper_ids;
+      for (const auto& d : list) {
+        const std::string cid = CompactPeerId(d.device_id);
+        if (!cid.empty() && !d.thumbnail_url.empty() &&
+            !fresh_wallpapers.count(cid)) {
+          wallpaper_ids.push_back(cid);
+        }
+      }
       async_state->PostUiTask([app, list = std::move(list), silent]() mutable {
         std::vector<std::string> next_presence;
         next_presence.reserve(list.size());
@@ -10343,6 +10369,36 @@ void GuiApplication::RefreshHubDevicesAsync(bool silent) {
           app->ShowHageToast("设备列表已与账号同步");
         }
       });
+
+      // Fetch synced desktop wallpapers in background without delaying list render.
+      for (const auto& cid : wallpaper_ids) {
+        if (async_state->shutting_down.load(std::memory_order_acquire)) break;
+        auto bytes = cli.DownloadDeviceWallpaper(cid);
+        if (!bytes || bytes->empty()) {
+          async_state->PostUiTask([app, cid]() {
+            if (!app->ui_) return;
+            app->ui_->hage_wallpaper_fetched_at[cid] =
+                std::chrono::steady_clock::now();
+          });
+          continue;
+        }
+        std::vector<unsigned char> rgba;
+        int w = 0, h = 0;
+        if (Thumbnail::DecodeImageMemory(bytes->data(), bytes->size(), 960, 540,
+                                         &rgba, &w, &h) &&
+            w > 0 && h > 0) {
+          async_state->PostUiTask([app, cid, rgba = std::move(rgba), w, h]() {
+            if (!app->ui_) return;
+            slint::SharedPixelBuffer<slint::Rgba8Pixel> pixels(w, h);
+            std::memcpy(pixels.begin(), rgba.data(), rgba.size());
+            app->ui_->hage_wallpaper_images[cid] =
+                slint::Image(std::move(pixels));
+            app->ui_->hage_wallpaper_fetched_at[cid] =
+                std::chrono::steady_clock::now();
+            app->hub_devices_revision_.fetch_add(1, std::memory_order_relaxed);
+          });
+        }
+      }
     } else if (!silent) {
       async_state->PostUiTask([app, err]() {
         if (app->ui_) {
@@ -10406,8 +10462,9 @@ void GuiApplication::RegisterThisDeviceToHubAsync(const std::string& bind_code,
   }
   auto async_state = hage_async_state_;
   GuiApplication* app = this;
+  const std::string prev_wp_digest = hage_uploaded_wallpaper_digest_;
   std::thread([async_state, app, self_dev, pubkey_hex, bind_code, silent,
-               explicit_opt_in, my_id, pw_snapshot]() {
+               explicit_opt_in, my_id, pw_snapshot, prev_wp_digest]() {
     if (async_state->shutting_down.load(std::memory_order_acquire)) return;
     std::string err;
     bool excluded = false;
@@ -10415,8 +10472,20 @@ void GuiApplication::RegisterThisDeviceToHubAsync(const std::string& bind_code,
     const bool ok = cli.RegisterDevice(self_dev, pubkey_hex, bind_code, &err,
                                        explicit_opt_in, &excluded);
     if (async_state->shutting_down.load(std::memory_order_acquire)) return;
+    std::string uploaded_wp_digest;
+    if (ok && !excluded) {
+      std::vector<unsigned char> wp_jpeg;
+      std::string wp_digest;
+      if (Thumbnail::CaptureLocalDesktopWallpaperJpeg(&wp_jpeg, &wp_digest) &&
+          !wp_jpeg.empty() && wp_digest != prev_wp_digest) {
+        if (cli.UploadDeviceWallpaper(my_id, wp_jpeg)) {
+          uploaded_wp_digest = wp_digest;
+        }
+      }
+    }
+    if (async_state->shutting_down.load(std::memory_order_acquire)) return;
     async_state->PostUiTask([app, ok, excluded, err, bind_code, silent, my_id,
-                             pw_snapshot]() {
+                             pw_snapshot, uploaded_wp_digest]() {
       if (bind_code.empty()) app->hub_device_register_inflight_ = false;
       if (!app->ui_) return;
       if (ok && excluded) {
@@ -10432,6 +10501,9 @@ void GuiApplication::RegisterThisDeviceToHubAsync(const std::string& bind_code,
         app->hub_device_excluded_ = false;
         app->hub_registered_device_id_ = my_id;
         app->hub_registered_password_snapshot_ = pw_snapshot;
+        if (!uploaded_wp_digest.empty()) {
+          app->hage_uploaded_wallpaper_digest_ = uploaded_wp_digest;
+        }
         app->ui_->main->set_hage_device_bound(true);
         app->ui_->main->set_hage_device_excluded(false);
         if (!silent) {
@@ -11237,9 +11309,10 @@ void GuiApplication::BindHageDeskCallbacks() {
     }
     if (!ui_) return;
     ui_->main->global<ui::HageTheme>().set_dark(hage_dark_theme_);
+    ui_->wall->global<ui::HageTheme>().set_dark(hage_dark_theme_);
 #if _WIN32
-    ApplyWindowsMainWindowTheme(ui_->main->window().win32_hwnd(),
-                                hage_dark_theme_);
+    RefreshWindowsMainTitlebarTheme(ui_->main);
+    RefreshWindowsMainTitlebarTheme(ui_->wall);
 #endif
     for (auto& [_, view] : ui_->streams) {
       view.window->global<ui::HageTheme>().set_dark(hage_dark_theme_);
@@ -11249,6 +11322,27 @@ void GuiApplication::BindHageDeskCallbacks() {
     }
     ShowHageToast(hage_dark_theme_ ? "已切换为深邃星夜主题"
                                    : "已切换为清澄浅色主题");
+  });
+
+  main->on_hage_search_devices([this](slint::SharedString query) {
+    hage_device_search_query_ = std::string(query);
+    SyncHageDeskStage();
+  });
+
+  main->on_hage_toggle_maximize_window([this]() {
+    if (!ui_) return;
+#if _WIN32
+    const HWND hwnd = ui_->main->window().win32_hwnd();
+    if (hwnd) {
+      const bool zoomed = IsZoomed(hwnd) != FALSE;
+      ShowWindow(hwnd, zoomed ? SW_RESTORE : SW_MAXIMIZE);
+      ui_->main->set_hage_window_maximized(!zoomed);
+      return;
+    }
+#endif
+    const bool next = !ui_->main->window().is_maximized();
+    ui_->main->window().set_maximized(next);
+    ui_->main->set_hage_window_maximized(next);
   });
 
   main->on_hage_gen_bind([this]() {
@@ -11457,7 +11551,8 @@ void GuiApplication::SyncHageDeskStage() {
   sig << hub_devices_revision_.load(std::memory_order_relaxed) << '|'
       << logged_in << '|' << local_cid << '|' << local_machine_id_ << '|'
       << ui_->recent_model_signature << '|' << current_sel_idx << '|'
-      << ui_->hage_selected_device_id;
+      << ui_->hage_selected_device_id << '|' << hage_device_search_query_ << '|'
+      << ui_->hage_wallpaper_images.size();
   for (const auto& d : hub_snapshot) {
     const std::string cid = CompactPeerId(d.device_id);
     const auto ctrl = query_active_control(cid);
@@ -11485,17 +11580,37 @@ void GuiApplication::SyncHageDeskStage() {
   std::vector<ui::HageDeviceItem> merged;
   std::unordered_set<std::string> seen;
 
-  const auto lookup_thumb = [&](const std::string& dev_id, slint::Image& out_img) -> bool {
-    for (const auto& [_, rec] : recent_connections_) {
-      if (CompactPeerId(rec.remote_id) == dev_id && !rec.image_path.empty()) {
-        auto it = ui_->recent_preview_images.find(rec.image_path.string());
-        if (it != ui_->recent_preview_images.end()) {
-          out_img = it->second;
-          return true;
-        }
-      }
+  // Show ONLY the device's synced desktop wallpaper/theme (NEVER live desktop
+  // screenshots). Devices without a synced wallpaper fall back to default Image 2.
+  const auto lookup_wallpaper = [&](const std::string& dev_id,
+                                    slint::Image& out_img) -> bool {
+    auto it = ui_->hage_wallpaper_images.find(dev_id);
+    if (it != ui_->hage_wallpaper_images.end()) {
+      out_img = it->second;
+      return true;
     }
     return false;
+  };
+  const auto to_lower_ascii = [](std::string s) {
+    for (char& ch : s) {
+      if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    return s;
+  };
+  const std::string search_needle = to_lower_ascii(hage_device_search_query_);
+  const auto matches_search = [&](const std::string& id,
+                                  const std::string& alias,
+                                  const std::string& gpu) -> bool {
+    if (search_needle.empty()) return true;
+    return to_lower_ascii(alias).find(search_needle) != std::string::npos ||
+           to_lower_ascii(id).find(search_needle) != std::string::npos ||
+           to_lower_ascii(gpu).find(search_needle) != std::string::npos;
+  };
+  const auto format_os_label = [](const std::string& raw) -> std::string {
+    if (raw.empty() || raw == "windows") return "Windows";
+    if (raw == "macos") return "macOS";
+    if (raw == "linux") return "Linux";
+    return raw;
   };
 
   for (const auto& d : hub_snapshot) {
@@ -11504,17 +11619,19 @@ void GuiApplication::SyncHageDeskStage() {
     if (cid.empty() || IsSelfDevice(cid, d.machine_id) || !seen.insert(cid).second) {
       continue;
     }
+    const std::string display_alias = d.alias.empty() ? cid : d.alias;
+    if (!matches_search(cid, display_alias, d.gpu_name)) continue;
     const auto ctrl = query_active_control(cid);
     ui::HageDeviceItem item{};
     item.device_id = UiText(cid);
-    item.alias = UiText(d.alias.empty() ? cid : d.alias);
+    item.alias = UiText(display_alias);
     item.group_name = UiText(d.group_name);
-    item.os_type = UiText(d.os_type.empty() ? "windows" : d.os_type);
+    item.os_type = UiText(format_os_label(d.os_type));
     item.gpu_name = UiText(d.gpu_name);
     item.online =
         d.online || device_presence_cache_.IsOnline(cid) || ctrl.count > 0;
     item.is_favorite = d.is_favorite;
-    item.has_thumbnail = lookup_thumb(cid, item.thumbnail);
+    item.has_thumbnail = lookup_wallpaper(cid, item.thumbnail);
     item.active_sessions = ctrl.count;
     item.connected = ctrl.count > 0;
     item.view_only = ctrl.view_only;
@@ -11532,14 +11649,16 @@ void GuiApplication::SyncHageDeskStage() {
       if (!rec.controller_id.empty() || !rec.lan.address.empty()) continue;
       const std::string cid = CompactPeerId(rec.remote_id);
       if (cid.empty() || IsSelfDevice(cid) || !seen.insert(cid).second) continue;
+      const std::string display_alias = settings_.RecentConnectionDisplayName(rec);
+      if (!matches_search(cid, display_alias, "")) continue;
       const auto ctrl = query_active_control(cid);
       ui::HageDeviceItem item{};
       item.device_id = UiText(cid);
-      item.alias = UiText(settings_.RecentConnectionDisplayName(rec));
+      item.alias = UiText(display_alias);
       item.os_type = UiText(HostPlatformName(rec.platform));
       item.online = device_presence_cache_.IsOnline(cid) || ctrl.count > 0;
       item.is_favorite = ui_->hage_local_favorites.count(cid) > 0;
-      item.has_thumbnail = lookup_thumb(cid, item.thumbnail);
+      item.has_thumbnail = lookup_wallpaper(cid, item.thumbnail);
       item.active_sessions = ctrl.count;
       item.connected = ctrl.count > 0;
       item.view_only = ctrl.view_only;
@@ -11590,7 +11709,8 @@ void GuiApplication::SyncHageDeskStage() {
   final_sig << hub_devices_revision_.load(std::memory_order_relaxed) << '|'
             << logged_in << '|' << local_cid << '|' << local_machine_id_ << '|'
             << ui_->recent_model_signature << '|' << resolved_idx << '|'
-            << ui_->hage_selected_device_id;
+            << ui_->hage_selected_device_id << '|' << hage_device_search_query_
+            << '|' << ui_->hage_wallpaper_images.size();
   for (const auto& d : hub_snapshot) {
     const std::string cid = CompactPeerId(d.device_id);
     const auto ctrl = query_active_control(cid);

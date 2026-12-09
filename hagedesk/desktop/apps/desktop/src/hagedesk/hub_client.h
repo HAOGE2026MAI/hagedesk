@@ -93,6 +93,11 @@ class HubClient {
                         std::string* error_out = nullptr);
   bool TriggerWol(const std::string& device_id,
                   std::string* error_out = nullptr);
+  bool UploadDeviceWallpaper(const std::string& device_id,
+                             const std::vector<unsigned char>& jpeg_bytes,
+                             std::string* error_out = nullptr);
+  std::optional<std::vector<unsigned char>> DownloadDeviceWallpaper(
+      const std::string& device_id, std::string* error_out = nullptr);
   std::string FetchGpuBlacklistJson(std::string* error_out = nullptr);
 
   // Client-side E2E vault helpers (PBKDF2-HMAC-SHA256 + AES-256-GCM) so

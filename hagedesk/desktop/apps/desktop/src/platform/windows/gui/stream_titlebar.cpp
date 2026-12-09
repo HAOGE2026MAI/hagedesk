@@ -13,21 +13,23 @@
 
 namespace crossdesk {
 namespace {
-constexpr wchar_t kDwm[] = L"Software\\Microsoft\\Windows\\DWM";
-constexpr wchar_t kPersonalize[] =
-    L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 constexpr UINT_PTR kTitlebarSubclassId = 1;
+constexpr UINT_PTR kMainTitlebarSubclassId = 2;
 // A native non-client edge makes DWM end the caption buttons at the visible
 // border. Winit includes this extended frame style when sizing a no-frame window.
 constexpr DWORD kCaptionEdge = WS_EX_DLGMODALFRAME;
 using WeakStream = slint::ComponentWeakHandle<ui::StreamWindow>;
+using WeakMain = slint::ComponentWeakHandle<ui::MainWindow>;
 
-std::optional<DWORD> ReadSetting(const wchar_t* key, const wchar_t* name) {
-  DWORD value = 0;
-  DWORD size = sizeof(value);
-  if (RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, nullptr,
-                   &value, &size) != ERROR_SUCCESS) return std::nullopt;
-  return value;
+void ApplyImmersiveDarkMode(HWND window, bool dark) {
+  if (!window) return;
+  const BOOL use_dark = dark ? TRUE : FALSE;
+  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &use_dark,
+                        sizeof(use_dark));
+  // Fallback attribute ID for Windows 10 builds prior to 20H1 (19041).
+  constexpr DWORD kDwmwaImmersiveDarkModePre20H1 = 19;
+  DwmSetWindowAttribute(window, kDwmwaImmersiveDarkModePre20H1, &use_dark,
+                        sizeof(use_dark));
 }
 
 slint::Color ToColor(COLORREF color) {
@@ -50,7 +52,7 @@ void ApplyTitlebarTheme(HWND window, const ui::StreamWindow& stream) {
   const BOOL dark = !high_contrast &&
       stream.global<ui::HageTheme>().get_dark();
   theme.set_dark_mode(dark != FALSE);
-  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+  ApplyImmersiveDarkMode(window, dark != FALSE);
   if (high_contrast) {
     theme.set_active_background(ToColor(GetSysColor(COLOR_ACTIVECAPTION)));
     theme.set_active_text(ToColor(GetSysColor(COLOR_CAPTIONTEXT)));
@@ -62,21 +64,17 @@ void ApplyTitlebarTheme(HWND window, const ui::StreamWindow& stream) {
   }
   // HageDesk Mist Light (#eef1f8) and Obsidian Dark (#161a29) titlebar palette
   // matching HageTheme across both the main workspace and remote stream windows.
-  const COLORREF neutral = dark ? RGB(22, 26, 41) : RGB(238, 241, 248);
-  const COLORREF inactive_neutral = dark ? RGB(29, 34, 53) : RGB(244, 246, 251);
-  const auto accent = ReadSetting(kDwm, L"AccentColor");
-  const bool color_caption = ReadSetting(kDwm, L"ColorPrevalence").value_or(0) != 0;
-  const auto inactive_accent = color_caption ? ReadSetting(kDwm, L"AccentColorInactive")
-                                             : std::nullopt;
-  const COLORREF active = color_caption ? accent.value_or(neutral) : neutral;
-  const COLORREF active_text = color_caption ? CaptionText(active)
-                                             : (dark ? RGB(241, 245, 255) : RGB(20, 23, 43));
+  // Always honor HageDesk's active theme instead of letting Windows light accent
+  // color bleed into Dark Mode.
+  const COLORREF active = dark ? RGB(22, 26, 41) : RGB(238, 241, 248);
+  const COLORREF inactive = dark ? RGB(29, 34, 53) : RGB(244, 246, 251);
+  const COLORREF active_text = dark ? RGB(241, 245, 255) : RGB(20, 23, 43);
   const COLORREF muted_text = dark ? RGB(148, 163, 184) : RGB(100, 108, 138);
   const COLORREF highlight = dark ? RGB(124, 131, 255) : RGB(79, 70, 229);
   theme.set_active_background(ToColor(active));
   theme.set_active_text(ToColor(active_text));
-  theme.set_inactive_background(ToColor(inactive_accent.value_or(inactive_neutral)));
-  theme.set_inactive_text(ToColor(inactive_accent ? CaptionText(*inactive_accent) : muted_text));
+  theme.set_inactive_background(ToColor(inactive));
+  theme.set_inactive_text(ToColor(muted_text));
   theme.set_highlight(ToColor(highlight));
   theme.set_highlight_text(ToColor(CaptionText(highlight)));
 }
@@ -88,6 +86,12 @@ void ApplyCaptionColor(HWND window, const ui::StreamWindow& stream, bool active)
       RGB(background.red(), background.green(), background.blue());
   const HRESULT hr = DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &color, sizeof(color));
   (void)hr;
+#ifdef DWMWA_BORDER_COLOR
+  if (!theme.get_high_contrast()) {
+    const COLORREF border = theme.get_dark_mode() ? RGB(38, 46, 74) : RGB(214, 220, 236);
+    DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border, sizeof(border));
+  }
+#endif
   // Use Slint-drawn Windows caption buttons (outside High Contrast mode) so the
   // compact 40px HageDesk titlebar and vertically centered min/max/close buttons
   // stay seamless end-to-end on both Windows 10 and Windows 11.
@@ -336,5 +340,203 @@ void RefreshWindowsStreamTitlebarTheme(const slint::ComponentHandle<ui::StreamWi
   if (!window) return;
   ApplyTitlebarTheme(window, *stream);
   ApplyCaptionColor(window, *stream, GetActiveWindow() == window);
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
+  RedrawWindow(window, nullptr, nullptr,
+               RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW);
+}
+
+namespace {
+
+struct MainTitlebar {
+  WeakMain main;
+  bool added_edge;
+  int height = 0;
+  UINT dpi = 0;
+  DWORD frame_style = 0;
+  float scale_factor = 0.0f;
+};
+
+void ApplyMainWindowDwmTheme(HWND window, const ui::MainWindow& main) {
+  if (!window) return;
+  const bool dark = main.global<ui::HageTheme>().get_dark();
+  ApplyImmersiveDarkMode(window, dark);
+  const COLORREF caption = dark ? RGB(14, 17, 27) : RGB(245, 246, 252);
+  DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
+#ifdef DWMWA_TEXT_COLOR
+  const COLORREF text = dark ? RGB(241, 245, 255) : RGB(20, 23, 43);
+  DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &text, sizeof(text));
+#endif
+#ifdef DWMWA_BORDER_COLOR
+  const COLORREF border = dark ? RGB(38, 46, 74) : RGB(220, 225, 238);
+  DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border, sizeof(border));
+#endif
+}
+
+bool UpdateMainFrame(HWND window, const ui::MainWindow& main, MainTitlebar& bar) {
+  if (IsIconic(window)) return true;
+  main.set_hage_window_maximized(IsZoomed(window) != FALSE);
+  const DWORD style = GetWindowLongW(window, GWL_STYLE);
+  const DWORD frame_style = style & (WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZE);
+  const UINT dpi = GetDpiForWindow(window);
+  const float scale = main.window().scale_factor();
+  if (dpi == bar.dpi && frame_style == bar.frame_style &&
+      scale == bar.scale_factor) {
+    return true;
+  }
+  constexpr double kLogicalCaptionHeight = 46.0;
+  const double effective_scale = scale > 0.0f ? static_cast<double>(scale) : (dpi / 96.0);
+  const int height = static_cast<int>(std::lround(kLogicalCaptionHeight * effective_scale));
+  MARGINS margins{0, 0, 1, 0};
+  if (FAILED(DwmExtendFrameIntoClientArea(window, &margins))) return false;
+  bar.height = height;
+  bar.dpi = dpi;
+  bar.frame_style = frame_style;
+  bar.scale_factor = scale;
+  main.set_hage_caption_height(static_cast<float>(kLogicalCaptionHeight));
+  return true;
+}
+
+LRESULT MainHitTest(HWND window, const ui::MainWindow& main, const MainTitlebar& bar,
+                    LPARAM lparam) {
+  const POINT screen{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+  POINT point = screen;
+  RECT client{};
+  if (!ScreenToClient(window, &point) || !GetClientRect(window, &client) ||
+      !PtInRect(&client, point)) {
+    return HTNOWHERE;
+  }
+  if (!IsZoomed(window)) {
+    const int padding = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, bar.dpi);
+    const int x = GetSystemMetricsForDpi(SM_CXSIZEFRAME, bar.dpi) + padding;
+    const int y = GetSystemMetricsForDpi(SM_CYSIZEFRAME, bar.dpi) + padding;
+    const bool left = point.x < x;
+    const bool right = point.x >= client.right - x;
+    if (point.y < y) return left ? HTTOPLEFT : right ? HTTOPRIGHT : HTTOP;
+    if (point.y >= client.bottom - y) {
+      return left ? HTBOTTOMLEFT : right ? HTBOTTOMRIGHT : HTBOTTOM;
+    }
+    if (left) return HTLEFT;
+    if (right) return HTRIGHT;
+  }
+  if (!main.get_hage_modal_blocking() && point.y < bar.height) {
+    const float scale = main.window().scale_factor();
+    const double eff = scale > 0.0f ? static_cast<double>(scale) : (bar.dpi / 96.0);
+    const int left_end = static_cast<int>(std::ceil(main.get_hage_caption_left_width() * eff));
+    const int right_start =
+        client.right - static_cast<int>(std::ceil(main.get_hage_caption_right_width() * eff));
+    if (point.x >= left_end && point.x < right_start) {
+      return HTCAPTION;
+    }
+  }
+  return HTCLIENT;
+}
+
+LRESULT CALLBACK MainTitlebarProc(HWND window, UINT message, WPARAM wparam,
+                                  LPARAM lparam, UINT_PTR id, DWORD_PTR data) {
+  auto* bar = reinterpret_cast<MainTitlebar*>(data);
+  if (message == WM_NCDESTROY) {
+    RemoveWindowSubclass(window, MainTitlebarProc, id);
+    delete bar;
+    return DefSubclassProc(window, message, wparam, lparam);
+  }
+  if ((GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) {
+    if (message == WM_STYLECHANGING && static_cast<int>(wparam) == GWL_EXSTYLE) {
+      reinterpret_cast<STYLESTRUCT*>(lparam)->styleNew |= kCaptionEdge;
+    } else if (message == WM_NCCALCSIZE && wparam && !IsZoomed(window) && !IsIconic(window)) {
+      const LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+      RECT edge{};
+      if (AdjustForCaptionEdge(window, edge)) {
+        auto& client = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
+        client.left -= edge.left;
+        client.right -= edge.right;
+        client.bottom -= edge.bottom - edge.top;
+      }
+      return result;
+    } else if (bar->height > 0 && message == WM_NCHITTEST) {
+      if (auto main = bar->main.lock()) {
+        const auto hit = MainHitTest(window, **main, *bar, lparam);
+        if (hit != HTNOWHERE) return hit;
+      }
+      return DefSubclassProc(window, message, wparam, lparam);
+    }
+  }
+  switch (message) {
+    case WM_SIZE:
+      if (auto main = bar->main.lock()) {
+        (**main).set_hage_window_maximized(IsZoomed(window) != FALSE);
+      }
+      break;
+    case WM_SETTINGCHANGE:
+    case WM_THEMECHANGED:
+    case WM_SYSCOLORCHANGE:
+    case WM_DWMCOLORIZATIONCOLORCHANGED:
+    case WM_DWMCOMPOSITIONCHANGED:
+      if (auto main = bar->main.lock()) {
+        ApplyMainWindowDwmTheme(window, **main);
+        bar->frame_style = ~DWORD{0};
+      }
+      break;
+  }
+  return DefSubclassProc(window, message, wparam, lparam);
+}
+
+void ResetMainCaptionFrame(HWND window) {
+  DWORD_PTR data = 0;
+  if (!GetWindowSubclass(window, MainTitlebarProc, kMainTitlebarSubclassId, &data) ||
+      !RemoveWindowSubclass(window, MainTitlebarProc, kMainTitlebarSubclassId)) {
+    return;
+  }
+  std::unique_ptr<MainTitlebar> bar(reinterpret_cast<MainTitlebar*>(data));
+  if (bar->added_edge) {
+    SetWindowLongW(window, GWL_EXSTYLE, GetWindowLongW(window, GWL_EXSTYLE) & ~kCaptionEdge);
+  }
+  MARGINS reset{};
+  DwmExtendFrameIntoClientArea(window, &reset);
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
+}
+
+}  // namespace
+
+bool ConfigureWindowsMainTitlebar(const slint::ComponentHandle<ui::MainWindow>& main) {
+  const HWND window = main->window().win32_hwnd();
+  if (!window) return false;
+  DWORD_PTR data = 0;
+  if (!GetWindowSubclass(window, MainTitlebarProc, kMainTitlebarSubclassId, &data)) {
+    if (IsIconic(window) || (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
+      return true;
+    }
+    const DWORD ex_style = GetWindowLongW(window, GWL_EXSTYLE);
+    auto bar = std::make_unique<MainTitlebar>(
+        MainTitlebar{WeakMain(main), !(ex_style & kCaptionEdge)});
+    data = reinterpret_cast<DWORD_PTR>(bar.get());
+    if (!SetWindowSubclass(window, MainTitlebarProc, kMainTitlebarSubclassId, data)) {
+      return false;
+    }
+    bar.release();
+    if (!SetCaptionEdge(window, ex_style)) {
+      ResetMainCaptionFrame(window);
+      return false;
+    }
+    ApplyMainWindowDwmTheme(window, *main);
+  }
+  auto* bar = reinterpret_cast<MainTitlebar*>(data);
+  if (UpdateMainFrame(window, *main, *bar)) return true;
+  ResetMainCaptionFrame(window);
+  return false;
+}
+
+void RefreshWindowsMainTitlebarTheme(const slint::ComponentHandle<ui::MainWindow>& main) {
+  const HWND window = main->window().win32_hwnd();
+  if (!window) return;
+  ApplyMainWindowDwmTheme(window, *main);
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
+  RedrawWindow(window, nullptr, nullptr,
+               RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW);
 }
 }  // namespace crossdesk

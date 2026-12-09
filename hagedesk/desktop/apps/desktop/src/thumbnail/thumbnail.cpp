@@ -841,6 +841,144 @@ bool Thumbnail::DecodeImage(const std::filesystem::path& image_path,
   return true;
 }
 
+bool Thumbnail::DecodeImageMemory(const uint8_t* data, size_t size,
+                                  int max_width, int max_height,
+                                  std::vector<unsigned char>* rgba, int* width,
+                                  int* height) {
+  if (!data || size == 0 || size > 16 * 1024 * 1024 || !rgba || !width ||
+      !height || max_width <= 0 || max_height <= 0) {
+    return false;
+  }
+  rgba->clear();
+  *width = *height = 0;
+  int source_width = 0, source_height = 0, channels = 0;
+  const std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
+      stbi_load_from_memory(data, static_cast<int>(size), &source_width,
+                            &source_height, &channels, 4),
+      stbi_image_free);
+  if (!pixels || source_width <= 0 || source_height <= 0) {
+    return false;
+  }
+  const double scale =
+      std::min({1.0, double(max_width) / source_width,
+                double(max_height) / source_height});
+  const int output_width = std::max(1, int(std::lround(source_width * scale)));
+  const int output_height = std::max(1, int(std::lround(source_height * scale)));
+  if (output_width == source_width && output_height == source_height) {
+    rgba->assign(pixels.get(),
+                 pixels.get() + size_t(source_width) * source_height * 4);
+    *width = output_width;
+    *height = output_height;
+    return true;
+  }
+  const size_t source_area = size_t(source_width) * source_height;
+  const size_t output_area = size_t(output_width) * output_height;
+  std::vector<uint8_t> source_planes(source_area * 4);
+  std::vector<uint8_t> output_planes(output_area * 4);
+  libyuv::SplitARGBPlane(pixels.get(), source_width * 4,
+                         source_planes.data(), source_width,
+                         source_planes.data() + source_area, source_width,
+                         source_planes.data() + source_area * 2, source_width,
+                         source_planes.data() + source_area * 3, source_width,
+                         source_width, source_height);
+  for (size_t channel = 0; channel < 4; ++channel) {
+    if (libyuv::ScalePlane(source_planes.data() + source_area * channel,
+                           source_width, source_width, source_height,
+                           output_planes.data() + output_area * channel,
+                           output_width, output_width, output_height,
+                           libyuv::kFilterBox) != 0) {
+      return false;
+    }
+  }
+  rgba->resize(output_area * 4);
+  libyuv::MergeARGBPlane(output_planes.data(), output_width,
+                         output_planes.data() + output_area, output_width,
+                         output_planes.data() + output_area * 2, output_width,
+                         output_planes.data() + output_area * 3, output_width,
+                         rgba->data(), output_width * 4,
+                         output_width, output_height);
+  *width = output_width;
+  *height = output_height;
+  return true;
+}
+
+bool Thumbnail::CaptureLocalDesktopWallpaperJpeg(
+    std::vector<unsigned char>* out_jpeg, std::string* out_digest) {
+  if (!out_jpeg) return false;
+  out_jpeg->clear();
+  if (out_digest) out_digest->clear();
+
+#ifdef _WIN32
+  wchar_t wp_buf[1024] = {};
+  if (!SystemParametersInfoW(SPI_GETDESKWALLPAPER,
+                             static_cast<UINT>(std::size(wp_buf)), wp_buf, 0) ||
+      wp_buf[0] == L'\0') {
+    return false;
+  }
+
+  std::vector<std::filesystem::path> candidates;
+  candidates.emplace_back(wp_buf);
+  if (const wchar_t* appdata = _wgetenv(L"APPDATA");
+      appdata && appdata[0] != L'\0') {
+    candidates.push_back(std::filesystem::path(appdata) / L"Microsoft" /
+                         L"Windows" / L"Themes" / L"TranscodedWallpaper");
+  }
+
+  auto try_encode_path = [&](const std::filesystem::path& path) -> bool {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) return false;
+    const auto fsize = std::filesystem::file_size(path, ec);
+    if (ec || fsize == 0 || fsize > 32ULL * 1024 * 1024) return false;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    std::vector<uint8_t> raw(static_cast<size_t>(fsize));
+    if (!in.read(reinterpret_cast<char*>(raw.data()),
+                 static_cast<std::streamsize>(fsize))) {
+      return false;
+    }
+    std::vector<unsigned char> rgba;
+    int w = 0, h = 0;
+    if (!DecodeImageMemory(raw.data(), raw.size(), 960, 540, &rgba, &w, &h) ||
+        w <= 0 || h <= 0) {
+      return false;
+    }
+    // Convert RGBA to tightly packed RGB for compact JPEG encoding.
+    const size_t pixel_count = size_t(w) * size_t(h);
+    std::vector<unsigned char> rgb(pixel_count * 3);
+    for (size_t i = 0; i < pixel_count; ++i) {
+      rgb[i * 3 + 0] = rgba[i * 4 + 0];
+      rgb[i * 3 + 1] = rgba[i * 4 + 1];
+      rgb[i * 3 + 2] = rgba[i * 4 + 2];
+    }
+    auto write_cb = [](void* ctx, void* data, int size) {
+      auto* dst = static_cast<std::vector<unsigned char>*>(ctx);
+      const auto* bytes = static_cast<const unsigned char*>(data);
+      dst->insert(dst->end(), bytes, bytes + size);
+    };
+    for (int quality : {82, 68, 55}) {
+      out_jpeg->clear();
+      if (stbi_write_jpg_to_func(write_cb, out_jpeg, w, h, 3, rgb.data(),
+                                 quality) &&
+          !out_jpeg->empty() && out_jpeg->size() <= 450 * 1024) {
+        if (out_digest) {
+          *out_digest = Digest(std::string(
+              reinterpret_cast<const char*>(out_jpeg->data()),
+              out_jpeg->size()));
+        }
+        return true;
+      }
+    }
+    out_jpeg->clear();
+    return false;
+  };
+
+  for (const auto& candidate : candidates) {
+    if (try_encode_path(candidate)) return true;
+  }
+#endif
+  return false;
+}
+
 bool Thumbnail::DeleteMetadata(const std::filesystem::path& path, bool legacy_password) {
   const auto id = path.stem().string();
   RecentConnection connection;

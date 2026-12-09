@@ -100,6 +100,18 @@ class Thumbnail {
                    std::vector<unsigned char>* rgba, int* width,
                    int* height) const;
 
+  // Decode an in-memory image (JPEG/PNG/BMP) to RGBA, downscaling if larger
+  // than max_width x max_height while preserving aspect ratio.
+  static bool DecodeImageMemory(const uint8_t* data, size_t size,
+                                int max_width, int max_height,
+                                std::vector<unsigned char>* rgba, int* width,
+                                int* height);
+
+  // Capture the local user's desktop wallpaper (NOT a live screen capture)
+  // scaled to a compact JPEG (<= 450 KB) suitable for Hub device theme sync.
+  static bool CaptureLocalDesktopWallpaperJpeg(
+      std::vector<unsigned char>* out_jpeg, std::string* out_digest = nullptr);
+
   enum class PasswordEditResult { Saved, MissingFingerprint, Failed };
   PasswordEditResult EditConnectionPassword(const std::string& id, const std::string& password);
   std::string UnlockHistoryKey(const std::string& id) const;
