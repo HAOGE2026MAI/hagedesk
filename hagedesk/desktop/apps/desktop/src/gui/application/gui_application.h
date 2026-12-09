@@ -73,6 +73,8 @@ private:
                                     bool silent = false,
                                     bool explicit_opt_in = false);
   void DeleteHageDeviceAsync(const std::string& raw_device_id);
+  void RenameHageDeviceAsync(const std::string& raw_device_id,
+                             const std::string& raw_alias);
   void RestoreHubSessionAsync();
   void LogoutHubAccountAsync();
   void SaveHubSession(const std::string& hub_url, const std::string& username,

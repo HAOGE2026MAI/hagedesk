@@ -434,6 +434,7 @@ void PrepareMachineIdentityStorage(const std::filesystem::path& config_dir,
               .count());
       LOG_WARN("Portable data directory belonged to another machine; rotating local identity files");
       QuarantineForeignFile(config_dir / "trusted-devices" / "identity.json", ts);
+      QuarantineForeignFile(config_dir / "trusted-devices" / "devices.json", ts);
       for (const char* name : {"secure_cache_v3.enc", "secure_cache_v2.enc", "secure_cache.enc"}) {
         QuarantineForeignFile(cache_dir / name, ts);
       }
@@ -441,10 +442,15 @@ void PrepareMachineIdentityStorage(const std::filesystem::path& config_dir,
 
     const auto backup_dir = GetMachineIdentityBackupDir(machine_id);
     if (!backup_dir.empty() && backup_dir != config_dir && backup_dir != cache_dir) {
-      // 1. Restore Ed25519 device signing identity if absent in this install dir.
+      // 1. Restore Ed25519 device signing identity AND trusted-devices list if
+      // absent in this install dir. TrustedDevices requires devices.json
+      // alongside an initialized identity.json, otherwise it moves the restored
+      // identity to .bak-* and mints a mismatched keypair (causing signal 1008).
       const auto local_trust_dir = config_dir / "trusted-devices";
       const auto local_id_file = local_trust_dir / "identity.json";
+      const auto local_devices_file = local_trust_dir / "devices.json";
       const auto backup_id_file = backup_dir / "identity.json";
+      const auto backup_devices_file = backup_dir / "devices.json";
       if (!std::filesystem::exists(local_id_file, ec) &&
           std::filesystem::exists(backup_id_file, ec)) {
         try {
@@ -453,6 +459,17 @@ void PrepareMachineIdentityStorage(const std::filesystem::path& config_dir,
             crossdesk::private_file::EnsureDirectory(local_trust_dir, true);
             crossdesk::private_file::Write(local_id_file, text);
             OPENSSL_cleanse(text.data(), text.size());
+            if (!std::filesystem::exists(local_devices_file, ec)) {
+              std::string devices_text;
+              if (std::filesystem::exists(backup_devices_file, ec)) {
+                devices_text = crossdesk::private_file::Read(backup_devices_file);
+              }
+              if (devices_text.empty()) {
+                // Upgrade from v1.1.3-v1.1.6 backups that only mirrored identity.json.
+                devices_text = R"({"devices":[],"version":2})";
+              }
+              crossdesk::private_file::Write(local_devices_file, devices_text);
+            }
             LOG_INFO("Restored machine-persistent Ed25519 identity into current installation");
           }
         } catch (const std::exception& e) {
@@ -517,6 +534,28 @@ void BackupMachineIdentityFiles(const std::filesystem::path& config_dir,
       }
     }
 
+    const auto local_devices_file = config_dir / "trusted-devices" / "devices.json";
+    if (std::filesystem::exists(local_devices_file, ec)) {
+      try {
+        std::string text = crossdesk::private_file::Read(local_devices_file);
+        if (!text.empty()) {
+          const auto dst = backup_dir / "devices.json";
+          bool same = false;
+          if (std::filesystem::exists(dst, ec)) {
+            try {
+              same = (crossdesk::private_file::Read(dst) == text);
+            } catch (...) {
+            }
+          }
+          if (!same) {
+            crossdesk::private_file::Write(dst, text);
+          }
+        }
+      } catch (const std::exception& e) {
+        LOG_WARN("Could not mirror devices.json backup: {}", e.what());
+      }
+    }
+
     const auto local_cache = cache_dir / "secure_cache_v3.enc";
     if (std::filesystem::exists(local_cache, ec)) {
       const std::string bytes = ReadBinaryFile(local_cache, 64 * 1024);
@@ -535,6 +574,50 @@ void BackupMachineIdentityFiles(const std::filesystem::path& config_dir,
     }
   } catch (const std::exception& e) {
     LOG_WARN("BackupMachineIdentityFiles warning: {}", e.what());
+  }
+}
+
+bool LoadRememberLoginPreference(const std::string& machine_id) {
+  if (machine_id.empty()) return true;
+  try {
+    const auto backup_dir = GetMachineIdentityBackupDir(machine_id);
+    if (backup_dir.empty()) return true;
+    const auto prefs_path = backup_dir / "hub_prefs.json";
+    std::error_code ec;
+    if (!std::filesystem::exists(prefs_path, ec)) return true;
+    const std::string text = ReadSmallTextFile(prefs_path);
+    if (text.empty()) return true;
+    const auto pos = text.find("\"remember_login\"");
+    if (pos == std::string::npos) return true;
+    const auto colon = text.find(':', pos + 16);
+    if (colon == std::string::npos) return true;
+    size_t val_pos = colon + 1;
+    while (val_pos < text.size() &&
+           (text[val_pos] == ' ' || text[val_pos] == '\t' ||
+            text[val_pos] == '\r' || text[val_pos] == '\n')) {
+      ++val_pos;
+    }
+    if (text.compare(val_pos, 5, "false") == 0) return false;
+    return true;
+  } catch (...) {
+    return true;
+  }
+}
+
+bool SaveRememberLoginPreference(const std::string& machine_id,
+                                 bool remember_login) {
+  if (machine_id.empty()) return false;
+  try {
+    const auto backup_dir = GetMachineIdentityBackupDir(machine_id);
+    if (backup_dir.empty()) return false;
+    crossdesk::private_file::EnsureDirectory(backup_dir, true);
+    const std::string payload =
+        std::string("{\"remember_login\":") +
+        (remember_login ? "true" : "false") + "}\n";
+    return WriteBytesAtomically(backup_dir / "hub_prefs.json", payload);
+  } catch (const std::exception& e) {
+    LOG_WARN("SaveRememberLoginPreference warning: {}", e.what());
+    return false;
   }
 }
 

@@ -454,3 +454,81 @@ func TestDeleteDeviceExcludesSilentReRegisterUntilExplicitRebind(t *testing.T) {
 		t.Fatalf("expected 2 devices after explicit re-bind of PC-B, got %+v", listResp.Devices)
 	}
 }
+
+func TestRenameDevicePreservedAcrossSameDeviceReRegister(t *testing.T) {
+	_, handler, adminToken := newTestServer(t)
+
+	// 1. Register device with default Windows hostname.
+	regBody, _ := json.Marshal(map[string]any{
+		"device_id":      "900071800",
+		"pubkey_ed25519": "pk-rename-test",
+		"machine_id":     "m1-cccccccccccccccccccccccccccccccc",
+		"alias":          "DESKTOP-2B8B8FA",
+		"os_type":        "windows",
+		"explicit":       true,
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/devices/register", bytes.NewReader(regBody))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("initial register => %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Reject whitespace-only alias.
+	badPatch, _ := json.Marshal(map[string]any{"alias": "   "})
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPatch, "/api/v1/devices/900071800", bytes.NewReader(badPatch))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on empty alias, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Rename device to a custom UTF-8 name.
+	goodPatch, _ := json.Marshal(map[string]any{"alias": "  客厅主机 RTX3060  "})
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPatch, "/api/v1/devices/900071800", bytes.NewReader(goodPatch))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch alias => %d: %s", rec.Code, rec.Body.String())
+	}
+	var patchResp struct {
+		Device store.Device `json:"device"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &patchResp)
+	if patchResp.Device.Alias != "客厅主机 RTX3060" {
+		t.Fatalf("expected trimmed alias '客厅主机 RTX3060', got %q", patchResp.Device.Alias)
+	}
+
+	// 4. Re-register the SAME device_id with the default Windows hostname
+	//    (simulating remote PC restart or password sync) — custom alias must stick!
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/devices/register", bytes.NewReader(regBody))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("re-register same device => %d: %s", rec.Code, rec.Body.String())
+	}
+	var reRegResp struct {
+		Device store.Device `json:"device"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &reRegResp)
+	if reRegResp.Device.Alias != "客厅主机 RTX3060" {
+		t.Fatalf("re-register overwrote custom alias! got %q", reRegResp.Device.Alias)
+	}
+
+	// 5. GET /api/v1/devices must also still return the custom alias.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil)
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	handler.ServeHTTP(rec, req)
+	var listResp struct {
+		Devices []store.Device `json:"devices"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listResp)
+	if len(listResp.Devices) != 1 || listResp.Devices[0].Alias != "客厅主机 RTX3060" {
+		t.Fatalf("GET /api/v1/devices lost custom alias: %+v", listResp.Devices)
+	}
+}

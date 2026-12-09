@@ -40,6 +40,13 @@ void BackupMachineIdentityFiles(const std::filesystem::path& config_dir,
                                 const std::filesystem::path& cache_dir,
                                 const std::string& machine_id);
 
+// Loads/saves the machine-persistent "save login & auto-login" preference
+// outside the portable app directory so it survives version upgrades.
+// Defaults to true when not yet configured.
+bool LoadRememberLoginPreference(const std::string& machine_id);
+bool SaveRememberLoginPreference(const std::string& machine_id,
+                                 bool remember_login);
+
 }  // namespace hagedesk
 
 #endif

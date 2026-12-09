@@ -428,7 +428,7 @@ ON CONFLICT(device_id) DO UPDATE SET
 	owner_user_id = CASE WHEN excluded.owner_user_id != 0 THEN excluded.owner_user_id ELSE devices.owner_user_id END,
 	pubkey_ed25519 = CASE WHEN excluded.pubkey_ed25519 != '' THEN excluded.pubkey_ed25519 ELSE devices.pubkey_ed25519 END,
 	machine_id = CASE WHEN excluded.machine_id != '' THEN excluded.machine_id ELSE devices.machine_id END,
-	alias = CASE WHEN excluded.alias != '' THEN excluded.alias ELSE devices.alias END,
+	alias = CASE WHEN devices.alias != '' THEN devices.alias ELSE excluded.alias END,
 	os_type = CASE WHEN excluded.os_type != '' THEN excluded.os_type ELSE devices.os_type END,
 	os_version = CASE WHEN excluded.os_version != '' THEN excluded.os_version ELSE devices.os_version END,
 	gpu_name = CASE WHEN excluded.gpu_name != '' THEN excluded.gpu_name ELSE devices.gpu_name END,

@@ -268,8 +268,11 @@ std::string ComputeServerProfileId(const ServerProfile& profile) {
 bool ApplyServerProfile(crossdesk::ConfigCenter& config,
                         const ServerProfile& profile) {
   if (profile.signal_host.empty() || profile.signal_port <= 0) return false;
-  config.SetSelfHosted(true);
+  // SetServerEndpoint MUST precede SetSelfHosted(true): ConfigCenter rejects
+  // enabling self-hosted mode when signal_server_host_/port_ are still empty
+  // on a fresh portable installation.
   config.SetServerEndpoint(profile.signal_host, profile.signal_port);
+  config.SetSelfHosted(true);
   config.SetHubServerUrl(profile.hub_url);
   config.SetTlsCustomCaPem(profile.ca_pem);
   config.SetTlsSpkiPinSha256(profile.leaf_spki_pin_hex);

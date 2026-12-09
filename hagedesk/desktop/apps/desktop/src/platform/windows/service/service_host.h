@@ -217,8 +217,8 @@ bool SetCrossDeskServiceAutoStart(bool enabled);
 bool SetCrossDeskServiceStartType(DWORD start_type);
 bool RepairCrossDeskService(const std::wstring& binary_path);
 bool UninstallCrossDeskService();
-bool StartCrossDeskService();
-bool StartAndWaitForCrossDeskService();
+bool StartCrossDeskService(DWORD* error_out = nullptr);
+bool StartAndWaitForCrossDeskService(DWORD* error_out = nullptr);
 bool StopCrossDeskService(DWORD timeout_ms = 20000);
 std::string QueryCrossDeskService(const std::string& command,
                                   DWORD timeout_ms = 1000);

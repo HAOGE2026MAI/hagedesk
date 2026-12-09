@@ -71,16 +71,28 @@ int main() {
   }
   BackupMachineIdentityFiles(install1, install1, fake_machine_a);
 
-  // Simulate fresh reinstall on PC-A into install2 -> must restore BOTH files!
+  // Simulate fresh reinstall on PC-A into install2 (legacy backup without devices.json)
+  // -> must restore identity.json, synthesize valid v2 devices.json, and restore cache!
   PrepareMachineIdentityStorage(install2, install2, fake_machine_a);
   assert(crossdesk::private_file::Read(install2 / "trusted-devices" / "identity.json") ==
          R"({"version":1,"key":"pc-a-secret"})");
+  assert(crossdesk::private_file::Read(install2 / "trusted-devices" / "devices.json") ==
+         R"({"devices":[],"version":2})");
   {
     std::ifstream ifs(install2 / "secure_cache_v3.enc", std::ios::binary);
     std::string content;
     ifs >> content;
     assert(content == "FAKE_CACHE_PC_A");
   }
+
+  // Simulate backing up explicit devices.json and restoring into install3
+  const auto install3 = tmp_root / "install3";
+  crossdesk::private_file::Write(install1 / "trusted-devices" / "devices.json",
+                                 R"({"devices":[{"device_id":"123456789"}],"version":2})");
+  BackupMachineIdentityFiles(install1, install1, fake_machine_a);
+  PrepareMachineIdentityStorage(install3, install3, fake_machine_a);
+  assert(crossdesk::private_file::Read(install3 / "trusted-devices" / "devices.json") ==
+         R"({"devices":[{"device_id":"123456789"}],"version":2})");
 
   // Simulate copying install2 portable directory onto a DIFFERENT PC (PC-B):
   // foreign files must be quarantined so PC-B never reuses PC-A's identity!
@@ -99,6 +111,13 @@ int main() {
   PrepareMachineIdentityStorage(copied_to_b, copied_to_b, fake_machine_b);
   assert(!std::filesystem::exists(copied_to_b / "trusted-devices" / "identity.json"));
   assert(!std::filesystem::exists(copied_to_b / "secure_cache_v3.enc"));
+
+  // 5. Machine-persistent remember-login preference survives portable upgrades
+  assert(LoadRememberLoginPreference(fake_machine_a) == true);
+  assert(SaveRememberLoginPreference(fake_machine_a, false));
+  assert(LoadRememberLoginPreference(fake_machine_a) == false);
+  assert(SaveRememberLoginPreference(fake_machine_a, true));
+  assert(LoadRememberLoginPreference(fake_machine_a) == true);
 
   // Cleanup temp & backup test dirs
   std::error_code ec;

@@ -41,6 +41,7 @@ export component HageDeskStage inherits Rectangle {
     in property <string> account-username: "";
     in property <string> account-role: "";
     in property <bool> auth-busy: false;
+    in-out property <bool> remember-login: true;
     in property <bool> device-bound: false;
     in property <bool> device-excluded: false;
     in property <string> status-toast: "";
@@ -76,6 +77,9 @@ export component HageDeskStage inherits Rectangle {
     in-out property <bool> delete-confirm-open: false;
     private property <string> delete-target-id: "";
     private property <string> delete-target-name: "";
+    in-out property <bool> rename-modal-open: false;
+    private property <string> rename-target-id: "";
+    private property <string> rename-draft: "";
 
     // LAN IP direct state passed from MainWindow
     in property <bool> ip-direct-enabled: false;
@@ -113,6 +117,7 @@ export component HageDeskStage inherits Rectangle {
     callback stop-tunnel-rule(int);                  // (local_port)
     callback trigger-wol(string);                    // (device_id)
     callback toggle-favorite(string);                // (device_id)
+    callback rename-device(string, string);          // (device_id, new_alias)
     callback delete-device(string);                  // (device_id)
     callback rebind-this-device();                   // opt back in after deletion
     callback launch-quick-app(string, string);       // (device_id, command)
@@ -123,8 +128,9 @@ export component HageDeskStage inherits Rectangle {
     callback copy-machine-id();
     callback refresh-local-password();
     callback apply-server-token(string);             // (hagedesk://srv/...)
-    callback hub-login(string, string);              // (username, password)
-    callback hub-register(string, string, string);   // (username, password, invite)
+    callback hub-login(string, string, bool);        // (username, password, remember)
+    callback hub-register(string, string, string, bool); // (username, password, invite, remember)
+    callback set-remember-login(bool);
     callback hub-logout();
     callback clear-hub-feedback();
     callback generate-bind-code();
@@ -453,7 +459,8 @@ export component HageDeskStage inherits Rectangle {
 
                                 HorizontalLayout {
                                     padding-left: 12px;
-                                    padding-right: 34px;
+                                    padding-right: (dev-touch.has-hover || rename-row-touch.has-hover || del-row-touch.has-hover
+                                        || (root.nav-mode == 0 && root.selected-index == idx)) ? 58px : 12px;
                                     spacing: 8px;
 
                                     Rectangle {
@@ -501,14 +508,43 @@ export component HageDeskStage inherits Rectangle {
                                     }
                                 }
 
-                                // Subtle delete icon button on hover or active row (placed above dev-touch)
+                                // Subtle rename & delete icon buttons on hover or active row (placed above dev-touch)
+                                Rectangle {
+                                    x: parent.width - 56px;
+                                    y: 7px;
+                                    width: 24px;
+                                    height: 24px;
+                                    border-radius: 6px;
+                                    visible: dev-touch.has-hover || rename-row-touch.has-hover || del-row-touch.has-hover
+                                        || (root.nav-mode == 0 && root.selected-index == idx);
+                                    background: rename-row-touch.has-hover ? #dbeafe : transparent;
+                                    Text {
+                                        text: FontAwesomeIcons.pen;
+                                        font-family: "Font Awesome 6 Free";
+                                        font-weight: 900;
+                                        font-size: 10.5px;
+                                        color: rename-row-touch.has-hover ? #2563eb : #94a3b8;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    rename-row-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.rename-target-id = dev.device-id;
+                                            root.rename-draft = dev.alias != "" ? dev.alias : dev.device-id;
+                                            root.rename-modal-open = true;
+                                            root.device-more-open = false;
+                                        }
+                                    }
+                                }
+
                                 Rectangle {
                                     x: parent.width - 30px;
                                     y: 7px;
                                     width: 24px;
                                     height: 24px;
                                     border-radius: 6px;
-                                    visible: dev-touch.has-hover || del-row-touch.has-hover
+                                    visible: dev-touch.has-hover || rename-row-touch.has-hover || del-row-touch.has-hover
                                         || (root.nav-mode == 0 && root.selected-index == idx);
                                     background: del-row-touch.has-hover ? #fee2e2 : transparent;
                                     Text {
@@ -827,6 +863,33 @@ export component HageDeskStage inherits Rectangle {
                         vertical-alignment: center;
                     }
 
+                    // Rename device icon button
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        y: 4px;
+                        border-radius: 7px;
+                        background: hdr-rename-touch.has-hover ? #eff6ff : transparent;
+                        Text {
+                            text: FontAwesomeIcons.pen;
+                            font-family: "Font Awesome 6 Free";
+                            font-weight: 900;
+                            color: hdr-rename-touch.has-hover ? #2563eb : #64748b;
+                            font-size: 12.5px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        hdr-rename-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.rename-target-id = root.active-device.device-id;
+                                root.rename-draft = root.active-device.alias != "" ? root.active-device.alias : root.active-device.device-id;
+                                root.rename-modal-open = true;
+                                root.device-more-open = false;
+                            }
+                        }
+                    }
+
                     // More button (exact UU Remote ⋮ style)
                     Rectangle {
                         width: 28px;
@@ -899,6 +962,38 @@ export component HageDeskStage inherits Rectangle {
                             ref-t := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.refresh-hub-devices(); root.device-more-open = false; }
+                            }
+                        }
+                        Rectangle {
+                            width: 78px; height: 26px; y: 6px; border-radius: 6px;
+                            background: ren-t.has-hover ? #dbeafe : #eff6ff;
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 5px;
+                                Text {
+                                    text: FontAwesomeIcons.pen;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    color: #2563eb;
+                                    font-size: 10.5px;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "重命名";
+                                    color: #1d4ed8;
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            ren-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.rename-target-id = root.active-device.device-id;
+                                    root.rename-draft = root.active-device.alias != "" ? root.active-device.alias : root.active-device.device-id;
+                                    root.rename-modal-open = true;
+                                    root.device-more-open = false;
+                                }
                             }
                         }
                         Rectangle {
@@ -1611,6 +1706,21 @@ export component HageDeskStage inherits Rectangle {
                                     vertical-alignment: center; horizontal-stretch: 1;
                                 }
                                 Rectangle {
+                                    width: 68px; height: 32px; y: 12px; border-radius: 8px;
+                                    background: fav-ren-t.has-hover ? #dbeafe : #eff6ff;
+                                    border-width: 1px;
+                                    border-color: #bfdbfe;
+                                    Text { text: "重命名"; color: #1d4ed8; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                    fav-ren-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.rename-target-id = dev.device-id;
+                                            root.rename-draft = dev.alias != "" ? dev.alias : dev.device-id;
+                                            root.rename-modal-open = true;
+                                        }
+                                    }
+                                }
+                                Rectangle {
                                     width: 60px; height: 32px; y: 12px; border-radius: 8px;
                                     background: fav-del-t.has-hover ? #fee2e2 : #fef2f2;
                                     border-width: 1px;
@@ -1680,12 +1790,14 @@ export component HageDeskStage inherits Rectangle {
             device-bound: root.device-bound;
             device-excluded: root.device-excluded;
             auth-busy: root.auth-busy;
+            remember-login <=> root.remember-login;
             generated-bind-code: root.generated-bind-code;
             feedback: root.hub-feedback;
             feedback-is-error: root.hub-feedback-error;
             close-requested => { root.account-panel-open = false; }
-            hub-login(u, p) => { root.hub-login(u, p); }
-            hub-register(u, p, inv) => { root.hub-register(u, p, inv); }
+            hub-login(u, p, rem) => { root.hub-login(u, p, rem); }
+            hub-register(u, p, inv, rem) => { root.hub-register(u, p, inv, rem); }
+            set-remember-login(rem) => { root.set-remember-login(rem); }
             hub-logout() => { root.hub-logout(); }
             copy-machine-id() => { root.copy-machine-id(); }
             refresh-devices() => { root.refresh-hub-devices(); }
@@ -2295,6 +2407,142 @@ export component HageDeskStage inherits Rectangle {
                                 let target = root.delete-target-id;
                                 root.delete-confirm-open = false;
                                 root.delete-device(target);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== MODAL: RENAME DEVICE ====================
+    if root.rename-modal-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #0f172a55;
+        z: 65;
+
+        TouchArea {
+            clicked => { root.rename-modal-open = false; }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 48px, 420px);
+            height: 204px;
+            border-radius: 14px;
+            background: white;
+            border-width: 1px;
+            border-color: #e2e8f0;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #0f172a33;
+            drop-shadow-offset-y: 8px;
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        width: 30px;
+                        height: 30px;
+                        border-radius: 15px;
+                        background: #eff6ff;
+                        Text {
+                            text: FontAwesomeIcons.pen;
+                            font-family: "Font Awesome 6 Free";
+                            font-weight: 900;
+                            color: #2563eb;
+                            font-size: 12.5px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: "重命名设备";
+                        color: #0f172a;
+                        font-size: 16px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: ren-cls.has-hover ? #e2e8f0 : #f1f5f9;
+                        Text { text: "✕"; color: #475569; horizontal-alignment: center; vertical-alignment: center; }
+                        ren-cls := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.rename-modal-open = false; }
+                        }
+                    }
+                }
+
+                Text {
+                    text: "设备码: " + root.rename-target-id + (root.account-username != "" ? " · 重命名后将同步到账号下所有设备" : " · 仅保存为本机设备备注");
+                    color: #64748b;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+
+                LineEdit {
+                    height: 36px;
+                    placeholder-text: "请输入新的设备名称（最多 64 字）";
+                    text <=> root.rename-draft;
+                    accepted => {
+                        let target = root.rename-target-id;
+                        let name = root.rename-draft;
+                        root.rename-modal-open = false;
+                        root.rename-device(target, name);
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 78px;
+                        height: 34px;
+                        border-radius: 8px;
+                        background: ren-cancel.has-hover ? #e2e8f0 : #f1f5f9;
+                        Text {
+                            text: "取消";
+                            color: #334155;
+                            font-size: 12.5px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        ren-cancel := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.rename-modal-open = false; }
+                        }
+                    }
+                    Rectangle {
+                        width: 92px;
+                        height: 34px;
+                        border-radius: 8px;
+                        background: ren-ok.has-hover ? #1d4ed8 : #2563eb;
+                        Text {
+                            text: "保存名称";
+                            color: white;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        ren-ok := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                let target = root.rename-target-id;
+                                let name = root.rename-draft;
+                                root.rename-modal-open = false;
+                                root.rename-device(target, name);
                             }
                         }
                     }

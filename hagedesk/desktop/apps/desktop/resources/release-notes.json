@@ -1,17 +1,17 @@
 {
   "zh-CN": [
-    "【对齐 UU 远程顶部栏高度与比例】将远程控制窗口顶部栏调整为与 UU 远程一致的 40px 比例（窗口态 42px / 最大化 40px），并精调多屏标签、图标与窗口控制按钮比例。",
-    "【我的设备新增删除设备功能】在左侧「我的设备」列表、设备详情 ⋮ 操作栏及「收藏设备」中均新增删除设备入口与二次确认弹窗，可一键清理旧的失效设备或移出不想参与远控的电脑。",
-    "【移出远控防静默回流】被删除的电脑不会在后台静默重新加入账号设备列表；如需恢复参与远控，可在该电脑账号卡片中点击「重新加入」或重新登录。"
+    "【修复升级后首启卡死与重复修复服务】修复便携版升级后因密钥/配置顺序导致的首次启动信令认证失败及卡在「正在建立对等连接…」问题；为服务增加重启宽限期并消除便携目录反复误弹「修复 HageDesk 服务」弹窗与残留旧品牌文案，同时彻底修复 session_helper 管道鉴权日志刷屏。",
+    "【保存登录信息并自动登录选项】在账号登录/注册弹窗及已登录卡片新增「保存登录信息并自动登录」开关，勾选后重启或升级新版本均自动保持登录状态，取消勾选则仅当次生效并清理本地凭据。",
+    "【设备支持重命名】在左侧设备列表、设备详情标题栏、⋮ 更多菜单及收藏设备中均新增重命名入口，支持同步至账号下所有设备与远控窗口标题，且不会被主机名自动覆盖。"
   ],
   "zh-Hant": [
-    "【對齊 UU 遠端頂部欄高度與比例】將遠端控制視窗頂部欄調整為與 UU 遠端一致的 40px 比例（視窗態 42px / 最大化 40px），並精調多螢幕標籤、圖示與視窗控制按鈕比例。",
-    "【我的裝置新增刪除裝置功能】在左側「我的裝置」清單、裝置詳情 ⋮ 操作欄及「收藏裝置」中皆新增刪除裝置入口與二次確認視窗，可一鍵清理舊的失效裝置或移出不想參與遠控的電腦。",
-    "【移出遠控防靜默回流】被刪除的電腦不會在背景靜默重新加入帳號裝置清單；如需恢復參與遠控，可在該電腦帳號卡片中點擊「重新加入」或重新登入。"
+    "【修復升級後首啟卡死與重複修復服務】修復可攜版升級後因金鑰/設定順序導致的首次啟動信令認證失敗及卡在「正在建立對等連線…」問題；為服務增加重啟寬限期並消除可攜目錄反覆誤彈「修復 HageDesk 服務」彈窗與殘留舊品牌文案，同時徹底修復 session_helper 管道鑑權日誌刷屏。",
+    "【儲存登入資訊並自動登入選項】在帳號登入/註冊彈窗及已登入卡片新增「儲存登入資訊並自動登入」開關，勾選後重啟或升級新版本皆自動保持登入狀態，取消勾選則僅當次生效並清理本機憑證。",
+    "【裝置支援重新命名】在左側裝置清單、裝置詳情標題欄、⋮ 更多選單及收藏裝置中皆新增重新命名入口，支援同步至帳號下所有裝置與遠控視窗標題，且不會被主機名自動覆蓋。"
   ],
   "en-US": [
-    "[UU-Matched 40px Stream Top Bar] Adjusted the remote control window top bar height to match UU Remote's exact 40px maximized / 42px restored proportion with refined display tabs, icons, and centered caption buttons.",
-    "[Delete Device in My Devices] Added Delete Device actions (with confirmation dialog) to My Devices sidebar rows, the device detail more-actions bar, and Favorites to cleanly remove stale or unwanted PCs.",
-    "[No Silent Re-Join After Removal] Deleted devices are excluded from background auto-registration on the Hub until explicitly re-added via Re-join or re-login on that PC."
+    "[Fixed Upgrade First-Launch Hang & Spurious Service Repair] Fixed self-hosted bootstrap ordering and trusted-devices backup restore causing signal auth 1008 hangs on first launch after upgrade; added a service restart grace window, removed false Repair Service prompts on user-writable portable folders, cleaned legacy CrossDesk wording, and fixed session_helper ProcessIdToSessionId auth.",
+    "[Save Login & Auto-Login Option] Added a persistent Save Login & Auto-Login toggle in both login/register and signed-in profile cards so checked sessions survive restarts and upgrades automatically while unchecked sessions stay ephemeral.",
+    "[Device Renaming] Added device rename actions in My Devices sidebar rows, device header, more-actions drawer, and Favorites with cross-device Hub sync, stream title updates, and server-side custom alias preservation."
   ]
 }

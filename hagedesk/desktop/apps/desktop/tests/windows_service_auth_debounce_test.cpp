@@ -77,6 +77,15 @@ void TestTrustedServicePidCheck() {
           status.dwCurrentState == SERVICE_RUNNING && status.dwProcessId != 0) {
         assert(crossdesk::IsRunningTrustedServicePid(status.dwProcessId));
         assert(!crossdesk::IsRunningTrustedServicePid(status.dwProcessId + 1));
+
+        // Even if ProcessIdToSessionId fails with ERROR_ACCESS_DENIED for an
+        // unelevated caller querying the SYSTEM service, SCM PID verification
+        // must still recognize the running trusted service.
+        DWORD session_id = 0xFFFFFFFF;
+        if (!ProcessIdToSessionId(status.dwProcessId, &session_id)) {
+          assert(GetLastError() == ERROR_ACCESS_DENIED);
+          assert(crossdesk::IsRunningTrustedServicePid(status.dwProcessId));
+        }
       }
       CloseServiceHandle(service);
     }

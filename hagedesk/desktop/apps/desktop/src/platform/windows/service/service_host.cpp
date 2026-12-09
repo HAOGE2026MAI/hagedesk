@@ -45,6 +45,10 @@ constexpr wchar_t kCrossDeskClientProcessName[] = L"HageDesk.exe";
 constexpr wchar_t kLegacyCrossDeskClientProcessName[] = L"crossdesk.exe";
 constexpr DWORD kCrossDeskClientMonitorIntervalMs = 1000;
 constexpr ULONGLONG kCrossDeskClientMonitorStartupGraceMs = 5000;
+// Keep the service alive briefly across normal GUI restarts/upgrades so
+// restarting HageDesk.exe does not stop the service and trigger an elevation
+// prompt in user-writable portable folders.
+constexpr ULONGLONG kCrossDeskClientRestartGraceMs = 15000;
 constexpr ULONGLONG kSasSecureDesktopGraceMs = 15000;
 // Keep the user-desktop input helper warm across normal reading/typing pauses
 // so rapid restart churn does not contend on the single service IPC pipe.
@@ -1234,6 +1238,7 @@ void CrossDeskServiceHost::RequestStop() {
 
 void CrossDeskServiceHost::ClientProcessMonitorLoop() {
   const ULONGLONG monitor_started_at = GetTickCount64();
+  ULONGLONG client_missing_since = 0;
   uint64_t logoff_generation = unattended_logoff_generation_.load();
 
   while (stop_event_ != nullptr) {
@@ -1289,16 +1294,26 @@ void CrossDeskServiceHost::ClientProcessMonitorLoop() {
     // between console sessions or the host is retrying startup.
     if (enabled) continue;
 
-    if (GetTickCount64() - monitor_started_at <
-        kCrossDeskClientMonitorStartupGraceMs) {
+    const ULONGLONG now = GetTickCount64();
+    if (now - monitor_started_at < kCrossDeskClientMonitorStartupGraceMs) {
       continue;
     }
 
     if (HasRunningCrossDeskClientProcess()) {
+      client_missing_since = 0;
       continue;
     }
 
-    LOG_INFO("No crossdesk client process detected, stopping service");
+    if (client_missing_since == 0) {
+      client_missing_since = now;
+      continue;
+    }
+    if (now - client_missing_since < kCrossDeskClientRestartGraceMs) {
+      continue;
+    }
+
+    LOG_INFO("No crossdesk client process detected for {} ms, stopping service",
+             now - client_missing_since);
     RequestStop();
     return;
   }
@@ -3039,8 +3054,9 @@ bool RepairCrossDeskService(const std::wstring& binary_path) {
          QueryCrossDeskServiceRegistration(binary_path) == ServiceRegistrationState::current;
 }
 
-bool StartAndWaitForCrossDeskService() {
-  if (!StartCrossDeskService()) return false;
+bool StartAndWaitForCrossDeskService(DWORD* error_out) {
+  if (error_out) *error_out = ERROR_SUCCESS;
+  if (!StartCrossDeskService(error_out)) return false;
   const ULONGLONG deadline = GetTickCount64() + 10000;
   while (GetTickCount64() < deadline) {
     const auto response = Json::parse(QueryCrossDeskService("ping", 500),
@@ -3051,14 +3067,18 @@ bool StartAndWaitForCrossDeskService() {
     }
     Sleep(100);
   }
+  if (error_out) *error_out = ERROR_TIMEOUT;
   LOG_ERROR("Windows service did not become ready");
   return false;
 }
 
-bool StartCrossDeskService() {
+bool StartCrossDeskService(DWORD* error_out) {
+  if (error_out) *error_out = ERROR_SUCCESS;
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (manager == nullptr) {
-    LOG_ERROR("OpenSCManagerW failed, error={}", GetLastError());
+    const DWORD error = GetLastError();
+    if (error_out) *error_out = error;
+    LOG_ERROR("OpenSCManagerW failed, error={}", error);
     return false;
   }
 
@@ -3066,6 +3086,7 @@ bool StartCrossDeskService() {
       OpenServiceW(manager, kCrossDeskServiceName, SERVICE_START);
   if (service == nullptr) {
     DWORD error = GetLastError();
+    if (error_out) *error_out = error;
     if (error != ERROR_SERVICE_DOES_NOT_EXIST) {
       LOG_ERROR("OpenServiceW failed, error={}", error);
     }
@@ -3076,6 +3097,7 @@ bool StartCrossDeskService() {
   bool success = StartServiceW(service, 0, nullptr) != FALSE;
   DWORD error = success ? ERROR_SUCCESS : GetLastError();
   if (!success && error != ERROR_SERVICE_ALREADY_RUNNING) {
+    if (error_out) *error_out = error;
     LOG_ERROR("StartServiceW failed, error={}", error);
   }
 

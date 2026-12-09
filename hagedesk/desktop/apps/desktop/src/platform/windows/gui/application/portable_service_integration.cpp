@@ -112,10 +112,25 @@ void GuiApplication::CheckPortableWindowsService() {
                                             nullptr, false);
     const bool ready = ping.is_object() && ping.value("ok", false) &&
                        ping.value("reply", std::string{}) == "pong";
-    if (!ready && !StartAndWaitForCrossDeskService()) {
-      LOG_WARN("Portable Windows service is registered to current binary but failed to start; prompting repair");
-      portable_service_installed_ = false;
-      portable_service_needs_repair_ = true;
+    DWORD start_error = ERROR_SUCCESS;
+    if (!ready && !StartAndWaitForCrossDeskService(&start_error)) {
+      if (start_error == ERROR_ACCESS_DENIED) {
+        // User-writable portable folders intentionally withhold non-admin
+        // SERVICE_START to prevent LPE. The service registration is valid and
+        // points to this binary, so do not nag with a false "Repair" modal on
+        // every restart; users can still start/repair it from Settings.
+        LOG_INFO(
+            "Portable Windows service is registered to current binary but "
+            "requires elevation to start (user-writable folder); skipping "
+            "repair prompt");
+      } else {
+        LOG_WARN(
+            "Portable Windows service is registered to current binary but "
+            "failed to start (error={}); prompting repair",
+            start_error);
+        portable_service_installed_ = false;
+        portable_service_needs_repair_ = true;
+      }
     }
   }
   if (registration == ServiceRegistrationState::query_failed) {

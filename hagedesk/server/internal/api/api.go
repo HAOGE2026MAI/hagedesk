@@ -899,6 +899,17 @@ func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request, u *st
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
+	if req.Alias != nil {
+		trimmed := strings.TrimSpace(*req.Alias)
+		if trimmed == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "alias cannot be empty"})
+			return
+		}
+		if runes := []rune(trimmed); len(runes) > 64 {
+			trimmed = string(runes[:64])
+		}
+		req.Alias = &trimmed
+	}
 	if err := s.Store.UpdateDeviceMeta(id, req.Alias, req.GroupName, req.IsFavorite, req.QuickApps); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

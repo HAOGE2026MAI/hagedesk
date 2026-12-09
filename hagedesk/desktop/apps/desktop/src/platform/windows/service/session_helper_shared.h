@@ -147,7 +147,21 @@ inline bool VerifyTrustedPipeClient(
   if (!GetNamedPipeClientProcessId(pipe, &id.pid) || id.pid == 0) {
     return commit(false);
   }
-  if (!ProcessIdToSessionId(id.pid, &id.session_id)) return commit(false);
+  if (!ProcessIdToSessionId(id.pid, &id.session_id)) {
+    const DWORD err = GetLastError();
+    // Standard-user pipe servers (e.g. session helper) may get
+    // ERROR_ACCESS_DENIED from ProcessIdToSessionId() when querying a
+    // LocalSystem service process in Session 0. Fall back to kernel/SCM-
+    // verified running service PID matching when explicitly allowed.
+    if (allow_system_without_open_process && err == ERROR_ACCESS_DENIED &&
+        IsRunningTrustedServicePid(id.pid)) {
+      id.session_id = 0;
+      id.is_system = true;
+      id.is_service_binary = true;
+      return commit(true);
+    }
+    return commit(false);
+  }
 
   auto is_token_system = [](HANDLE token) -> bool {
     if (!token) return false;

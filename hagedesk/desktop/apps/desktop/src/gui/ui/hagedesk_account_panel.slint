@@ -16,10 +16,12 @@ export component HageAccountPanel inherits Rectangle {
     in property <string> generated-bind-code: "";
     in property <string> feedback: "";
     in property <bool> feedback-is-error: false;
+    in-out property <bool> remember-login: true;
 
     callback close-requested();
-    callback hub-login(string, string);
-    callback hub-register(string, string, string);
+    callback hub-login(string, string, bool);
+    callback hub-register(string, string, string, bool);
+    callback set-remember-login(bool);
     callback hub-logout();
     callback copy-machine-id();
     callback refresh-devices();
@@ -279,6 +281,43 @@ export component HageAccountPanel inherits Rectangle {
                                 font-size: 11.5px;
                                 font-weight: 600;
                                 vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: #e6ebf2; }
+
+                        // Auto-login persistence toggle (survives restarts & upgrades)
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: "保存登录并自动登录";
+                                color: #334155;
+                                font-size: 11.5px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Rectangle {
+                                width: 34px;
+                                height: 18px;
+                                border-radius: 9px;
+                                background: root.remember-login ? #2563eb : #cbd5e1;
+                                animate background { duration: 140ms; }
+                                Rectangle {
+                                    x: root.remember-login ? 18px : 2px;
+                                    y: 2px;
+                                    width: 14px;
+                                    height: 14px;
+                                    border-radius: 7px;
+                                    background: white;
+                                    animate x { duration: 140ms; }
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.remember-login = !root.remember-login;
+                                        root.set-remember-login(root.remember-login);
+                                    }
+                                }
                             }
                         }
                     }
@@ -558,7 +597,7 @@ export component HageAccountPanel inherits Rectangle {
                     text <=> root.login-pass-draft;
                     accepted => {
                         if !root.auth-busy && !root.register-tab {
-                            root.hub-login(root.login-user-draft, root.login-pass-draft);
+                            root.hub-login(root.login-user-draft, root.login-pass-draft, root.remember-login);
                         }
                     }
                 }
@@ -570,7 +609,49 @@ export component HageAccountPanel inherits Rectangle {
                     text <=> root.login-invite-draft;
                     accepted => {
                         if !root.auth-busy {
-                            root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft);
+                            root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft, root.remember-login);
+                        }
+                    }
+                }
+
+                // Remember credentials & auto-login checkbox (persists across upgrades)
+                Rectangle {
+                    height: 24px;
+                    background: transparent;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Rectangle {
+                            y: 4px;
+                            width: 16px;
+                            height: 16px;
+                            border-radius: 4px;
+                            background: root.remember-login ? #2563eb : white;
+                            border-width: 1.5px;
+                            border-color: root.remember-login ? #2563eb : #94a3b8;
+                            if root.remember-login: Text {
+                                text: FontAwesomeIcons.check;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                font-size: 10px;
+                                color: white;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            text: "保存登录信息并自动登录（升级重启免登录）";
+                            color: #475569;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea {
+                        enabled: !root.auth-busy;
+                        mouse-cursor: root.auth-busy ? MouseCursor.default : MouseCursor.pointer;
+                        clicked => {
+                            root.remember-login = !root.remember-login;
+                            root.set-remember-login(root.remember-login);
                         }
                     }
                 }
@@ -597,9 +678,9 @@ export component HageAccountPanel inherits Rectangle {
                         mouse-cursor: root.auth-busy ? MouseCursor.default : MouseCursor.pointer;
                         clicked => {
                             if root.register-tab {
-                                root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft);
+                                root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft, root.remember-login);
                             } else {
-                                root.hub-login(root.login-user-draft, root.login-pass-draft);
+                                root.hub-login(root.login-user-draft, root.login-pass-draft, root.remember-login);
                             }
                         }
                     }
