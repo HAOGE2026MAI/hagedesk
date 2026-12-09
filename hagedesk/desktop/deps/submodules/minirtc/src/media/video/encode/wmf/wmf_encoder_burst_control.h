@@ -316,6 +316,23 @@ struct WmfScreenQualityPolicy {
     return 0;
   }
 
+  // Bound NVIDIA H.264 WMF MFT max QP on desktop screen content at 43 so
+  // low-bitrate TURN relay startups cannot crush IDR frames to QP 48-51 and
+  // bake magenta/cyan chroma quantization bias into static white UI panels,
+  // while keeping CBR headroom for constrained TURN links. HEVC exhibits zero
+  // white-panel chroma drift under unconstrained CBR and stays uncapped (0).
+  static constexpr uint32_t kNvidiaMftScreenMaxQp = 43;
+
+  static uint32_t SelectMaxQp(bool allow_tuning, bool screen_content,
+                              bool quick_sync_desktop, bool is_nvidia_mft,
+                              bool is_h264, bool /*is_h265*/) {
+    if (!allow_tuning || !screen_content || quick_sync_desktop ||
+        !is_nvidia_mft || !is_h264) {
+      return 0;
+    }
+    return kNvidiaMftScreenMaxQp;
+  }
+
   static int EffectiveGopSize(int configured_key_frame_interval,
                               bool screen_content) {
     if (configured_key_frame_interval <= 0)

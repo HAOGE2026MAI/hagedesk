@@ -2711,6 +2711,7 @@ void IceTransportController::SetRelayPath(bool relay_path,
                                 std::memory_order_release);
   const int prev_relay_state =
       relay_path_state_.exchange(relay_path ? 1 : 0, std::memory_order_acq_rel);
+  const bool upgraded_from_relay = (prev_relay_state == 1 && !relay_path);
   if (prev_relay_state != (relay_path ? 1 : 0)) {
     // Seed the initial media bitrate synchronously on path selection so a
     // lazily created first video encoder does not race ahead of task_queue_cc_
@@ -2744,7 +2745,8 @@ void IceTransportController::SetRelayPath(bool relay_path,
   route.local = route.local.CreateWithTurn(relay_path);
   const uint64_t route_id = transport_feedback_adapter_.SetNetworkRoute(route);
   task_queue_cc_->PostTask(
-      [this, relay_path, normalized_host_direct, route_id] {
+      [this, relay_path, normalized_host_direct, route_id,
+       upgraded_from_relay] {
         if (!controller_) return;
         cc_route_id_ = route_id;
         ResetFecAdaptation(false);
@@ -2763,6 +2765,13 @@ void IceTransportController::SetRelayPath(bool relay_path,
         ApplyBitrateCeiling();
         PostUpdates(controller_->SetRelayPath(relay_path, now, true,
                                               normalized_host_direct));
+        if (upgraded_from_relay) {
+          // Flush any low-bitrate relay reference picture (such as high-QP
+          // chroma artifacts on static white areas) right after direct P2P
+          // target bitrate takes effect.
+          LOG_INFO("Requesting clean IDR refresh after relay -> P2P upgrade");
+          FullIntraRequestAllVideoStreams();
+        }
       });
 }
 

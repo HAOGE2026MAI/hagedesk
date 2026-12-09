@@ -1118,6 +1118,7 @@ export component MainWindow inherits Window {
     }
     in-out property <bool> about-open: false;
     in-out property <AboutPage> about-page: overview;
+    private property <bool> about-return-to-settings: false;
     private property <length> about-scroll-y: 0px;
     in-out property <int> about-component-index: 0;
     in property <[AboutComponent]> about-components;
@@ -1136,6 +1137,13 @@ export component MainWindow inherits Window {
     function about-back() {
         if root.about-page == AboutPage.document { root.about-page = AboutPage.component; }
         else if root.about-page == AboutPage.component && root.about-component-index != 0 { root.about-page = AboutPage.components; }
+        else if root.about-return-to-settings {
+            root.about-return-to-settings = false;
+            root.about-open = false;
+            root.about-page = AboutPage.overview;
+            root.settings-tab = 2;
+            root.settings-open = true;
+        }
         else { root.about-page = AboutPage.overview; }
     }
     in property <bool> release-welcome-pending: false;
@@ -1706,7 +1714,11 @@ export component MainWindow inherits Window {
             refresh-hub-devices() => { root.hage-refresh-devices(); }
             open-all-devices-wall() => { root.open-gallery(); }
             open-settings() => { root.settings-open = true; }
-            open-about() => { root.about-open = true; }
+            open-about() => {
+                root.about-return-to-settings = false;
+                root.about-page = AboutPage.overview;
+                root.about-open = true;
+            }
             open-controllers() => { root.controller-panel-open = true; }
             connect-lan-endpoint(addr) => {
                 root.connection-input-error = "";
@@ -3654,10 +3666,10 @@ export component MainWindow inherits Window {
                     background: HageTheme.dark ? #00000040 : #0f172a12;
                 }
 
-                // Sliding 3D Liquid Glass active capsule
+                // Sliding 3D Liquid Glass active capsule (3 tabs: 常规 / 设备墙 / 关于)
                 Rectangle {
-                    x: root.settings-tab == 1 ? parent.width / 2 + 1px : 3px;
-                    y: 3px; width: (parent.width - 8px) / 2; height: parent.height - 6px;
+                    x: 3px + root.settings-tab * ((parent.width - 10px) / 3 + 2px);
+                    y: 3px; width: (parent.width - 10px) / 3; height: parent.height - 6px;
                     border-radius: 8.5px;
                     background: transparent;
                     drop-shadow-blur: 10px;
@@ -3682,9 +3694,9 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                for label[index] in [GalleryStrings.texts[113], GalleryStrings.texts[54]]: Rectangle {
-                    x: index == 1 ? parent.width / 2 + 1px : 3px;
-                    y: 3px; width: (parent.width - 8px) / 2; height: parent.height - 6px;
+                for label[index] in [GalleryStrings.texts[113], GalleryStrings.texts[54], UiStrings.about]: Rectangle {
+                    x: 3px + index * ((parent.width - 10px) / 3 + 2px);
+                    y: 3px; width: (parent.width - 10px) / 3; height: parent.height - 6px;
                     accessible-role: button; accessible-label: label;
                     accessible-action-default => { tab-touch.clicked(); }
                     Text {
@@ -3984,6 +3996,150 @@ export component MainWindow inherits Window {
                 bandwidth-index <=> root.gallery-bandwidth-draft;
                 error: root.gallery-settings-error;
             }
+            if root.settings-tab == 2: settings-about-scroll := ScrollView {
+                x: settings-dialog.content-inset; y: 108px;
+                width: parent.width - 2 * settings-dialog.content-inset
+                    + settings-dialog.scrollbar-gutter;
+                height: max(0px, parent.height - 174px - settings-dialog.error-space);
+                content-width: self.visible-width;
+                content-height: settings-about-content.preferred-height;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: as-needed;
+                Rectangle {
+                    x: 0px; y: 0px;
+                    width: settings-about-scroll.content-width;
+                    height: settings-about-scroll.content-height;
+                    settings-about-content := VerticalLayout {
+                        padding: 0px;
+                        padding-right: settings-dialog.scrollbar-gutter;
+                        spacing: 12px;
+
+                        // Product identity card
+                        FlatSurface {
+                            height: set-prod-row.preferred-height + 20px;
+                            background: WorkbenchStyle.surface;
+                            border-radius: UiRadius.surface;
+                            outline-color: HageTheme.frosted-border;
+                            set-prod-row := HorizontalLayout {
+                                x: 12px; y: 10px; width: parent.width - 24px;
+                                height: self.preferred-height; spacing: 12px;
+                                Image {
+                                    width: 36px; height: 36px;
+                                    source: @image-url("icons/hagedesk-mark.svg");
+                                    image-fit: contain;
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        Text {
+                                            text: "HageDesk"; font-size: 15px; font-weight: 700;
+                                            color: HageTheme.text-primary; vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            y: 2px;
+                                            height: 18px;
+                                            width: set-ver-lbl.preferred-width + 12px;
+                                            border-radius: 9px;
+                                            background: HageTheme.accent-soft;
+                                            set-ver-lbl := Text {
+                                                text: "v" + root.current-version;
+                                                color: HageTheme.accent-text;
+                                                font-size: 10.5px; font-weight: 600;
+                                                horizontal-alignment: center; vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: "低延迟跨平台远程桌面与设备协同";
+                                        color: HageTheme.text-muted; font-size: 11px;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Basic software information rows
+                        FlatSurface {
+                            height: set-info-col.preferred-height + 20px;
+                            background: WorkbenchStyle.surface;
+                            border-radius: UiRadius.control;
+                            outline-color: HageTheme.frosted-border;
+                            set-info-col := VerticalLayout {
+                                x: 14px; y: 10px; width: parent.width - 28px;
+                                height: self.preferred-height; spacing: 8px;
+                                HorizontalLayout {
+                                    Text { text: "当前版本"; color: HageTheme.text-muted; font-size: 12px; horizontal-stretch: 1; }
+                                    Text { text: "v" + root.current-version; color: HageTheme.text-primary; font-size: 12px; font-weight: 600; }
+                                }
+                                SurfaceSeparator { height: 1px; outline-color: UiSurface.separator; }
+                                HorizontalLayout {
+                                    Text { text: "开源协议"; color: HageTheme.text-muted; font-size: 12px; horizontal-stretch: 1; }
+                                    Text { text: "GNU AGPL-3.0"; color: HageTheme.text-primary; font-size: 12px; font-weight: 500; }
+                                }
+                                SurfaceSeparator { height: 1px; outline-color: UiSurface.separator; }
+                                HorizontalLayout {
+                                    Text { text: "服务节点"; color: HageTheme.text-muted; font-size: 12px; horizontal-stretch: 1; }
+                                    Text { text: root.hage-server-label != "" ? root.hage-server-label : "desk.hage.pw"; color: HageTheme.text-primary; font-size: 12px; font-weight: 500; }
+                                }
+                                SurfaceSeparator { height: 1px; outline-color: UiSurface.separator; }
+                                Text { text: UiStrings.copyright; color: HageTheme.text-muted; font-size: 11px; wrap: word-wrap; }
+                                Text { text: UiStrings.license; color: HageTheme.text-muted; font-size: 11px; wrap: word-wrap; }
+                            }
+                        }
+
+                        // Compliance, changelog & open-source notices
+                        AboutNavigationGroup {
+                            AboutNavigationRow {
+                                grouped: true;
+                                title: UiStrings.release-notes;
+                                detail: "v" + root.current-version;
+                                clicked => {
+                                    root.settings-open = false;
+                                    root.release-welcome-open = true;
+                                }
+                            }
+                            AboutRowSeparator { }
+                            AboutNavigationRow {
+                                grouped: true;
+                                title: AboutStrings.software-license;
+                                detail: "AGPL v3";
+                                clicked => {
+                                    root.settings-open = false;
+                                    root.about-return-to-settings = true;
+                                    root.about-component-index = 0;
+                                    root.about-page = AboutPage.component;
+                                    root.about-open = true;
+                                }
+                            }
+                            AboutRowSeparator { }
+                            AboutNavigationRow {
+                                grouped: true;
+                                title: AboutStrings.components;
+                                clicked => {
+                                    root.settings-open = false;
+                                    root.about-return-to-settings = true;
+                                    root.about-page = AboutPage.components;
+                                    root.about-open = true;
+                                }
+                            }
+                            AboutRowSeparator { }
+                            AboutNavigationRow {
+                                grouped: true;
+                                title: AboutStrings.source;
+                                clicked => {
+                                    root.settings-open = false;
+                                    root.about-return-to-settings = true;
+                                    root.about-page = AboutPage.source;
+                                    root.about-open = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             settings-error := Text {
                 visible: root.settings-save-error != "";
                 x: settings-dialog.content-inset; y: parent.height - 68px - self.height;
@@ -4245,13 +4401,13 @@ export component MainWindow inherits Window {
                                     height: 6px;
                                     y: 7px;
                                     border-radius: 3px;
-                                    background: #2563eb;
+                                    background: HageTheme.accent;
                                 }
 
                                 Text {
                                     horizontal-stretch: 1;
                                     text: note;
-                                    color: #1e293b;
+                                    color: HageTheme.text-primary;
                                     font-size: 13px;
                                     wrap: word-wrap;
                                 }
@@ -4324,9 +4480,9 @@ export component MainWindow inherits Window {
             width: parent.dialog-width;
             // The overlay excludes any custom titlebar on every platform.
             min-height: 0px; max-height: parent.height - 32px;
-            // Keep the dialog stable as update status and release details change.
-            height: parent.dialog-height;
-            title: UiStrings.about;
+            // Compact, focused version & upgrade dialog (opened from main window's 检查更新)
+            height: min(370px, parent.height - 32px);
+            title: UiStrings.check-for-updates;
             close-label: MessageStrings.close;
             close => { root.about-open = false; }
 
@@ -4346,7 +4502,7 @@ export component MainWindow inherits Window {
                     min-width: 0px;
                     width: about-scroll.width; height: self.preferred-height;
                     // Keep the expanding scrollbar outside the content.
-                    padding: 0px; padding-right: 22px; spacing: 16px;
+                    padding: 0px; padding-right: 22px; spacing: 14px;
                     FlatSurface {
                         height: product-info.preferred-height + 16px;
                         background: WorkbenchStyle.surface;
@@ -4357,7 +4513,7 @@ export component MainWindow inherits Window {
                             height: self.preferred-height; spacing: 10px;
                             Image {
                                 width: 32px; height: 32px;
-                                source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+                                source: @image-url("icons/hagedesk-mark.svg");
                                 image-fit: contain;
                             }
                             Text {
@@ -4403,36 +4559,12 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    VerticalLayout {
-                        spacing: 5px;
-                        Text { text: UiStrings.copyright; color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap; }
-                        Text { text: UiStrings.license; color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap; }
-                    }
                     AboutNavigationGroup {
                         AboutNavigationRow {
                             grouped: true;
                             title: UiStrings.release-notes;
                             detail: "v" + root.current-version;
                             clicked => { root.about-open = false; root.release-welcome-open = true; }
-                        }
-                        AboutRowSeparator { }
-                        AboutNavigationRow {
-                            grouped: true;
-                            title: AboutStrings.software-license;
-                            detail: "AGPL v3";
-                            clicked => { root.about-component-index = 0; root.about-page = AboutPage.component; }
-                        }
-                        AboutRowSeparator { }
-                        AboutNavigationRow {
-                            grouped: true;
-                            title: AboutStrings.components;
-                            clicked => { root.about-page = AboutPage.components; }
-                        }
-                        AboutRowSeparator { }
-                        AboutNavigationRow {
-                            grouped: true;
-                            title: AboutStrings.source;
-                            clicked => { root.about-page = AboutPage.source; }
                         }
                     }
                 }

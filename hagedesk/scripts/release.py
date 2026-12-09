@@ -93,8 +93,8 @@ CARRIED = ["usbmmidd_v2", "hagedesk.server.json"]
 README_TEMPLATE = """# HageDesk v{version} (Windows x64 便携绿色版)
 
 1. 直接双击 `HageDesk.exe` 即可运行（已内置 `hagedesk.server.json` 零配置指向 `desk.hage.pw`，免填 IP/端口/证书）。
-2. 点击右上角「关于/更新」可查看本版本「更新日志」或点击「检查更新」获取最新版本。
-3. 如需连接到其他人的自建 HageDesk 服务器，点击右上角服务器胶囊粘贴对方的 `hagedesk://srv/...` 配置口令即可一键切换。
+2. 点击右上角「检查更新」可查看当前版本、检查与安装最新版本或阅读「更新日志」；软件基本信息与开源许可见左下角「设置 → 关于」。
+3. 如需连接到其他人的自建 HageDesk 服务器，点击左下角「服务器: desk.hage.pw」粘贴对方的 `hagedesk://srv/...` 配置口令即可一键切换。
 4. 完整版本变更记录见同目录 `CHANGELOG.md`。
 5. 开源协议：GNU AGPL-3.0
 """
@@ -178,6 +178,33 @@ def check_portable_conf() -> bool:
     return bool(re.search(r"CROSSDESK_PORTABLE\s*=\s*true", text))
 
 
+def check_cuda_conf() -> bool:
+    if not XMAKE_CONF.is_file():
+        return False
+    text = XMAKE_CONF.read_text(encoding="utf-8", errors="replace")
+    return bool(re.search(r"USE_CUDA\s*=\s*true", text))
+
+
+def resolve_cuda_dir() -> Path:
+    candidates: list[Path] = []
+    for env_key in ("CUDA_DIR", "CUDA_PATH", "CUDA_HOME"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            candidates.append(Path(val))
+    candidates.append(Path.home() / ".hagedesk-sdk" / "cuda")
+    toolkit_root = Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA")
+    if toolkit_root.is_dir():
+        candidates.extend(sorted(toolkit_root.iterdir(), reverse=True))
+    for cand in candidates:
+        if (cand / "include" / "cuda.h").is_file():
+            return cand
+    raise SystemExit(
+        "ABORT: CUDA headers (include/cuda.h) not found! Set CUDA_DIR/CUDA_PATH "
+        "or provision headers into ~/.hagedesk-sdk/cuda/include/cuda.h so "
+        "Direct NVENC/NVDEC (--USE_CUDA=y) can be built."
+    )
+
+
 def read_pe_file_version(path: Path) -> str:
     ps = f'(Get-Item -LiteralPath "{path}").VersionInfo.FileVersion'
     out = subprocess.check_output(
@@ -199,6 +226,7 @@ def cmd_status(_args: argparse.Namespace) -> None:
     print(f"local version.json  : v{pub_ver}")
     print(f"next version (满10进1): v{bump_base10(opt_ver)}")
     print(f"xmake portable flag : {'true (OK)' if check_portable_conf() else 'FALSE (run build to fix!)'}")
+    print(f"xmake USE_CUDA flag : {'true (OK)' if check_cuda_conf() else 'FALSE (run build to enable NVENC/NVDEC!)'}")
 
 
 def cmd_next_version(args: argparse.Namespace) -> None:
@@ -217,7 +245,12 @@ def cmd_build(args: argparse.Namespace) -> None:
         write_options_version(version)
         print(f"synced {OPTIONS_LUA} -> {version}")
 
-    # Always force CROSSDESK_PORTABLE=y so portable mode can never regress again.
+    cuda_dir = resolve_cuda_dir()
+    print(f"using CUDA headers  : {cuda_dir}")
+
+    # Always force CROSSDESK_PORTABLE=y and USE_CUDA=y (matching upstream
+    # CrossDesk Windows x64 CI: Direct NVENC/NVDEC dynamically loaded at
+    # runtime with graceful fallback to WMF/D3D11VA on non-NVIDIA GPUs).
     run_cmd(
         [
             "xmake",
@@ -226,12 +259,16 @@ def cmd_build(args: argparse.Namespace) -> None:
             "release",
             f"--CROSSDESK_VERSION={version}",
             "--CROSSDESK_PORTABLE=y",
+            "--USE_CUDA=y",
+            f"--CUDA_DIR={cuda_dir}",
             "-y",
         ],
         cwd=DESKTOP,
     )
     if not check_portable_conf():
         raise SystemExit("ABORT: xmake.conf does not have CROSSDESK_PORTABLE = true!")
+    if not check_cuda_conf():
+        raise SystemExit("ABORT: xmake.conf does not have USE_CUDA = true!")
 
     run_cmd(["xmake", "build", *BUILD_TARGETS], cwd=DESKTOP)
 
@@ -243,7 +280,7 @@ def cmd_build(args: argparse.Namespace) -> None:
         print(f"verified {name}: FileVersion={actual}")
         if actual != version:
             raise SystemExit(f"Version mismatch on {name}: expected {version}, got {actual}")
-    print(f"build ok: v{version} (portable=true, {len(BUILD_TARGETS)} targets)")
+    print(f"build ok: v{version} (portable=true, USE_CUDA=true, {len(BUILD_TARGETS)} targets)")
 
 
 def _sign(payload: str, seed_hex: str) -> str:

@@ -117,6 +117,29 @@ void TestPeriodicScreenIdrPolicy() {
       true, 3600, 3600, 70'000, 10'000, 15'000'000, 3600));
 }
 
+void TestMaxQpPolicy() {
+  // NVIDIA H.264 MFT screen content caps max QP at 43 to prevent QP-50
+  // magenta/cyan chroma blotches while preserving TURN CBR headroom.
+  assert(WmfScreenQualityPolicy::SelectMaxQp(
+             /*allow_tuning=*/true, /*screen_content=*/true,
+             /*quick_sync_desktop=*/false, /*is_nvidia_mft=*/true,
+             /*is_h264=*/true, /*is_h265=*/false) == 43);
+  // HEVC, non-NVIDIA, Quick Sync, non-screen, AV1, or retry-without-tuning
+  // leave driver default untouched (0).
+  assert(WmfScreenQualityPolicy::SelectMaxQp(
+             true, true, false, true, false, true) == 0);
+  assert(WmfScreenQualityPolicy::SelectMaxQp(
+             true, true, false, false, true, false) == 0);
+  assert(WmfScreenQualityPolicy::SelectMaxQp(
+             true, true, true, true, true, false) == 0);
+  assert(WmfScreenQualityPolicy::SelectMaxQp(
+             true, false, false, true, true, false) == 0);
+  assert(WmfScreenQualityPolicy::SelectMaxQp(
+             true, true, false, true, false, false) == 0);
+  assert(WmfScreenQualityPolicy::SelectMaxQp(
+             false, true, false, true, true, false) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -124,6 +147,7 @@ int main() {
   TestQualityVsSpeedPolicy();
   TestH264ProfilePolicy();
   TestPeriodicScreenIdrPolicy();
+  TestMaxQpPolicy();
   std::cout << "wmf_encoder_policy_test: ALL PASSED\n";
   return 0;
 }

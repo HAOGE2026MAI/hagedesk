@@ -517,6 +517,18 @@ class WmfVideoEncoder::Impl {
     };
     HRESULT speed_hr = set_quality_vs_speed();
 
+    const ULONG max_qp = WmfScreenQualityPolicy::SelectMaxQp(
+        applied_tuning != nullptr, screen_content, quick_sync_desktop_,
+        is_nvidia_mft, codec_ == VideoCodecType::H264,
+        codec_ == VideoCodecType::H265);
+#ifdef CODECAPI_AVEncVideoMaxQP
+    HRESULT max_qp_hr = S_FALSE;
+    if (max_qp > 0 && api_->IsSupported(&CODECAPI_AVEncVideoMaxQP) == S_OK) {
+      max_qp_hr = SetUint(api_.Get(), CODECAPI_AVEncVideoMaxQP, max_qp);
+      if (max_qp_hr == S_OK) *applied_tuning = true;
+    }
+#endif
+
     const bool limit_references = applied_reference_limit && quick_sync_desktop_ &&
         codec_ == VideoCodecType::H265 &&
         config_.video_degradation_preference == MiniRtcVideoDegradationPreference::Balanced;
@@ -646,6 +658,17 @@ class WmfVideoEncoder::Impl {
                    negotiated_h264_profile),
                config_.init_bitrate, effective_gop);
     }
+#ifdef CODECAPI_AVEncVideoMaxQP
+    if (max_qp > 0) {
+      VARIANT read_qp{};
+      const HRESULT qp_rb = api_->GetValue(&CODECAPI_AVEncVideoMaxQP, &read_qp);
+      LOG_INFO("WMF encoder max QP: requested={} readback={} set_status=0x{:08x}",
+               max_qp,
+               qp_rb == S_OK && read_qp.vt == VT_UI4 ? int64_t(read_qp.ulVal) : -1,
+               static_cast<uint32_t>(max_qp_hr));
+      VariantClear(&read_qp);
+    }
+#endif
     if (quick_sync_desktop_ && codec_ == VideoCodecType::H265) {
       VARIANT references{};
       const HRESULT status = api_->GetValue(&CODECAPI_AVEncVideoMaxNumRefFrame,

@@ -1,17 +1,17 @@
 {
   "zh-CN": [
-    "【远控画质与清晰度全面升级】Windows 硬件 H.264 升级至 High Profile + CABAC（零 B 帧低延迟），1440p 文本清晰度提升 +5 dB 且码率更省，同时完全兼容软解与跨平台客户端。",
-    "【消除低码率糊画死锁与周期卡顿】修复 600 帧硬 GOP 导致每 15 秒大关键帧冲爆发送队列的问题，并新增直连 P2P 专属的非 ALR 带宽快速恢复探测（零丢包下数秒回升至高码率，同时 100% 保护 TURN 中继稳定）。",
-    "【开局即清晰与诊断增强】修复新建/切换显示器时编码器以 854 kbps 起步的缺陷，默认直连起播码率由 2.5 Mbps 提升至 6.0 Mbps，并补充 H.265 硬件编解码缺失原因诊断日志。"
+    "【根治画面模糊与青红色块】正式启用原生 Direct NVENC / NVDEC 硬件编解码（与上游官方构建对齐，免装 Microsoft Store HEVC 扩展即可直通 H.265 硬编硬解），并补充 BT.601 VUI 色彩标注、中继升直连自动刷新关键帧与 H.264 MaxQP 防偏色上限，彻底消除 1440p 模糊及白底紫红/青色块（建议控制端与被控端同步升级）。",
+    "【左侧栏精简与导航重排】左侧导航顺序调整为「我的设备 → 远程协助 → 设备墙」并优化高度比例；「我的设备」卡片精简为紧凑单行，仅展示设备名称与在线/远控状态，界面更清爽一目了然。",
+    "【主界面独立「检查更新」与「设置 → 关于」】主界面右上角新增液态玻璃「检查更新」入口，点击即可查看版本号并一键检查/升级；「关于」软件基本信息（版本、协议、节点、许可与开源组件）统一收纳至「系统设置 → 关于」页签。"
   ],
   "zh-Hant": [
-    "【遠控畫質與清晰度全面升級】Windows 硬體 H.264 升級至 High Profile + CABAC（零 B 影格低延遲），1440p 文字清晰度提升 +5 dB 且碼率更省，同時完全相容軟解與跨平台用戶端。",
-    "【消除低碼率模糊死鎖與週期卡頓】修復 600 影格硬 GOP 導致每 15 秒大關鍵影格衝爆傳送佇列的問題，並新增直連 P2P 專屬的非 ALR 頻寬快速恢復探測（零丟包下數秒回升至高碼率，同時 100% 保護 TURN 中繼穩定）。",
-    "【開局即清晰與診斷增強】修復新建/切換顯示器時編碼器以 854 kbps 起步的缺陷，預設直連起播碼率由 2.5 Mbps 提升至 6.0 Mbps，並補充 H.265 硬體編解碼缺失原因診斷日誌。"
+    "【根治畫面模糊與青紅色塊】正式啟用原生 Direct NVENC / NVDEC 硬體編解碼（與上游官方建置對齊，免裝 Microsoft Store HEVC 擴充即可直通 H.265 硬編硬解），並補充 BT.601 VUI 色彩標註、中繼升直連自動重新整理關鍵影格與 H.264 MaxQP 防偏色上限，徹底消除 1440p 模糊及白底紫紅/青色塊（建議控制端與被控端同步升級）。",
+    "【左側欄精簡與導覽重排】左側導覽順序調整為「我的裝置 → 遠端協助 → 裝置牆」並優化高度比例；「我的裝置」卡片精簡為緊湊單行，僅顯示裝置名稱與在線/遠控狀態，介面更清爽一目了然。",
+    "【主介面獨立「檢查更新」與「設定 → 關於」】主介面右上角新增液態玻璃「檢查更新」入口，點擊即可檢視版本號並一鍵檢查/升級；「關於」軟體基本資訊（版本、協議、節點、授權與開源元件）統一收納至「系統設定 → 關於」頁籤。"
   ],
   "en-US": [
-    "[Major Video Clarity Upgrade] Upgraded Windows WMF H.264 encoding from Baseline to High Profile + CABAC (zero B-frames, low latency), delivering +5 dB sharper 1440p text at lower bitrates with full software decoder compatibility.",
-    "[Fixed Low-Bitrate Blur Deadlock & Periodic Stalls] Replaced the 600-frame hard GOP (which caused 15s IDR congestion spikes) with a 3600-frame ceiling and bitrate-aware refresh, and added direct-P2P non-ALR bandwidth recovery probing with exponential backoff (keeping TURN relay behavior untouched).",
-    "[Crisp Startup & Codec Diagnostics] Fixed new/switched monitor encoders starting at 854 kbps, raised default direct P2P start bitrate from 2.5 Mbps to 6.0 Mbps (with automatic one-time migration), and added clear logs when H.265 falls back due to missing Windows HEVC Video Extensions."
+    "[Root-Cause Fix for Blur & Cyan/Magenta Color Blotches] Enabled Direct NVENC/NVDEC hardware codecs (unlocking zero-config H.265 without Microsoft Store HEVC Extensions), added explicit BT.601 VUI metadata, automatic clean IDR refresh on TURN-to-P2P upgrade, and H.264 MaxQP anti-tint caps. Upgrade both host and controller for full H.265 clarity.",
+    "[Streamlined Sidebar & Nav Reorder] Reordered sidebar tabs to My Devices -> Remote Assist -> Device Wall with more balanced heights, and simplified device cards into compact single-line name-only rows.",
+    "[Main-Window Check for Updates & Settings -> About] Added a dedicated Liquid Glass Check for Updates pill in the top-right titlebar opening the version/upgrade modal, and moved software info and open-source notices into the new Settings -> About tab."
   ]
 }

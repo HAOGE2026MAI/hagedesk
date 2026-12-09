@@ -20,8 +20,8 @@ Self-hosted remote desktop suite (Windows Desktop client + MiniRTC media stack +
 
 ## Synced Local Commits
 
-- `hagedesk/desktop` (`hagedesk`): `b4f39ad (2026-12-09) Release v1.2.3: refactor video clarity pipeline (WMF H.264 High+CABAC, BWE recovery, 6Mbps direct start)`
-- `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `1d604e8 (2026-12-09) Refactor WMF H.264 quality, screen GOP cadence, initial bitrate, and direct BWE recovery`
+- `hagedesk/desktop` (`hagedesk`): `5cae83a (2026-12-10) feat(v1.2.4): enable Direct NVENC/NVDEC H.265 pipeline and refine sidebar, update pill, and Settings About tab`
+- `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `74d923d (2026-12-10) fix(video): add NVENC BT.601 VUI, CBR-safe maxQP policy, and clean IDR on relay-to-P2P upgrade`
 
 ## Excluded From GitHub Mirror
 

@@ -257,8 +257,8 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
     main->set_ip_direct_enabled(true);
     main->set_lan_listening(true);
     main->set_lan_listener_ip("192.168.1.105");
-    // 1. Click "远程协助" in 3-col nav tray (x ~ 215, y ~ 146)
-    screen.Click(215, 146);
+    // 1. Click "远程协助" in 3-col nav tray (middle tab: x ~ 137, y ~ 135)
+    screen.Click(137, 135);
     screen.Settle();
     WritePpm(screen, directory + "/step3-assist.ppm");
 
@@ -282,11 +282,31 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
     main->global<crossdesk::ui::GalleryStrings>().set_texts(
         std::make_shared<slint::VectorModel<slint::SharedString>>(std::move(gtexts)));
     main->global<crossdesk::ui::UiStrings>().set_settings("系统设置");
+    main->global<crossdesk::ui::UiStrings>().set_about("关于");
+    main->global<crossdesk::ui::UiStrings>().set_check_for_updates("检查更新");
+    main->global<crossdesk::ui::UiStrings>().set_version("版本");
+    main->global<crossdesk::ui::UiStrings>().set_release_notes("更新日志");
+    main->global<crossdesk::ui::UiStrings>().set_up_to_date("当前已是最新版本");
+    main->global<crossdesk::ui::UiStrings>().set_copyright("Copyright (C) 2026 HageDesk Contributors");
+    main->global<crossdesk::ui::UiStrings>().set_license("基于 GNU AGPL-3.0 开源协议发布");
+    main->global<crossdesk::ui::UiStrings>().set_ok("确定");
     main->global<crossdesk::ui::UiStrings>().set_cancel("取消");
+    main->set_current_version("1.2.4");
+    main->set_hage_server_label("desk.hage.pw");
+    main->set_settings_tab(0);
     main->set_settings_open(true);
     screen.Settle();
     WritePpm(screen, directory + "/step3-settings.ppm");
+    main->set_settings_tab(2);
+    screen.Settle();
+    WritePpm(screen, directory + "/step3-settings-about.ppm");
     main->set_settings_open(false);
+    main->set_update_check_status(crossdesk::ui::UpdateCheckStatus::UpToDate);
+    main->set_about_page(crossdesk::ui::AboutPage::Overview);
+    main->set_about_open(true);
+    screen.Settle();
+    WritePpm(screen, directory + "/step3-check-update.ppm");
+    main->set_about_open(false);
   }
   if (dark_theme) {
     std::vector<slint::SharedString> gtexts(220, "");
@@ -296,10 +316,20 @@ void RenderMainWorkspace(RenderTestPlatform& platform,
     main->global<crossdesk::ui::GalleryStrings>().set_texts(
         std::make_shared<slint::VectorModel<slint::SharedString>>(std::move(gtexts)));
     main->global<crossdesk::ui::UiStrings>().set_settings("系统设置");
+    main->global<crossdesk::ui::UiStrings>().set_about("关于");
+    main->global<crossdesk::ui::UiStrings>().set_release_notes("更新日志");
+    main->global<crossdesk::ui::UiStrings>().set_copyright("Copyright (C) 2026 HageDesk Contributors");
+    main->global<crossdesk::ui::UiStrings>().set_license("基于 GNU AGPL-3.0 开源协议发布");
     main->global<crossdesk::ui::UiStrings>().set_cancel("取消");
+    main->set_current_version("1.2.4");
+    main->set_hage_server_label("desk.hage.pw");
+    main->set_settings_tab(0);
     main->set_settings_open(true);
     screen.Settle();
     WritePpm(screen, directory + "/step3-settings-dark.ppm");
+    main->set_settings_tab(2);
+    screen.Settle();
+    WritePpm(screen, directory + "/step3-settings-about-dark.ppm");
     main->set_settings_open(false);
   }
 }

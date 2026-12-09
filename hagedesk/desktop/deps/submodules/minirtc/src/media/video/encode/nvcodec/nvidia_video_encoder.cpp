@@ -184,13 +184,23 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
     encodeConfig.rcParams.enableTemporalAQ = !single_pass &&
         encoder_->GetCapabilityValue(codec_guid_, NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ) != 0;
     encodeConfig.rcParams.enableMinQP = 1;
-    encodeConfig.rcParams.enableMaxQP = 1;
-    encodeConfig.rcParams.minQP.qpIntra = 18;
-    encodeConfig.rcParams.minQP.qpInterP = 20;
-    encodeConfig.rcParams.minQP.qpInterB = 22;
-    encodeConfig.rcParams.maxQP.qpIntra = 35;
-    encodeConfig.rcParams.maxQP.qpInterP = 37;
-    encodeConfig.rcParams.maxQP.qpInterB = 40;
+    encodeConfig.rcParams.minQP.qpIntra = 14;
+    encodeConfig.rcParams.minQP.qpInterP = 16;
+    encodeConfig.rcParams.minQP.qpInterB = 18;
+    // Hard-capping maxQP at 35/37 overrides CBR on constrained TURN links
+    // (1.4 Mbps) and dense 1440p scenes, causing multi-hundred-KB IDR bursts
+    // and 2-3x bitrate overshoot. On RTX silicon, HEVC exhibits zero white-panel
+    // chroma drift even under unconstrained CBR (QP 44+ at 1 Mbps), whereas
+    // H.264 develops magenta/cyan chroma quantization bias once QP reaches
+    // 46-51. Leave HEVC CBR unconstrained and cap H.264 just below that knee.
+    if (codec_ == VideoCodecType::H264) {
+      encodeConfig.rcParams.enableMaxQP = 1;
+      encodeConfig.rcParams.maxQP.qpIntra = 42;
+      encodeConfig.rcParams.maxQP.qpInterP = 44;
+      encodeConfig.rcParams.maxQP.qpInterB = 46;
+    } else {
+      encodeConfig.rcParams.enableMaxQP = 0;
+    }
 
     encodeConfig.rcParams.averageBitRate = average_bitrate_;
     // use the default VBV buffer size
@@ -228,12 +238,29 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
       hevc.disableSPSPPS = 0;
       hevc.repeatSPSPPS = 1;
       hevc.outputAUD = 1;
+      // Capture outputs BT.601 Limited Range NV12 (matching libyuv and
+      // DxgiNv12Frames). Tag VUI explicitly so NVDEC/D3D11VA decoders keep
+      // zero-copy BT.601 rendering and never guess BT.709 on HD/1440p/4K.
+      hevc.hevcVUIParameters.videoSignalTypePresentFlag = 1;
+      hevc.hevcVUIParameters.videoFullRangeFlag = 0;
+      hevc.hevcVUIParameters.colourDescriptionPresentFlag = 1;
+      hevc.hevcVUIParameters.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_SMPTE170M;
+      hevc.hevcVUIParameters.transferCharacteristics =
+          NV_ENC_VUI_TRANSFER_CHARACTERISTIC_SMPTE170M;
+      hevc.hevcVUIParameters.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_SMPTE170M;
     } else {
       auto& h264 = encodeConfig.encodeCodecConfig.h264Config;
       h264.idrPeriod = encodeConfig.gopLength;
       h264.level = max_fps_ > 60 ? NV_ENC_LEVEL_AUTOSELECT : NV_ENC_LEVEL_H264_52;
       h264.disableSPSPPS = 0;
       h264.repeatSPSPPS = 1;
+      h264.h264VUIParameters.videoSignalTypePresentFlag = 1;
+      h264.h264VUIParameters.videoFullRangeFlag = 0;
+      h264.h264VUIParameters.colourDescriptionPresentFlag = 1;
+      h264.h264VUIParameters.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_SMPTE170M;
+      h264.h264VUIParameters.transferCharacteristics =
+          NV_ENC_VUI_TRANSFER_CHARACTERISTIC_SMPTE170M;
+      h264.h264VUIParameters.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_SMPTE170M;
     }
 
     encoder_->CreateEncoder(&init_params);
