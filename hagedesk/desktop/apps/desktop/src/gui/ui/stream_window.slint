@@ -6,6 +6,7 @@ import { SettingsSelect } from "settings_controls.slint";
 import { RemoteCursor, AdjustedPointer } from "remote_cursor.slint";
 import { DetailPopup, DetailPopupRow, EndpointPopup } from "detail_popup.slint";
 import { FontAwesomeIcons, IconButton, PrimaryButton, SecondaryButton, DialogSurface, ImGuiFontStyle, ControlStyle, ButtonStyle, ScrollingText, HoverTooltip, ToggleSwitch } from "common.slint";
+import { HageTheme } from "hagedesk_theme.slint";
 
 export struct FileTransferEntry {
     name: string,
@@ -444,11 +445,11 @@ export component DisplayWindow inherits Window {
 }
 
 export global WindowsTitlebarTheme {
-    in-out property <color> active-background: #d7dce0;
-    in-out property <color> active-text: #1f2329;
-    in-out property <color> inactive-background: #e4e8ec;
-    in-out property <color> inactive-text: #5c6570;
-    in-out property <color> highlight: #2563eb;
+    in-out property <color> active-background: #eef1f8;
+    in-out property <color> active-text: #14172b;
+    in-out property <color> inactive-background: #f4f6fb;
+    in-out property <color> inactive-text: #646c8a;
+    in-out property <color> highlight: #4f46e5;
     in-out property <color> highlight-text: white;
     in-out property <bool> high-contrast;
     in-out property <bool> dark-mode: false;
@@ -461,17 +462,17 @@ export global WindowsTitlebarTheme {
         return active ? self.active-text : self.inactive-text;
     }
     pure function active-tab-background() -> color {
-        return self.dark-mode ? #2d333d : white;
+        return self.dark-mode ? #232b47 : white;
     }
     pure function active-tab-text() -> color {
-        return self.dark-mode ? #f1f5f9 : #1f2329;
+        return self.dark-mode ? #f1f5ff : #14172b;
     }
     pure function active-tab-muted() -> color {
-        return self.dark-mode ? #94a3b8 : #5c6570;
+        return self.dark-mode ? #94a3b8 : #646c8a;
     }
 }
 
-component UuPillSwitch inherits Rectangle {
+component HagePillSwitch inherits Rectangle {
     in property <bool> checked: false;
     in property <bool> enabled: true;
     callback toggled;
@@ -479,18 +480,21 @@ component UuPillSwitch inherits Rectangle {
     width: 38px;
     height: 20px;
     border-radius: 10px;
-    background: !root.enabled ? #f2f3f5 : (root.checked ? #00b675 : white);
+    background: !root.enabled ? HageTheme.surface
+        : (root.checked ? HageTheme.accent : HageTheme.surface);
     border-width: 1.5px;
-    border-color: !root.enabled ? #d9dde3 : (root.checked ? #00b675 : #c1c1c1);
+    border-color: !root.enabled ? HageTheme.border
+        : (root.checked ? HageTheme.accent : HageTheme.border-strong);
     animate background, border-color { duration: 120ms; easing: ease-out; }
 
     Rectangle {
-        x: root.checked ? parent.width - self.width - 4px : 4px;
+        x: root.checked ? parent.width - self.width - 3.5px : 3.5px;
         y: (parent.height - self.height) / 2;
         width: 12px;
         height: 12px;
         border-radius: 6px;
-        background: !root.enabled ? #aeb4bc : (root.checked ? white : #636363);
+        background: !root.enabled ? HageTheme.text-muted
+            : (root.checked ? white : HageTheme.text-muted);
         animate x, background { duration: 120ms; easing: ease-out; }
     }
     TouchArea {
@@ -500,7 +504,7 @@ component UuPillSwitch inherits Rectangle {
     }
 }
 
-component UuNetworkRow inherits Rectangle {
+component NetworkMetricRow inherits Rectangle {
     in property <string> label;
     in property <string> value;
     height: 24px;
@@ -510,7 +514,7 @@ component UuNetworkRow inherits Rectangle {
         width: 82px;
         height: parent.height;
         text: root.label;
-        color: #86909c;
+        color: HageTheme.text-muted;
         font-size: 12px;
         vertical-alignment: center;
     }
@@ -519,8 +523,9 @@ component UuNetworkRow inherits Rectangle {
         width: max(0px, parent.width - 86px);
         height: parent.height;
         text: root.value == "" ? "—" : root.value;
-        color: #1f2329;
+        color: HageTheme.text-primary;
         font-size: 12px;
+        font-weight: 500;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -531,14 +536,8 @@ component DisplayTabs inherits Rectangle {
     in property <[string]> labels;
     // Secondary caption per display, such as its monitor model; empty hides it.
     in property <[string]> details;
-    // Controlled computer short name shown beside the logo (UU Remote style).
+    // Controlled computer short name shown beside the HageDesk brand mark.
     in property <string> device-name: "";
-    // Runs the session clock & signal indicator right after the tab strip.
-    in property <bool> session-running: false;
-    in property <bool> security-open: false;
-    in property <bool> security-protected: false;
-    in property <bool> stats-open: false;
-    in property <int> rtt-ms: -1;
     in property <length> window-width;
     in property <int> selected;
     in property <bool> can-open;
@@ -547,50 +546,35 @@ component DisplayTabs inherits Rectangle {
     in property <bool> window-active: true;
     private property <color> strip-bg: root.windows-titlebar
         ? WindowsTitlebarTheme.caption-background(root.window-active)
-        : (root.window-active ? #d7dce0 : #e4e8ec);
+        : (HageTheme.dark
+            ? (root.window-active ? #161a29 : #1d2235)
+            : (root.window-active ? #eef1f8 : #f4f6fb));
     private property <color> caption-text: root.windows-titlebar
-        ? WindowsTitlebarTheme.caption-text(root.window-active) : #1f2329;
+        ? WindowsTitlebarTheme.caption-text(root.window-active) : HageTheme.text-primary;
     private property <bool> high-contrast: root.windows-titlebar && WindowsTitlebarTheme.high-contrast;
     private property <color> active-tab-bg: root.windows-titlebar
-        ? WindowsTitlebarTheme.active-tab-background() : white;
+        ? WindowsTitlebarTheme.active-tab-background() : HageTheme.surface-elevated;
     private property <color> active-tab-fg: root.windows-titlebar
-        ? WindowsTitlebarTheme.active-tab-text() : #1f2329;
+        ? WindowsTitlebarTheme.active-tab-text() : HageTheme.text-primary;
     private property <color> active-tab-muted: root.windows-titlebar
-        ? WindowsTitlebarTheme.active-tab-muted() : #5c6570;
-    private property <color> signal-color: root.rtt-ms >= 150 ? #ef4444
-        : root.rtt-ms >= 60 ? #f59e0b : #00b675;
+        ? WindowsTitlebarTheme.active-tab-muted() : HageTheme.text-muted;
     private property <int> hovered-open: -1;
     private property <int> hovered-label: -1;
     private property <string> hovered-extra-tooltip: "";
     private property <length> tooltip-x;
-    private property <int> elapsed-seconds: 0;
-    private property <[string]> digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-    private property <length> tab-top: 6px;
+    private property <length> tab-height: 28px;
+    private property <length> tab-y: (root.height - root.tab-height) / 2;
     private property <length> device-label-width: root.device-name == "" ? 0px
-        : min(104px, device-name-measure.preferred-width);
-    private property <length> shield-x: 10px + 20px
-        + (root.device-label-width > 0px ? 8px + root.device-label-width + 5px : 6px);
-    private property <length> leading-width: root.shield-x + 24px + 5px;
+        : min(118px, device-name-measure.preferred-width);
+    private property <length> divider-x: 12px + 20px
+        + (root.device-label-width > 0px ? 8px + root.device-label-width + 10px : 8px);
+    private property <length> leading-width: root.divider-x + 9px;
     private property <length> add-slot-width: root.can-open ? 32px : 0px;
-    private property <length> clock-slot-width: root.session-running ? 98px : 0px;
-    private property <length> trailing-width: root.add-slot-width + root.clock-slot-width + 6px;
+    private property <length> trailing-width: root.add-slot-width + 4px;
     private property <length> tabs-width: min(strip.preferred-width, max(0px, root.width - root.leading-width - root.trailing-width));
     out property <length> content-width: root.leading-width + root.tabs-width + root.trailing-width;
-    out property <length> security-anchor-x: root.shield-x;
-    out property <length> stats-anchor-x: scroll.x + scroll.width + root.add-slot-width + 2px;
     callback select(int);
     callback open(int);
-    callback toggle-security();
-    callback toggle-stats();
-    changed session-running => { root.elapsed-seconds = 0; }
-    session-clock := Timer {
-        interval: 1s;
-        running: root.session-running;
-        triggered => { root.elapsed-seconds += 1; }
-    }
-    pure function two-digits(value: int) -> string {
-        return root.digits[round(floor(value / 10))] + root.digits[mod(value, 10)];
-    }
     background: root.strip-bg;
     preferred-width: root.leading-width + strip.preferred-width + root.trailing-width;
 
@@ -598,12 +582,12 @@ component DisplayTabs inherits Rectangle {
         visible: false;
         text: root.device-name;
         font-size: 12.5px;
-        font-weight: 400;
+        font-weight: 600;
     }
 
     // Leading HageDesk mark
     Image {
-        x: 10px;
+        x: 12px;
         y: (root.height - self.height) / 2;
         width: 20px;
         height: 20px;
@@ -612,89 +596,30 @@ component DisplayTabs inherits Rectangle {
         accessible-role: none;
     }
 
-    // Controlled device short name (UU Remote style: e.g. G1 / DESKTOP-...)
+    // Controlled device short name
     if root.device-name != "": Text {
-        x: 38px;
+        x: 40px;
         y: 0px;
         width: root.device-label-width;
         height: root.height;
         text: root.device-name;
-        color: root.caption-text.with-alpha(0.92);
+        color: root.caption-text;
         font-size: 12.5px;
-        font-weight: 400;
+        font-weight: 600;
         vertical-alignment: center;
         overflow: elide;
     }
 
-    // UU Remote Security Status Shield Button (replaces redundant expand-control toggle)
-    security-shield := Rectangle {
-        x: root.shield-x;
-        y: (root.height - self.height) / 2;
-        width: 24px;
-        height: 24px;
-        border-radius: 5px;
-        background: root.security-open ? #a1a5a8
-            : security-shield-touch.has-hover ? #bec4ca : transparent;
-        animate background { duration: 100ms; easing: ease-out; }
-        accessible-role: button;
-        accessible-label: "安全状态";
-        accessible-action-default => { root.toggle-security(); }
-
-        // Shield outline
-        Path {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 15px;
-            height: 15px;
-            viewbox-width: 16;
-            viewbox-height: 16;
-            commands: "M 8 1.6 L 13.4 3.7 L 13.4 8.0 C 13.4 11.4 11.1 13.7 8 14.7 C 4.9 13.7 2.6 11.4 2.6 8.0 L 2.6 3.7 Z";
-            fill: root.security-protected ? #00b675 : transparent;
-            stroke: root.security-protected ? #00b675 : #6b7280;
-            stroke-width: 1.35px;
-        }
-        // Inner amber lightning mark when attention needed (UU exact style)
-        if !root.security-protected: Path {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 15px;
-            height: 15px;
-            viewbox-width: 16;
-            viewbox-height: 16;
-            commands: "M 8.6 4.4 L 6.1 8.4 L 8.1 8.4 L 7.4 11.6 L 9.9 7.6 L 7.9 7.6 Z";
-            fill: #e0822d;
-            stroke-width: 0px;
-        }
-        // Inner white check mark when protected
-        if root.security-protected: Path {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 15px;
-            height: 15px;
-            viewbox-width: 16;
-            viewbox-height: 16;
-            commands: "M 5.2 8.2 L 7.1 10.1 L 10.9 6.1";
-            stroke: white;
-            stroke-width: 1.6px;
-        }
-        security-shield-touch := TouchArea {
-            mouse-cursor: pointer;
-            changed has-hover => {
-                if self.has-hover {
-                    root.hovered-label = -1;
-                    root.hovered-open = -1;
-                    root.hovered-extra-tooltip = root.security-protected ? "安全状态：已保护" : "安全状态：需关注";
-                    root.tooltip-x = security-shield.x + security-shield.width / 2;
-                } else if root.hovered-extra-tooltip == "安全状态：已保护"
-                    || root.hovered-extra-tooltip == "安全状态：需关注" {
-                    root.hovered-extra-tooltip = "";
-                }
-            }
-            clicked => { root.toggle-security(); }
-        }
+    // Architectural hairline separator between device identity and display capsules
+    Rectangle {
+        x: root.divider-x;
+        y: (root.height - 16px) / 2;
+        width: 1px;
+        height: 16px;
+        background: root.caption-text.with-alpha(0.18);
     }
 
-    // Browser-style display tabs: active white tab with true concave bottom fillets (100% UU style)
+    // HageDesk Floating Capsule Display Tabs (vertically centered pills with Indigo-Sky accent bar)
     scroll := ScrollView {
         x: root.leading-width;
         y: 0px;
@@ -707,9 +632,9 @@ component DisplayTabs inherits Rectangle {
         strip := HorizontalLayout {
             y: 0px;
             height: scroll.height;
-            padding-left: 8px;
-            padding-right: 8px;
-            spacing: 4px;
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 5px;
             width: self.preferred-width;
             for short-label[index] in root.labels: Rectangle {
                 private property <string> full-name: root.full-names[index];
@@ -717,7 +642,6 @@ component DisplayTabs inherits Rectangle {
                 private property <string> display-caption: self.detail == ""
                     ? short-label : short-label + " " + self.detail;
                 private property <bool> current: index == root.selected;
-                private property <bool> next-current: index + 1 == root.selected;
                 private property <bool> show-inline-popout: root.can-open && root.labels.length > 1;
                 private property <bool> contrast-highlight: root.high-contrast
                     && (self.current || tab-touch.has-hover);
@@ -725,79 +649,52 @@ component DisplayTabs inherits Rectangle {
                     : self.current ? root.active-tab-fg : root.caption-text.with-alpha(0.76);
                 private property <color> tab-detail-color: self.contrast-highlight ? WindowsTitlebarTheme.highlight-text
                     : self.current ? root.active-tab-muted : root.caption-text.with-alpha(0.58);
-                width: max(122px, 14px + 15px + 7px + caption-measure.preferred-width
-                    + (self.show-inline-popout ? 30px : 18px));
+                width: max(116px, 12px + 14px + 6px + caption-measure.preferred-width
+                    + (self.show-inline-popout ? 28px : 14px));
                 background: transparent;
 
-                // Active Chrome/UU-style white tab: rounded top corners + flat bottom + concave outward fillets
+                // Elevated floating capsule for active tab
                 if self.current && !root.high-contrast: Rectangle {
                     x: 0px;
-                    y: root.tab-top;
+                    y: root.tab-y;
                     width: parent.width;
-                    height: max(0px, parent.height - root.tab-top);
+                    height: root.tab-height;
                     border-radius: 8px;
                     background: root.active-tab-bg;
-                }
-                if self.current && !root.high-contrast: Rectangle {
-                    x: 0px;
-                    y: max(root.tab-top, parent.height - 8px);
-                    width: parent.width;
-                    height: min(8px, max(0px, parent.height - root.tab-top));
-                    background: root.active-tab-bg;
-                }
-                // True concave bottom-left outward fillet
-                if self.current && !root.high-contrast: Path {
-                    x: -8px;
-                    y: parent.height - 8px;
-                    width: 8px;
-                    height: 8px;
-                    viewbox-width: 8;
-                    viewbox-height: 8;
-                    commands: "M 8 0 L 8 8 L 0 8 Q 8 8 8 0 Z";
-                    fill: root.active-tab-bg;
-                    stroke-width: 0px;
-                }
-                // True concave bottom-right outward fillet
-                if self.current && !root.high-contrast: Path {
-                    x: parent.width;
-                    y: parent.height - 8px;
-                    width: 8px;
-                    height: 8px;
-                    viewbox-width: 8;
-                    viewbox-height: 8;
-                    commands: "M 0 0 Q 0 8 8 8 L 0 8 Z";
-                    fill: root.active-tab-bg;
-                    stroke-width: 0px;
+                    border-width: 1px;
+                    border-color: HageTheme.accent-border;
+                    clip: true;
+
+                    // Crisp bottom Indigo-to-Sky accent underline
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: parent.height - 2px;
+                        width: max(20px, parent.width - 28px);
+                        height: 2px;
+                        border-radius: 1px;
+                        background: HageTheme.brand-gradient;
+                    }
                 }
 
                 // High-contrast active/hover surface
                 if self.contrast-highlight: Rectangle {
                     x: 0px;
-                    y: root.tab-top;
+                    y: root.tab-y;
                     width: parent.width;
-                    height: max(0px, parent.height - root.tab-top);
-                    border-radius: 6px;
+                    height: root.tab-height;
+                    border-radius: 8px;
                     background: WindowsTitlebarTheme.highlight;
                 }
 
-                // Inactive tab subtle hover pill
+                // Inactive tab subtle ghost capsule on hover
                 if !self.current && !root.high-contrast: Rectangle {
-                    x: 2px;
-                    y: root.tab-top + 2px;
-                    width: max(0px, parent.width - 4px);
-                    height: max(0px, parent.height - root.tab-top - 6px);
-                    border-radius: 6px;
-                    background: tab-touch.has-hover ? #c4cad0 : transparent;
+                    x: 0px;
+                    y: root.tab-y;
+                    width: parent.width;
+                    height: root.tab-height;
+                    border-radius: 8px;
+                    background: tab-touch.has-hover ? root.caption-text.with-alpha(0.08) : transparent;
                     animate background { duration: 110ms; easing: ease-out; }
-                }
-
-                // Subtle divider between adjacent inactive tabs
-                if !self.current && !self.next-current && index + 1 < root.labels.length && !root.high-contrast: Rectangle {
-                    x: parent.width + 1px;
-                    y: root.tab-top + (parent.height - root.tab-top - 15px) / 2;
-                    width: 1px;
-                    height: 15px;
-                    background: root.caption-text.with-alpha(0.18);
                 }
 
                 accessible-role: button;
@@ -806,33 +703,33 @@ component DisplayTabs inherits Rectangle {
                 caption-measure := Text {
                     visible: false;
                     text: parent.display-caption;
-                    font-size: 12.5px;
-                    font-weight: 400;
+                    font-size: 12px;
+                    font-weight: parent.current ? 600 : 400;
                 }
                 Image {
-                    x: 14px;
-                    y: root.tab-top + (parent.height - root.tab-top - self.height) / 2;
-                    width: 15px;
-                    height: 15px;
+                    x: 10px;
+                    y: (parent.height - self.height) / 2;
+                    width: 14px;
+                    height: 14px;
                     source: @image-url("icons/monitor.svg");
-                    colorize: parent.tab-text.with-alpha(0.85);
+                    colorize: parent.current ? HageTheme.accent : parent.tab-text.with-alpha(0.8);
                     accessible-role: none;
                 }
                 Text {
-                    x: 36px;
-                    y: root.tab-top;
-                    width: max(0px, parent.width - 36px - (parent.show-inline-popout ? 30px : 14px));
-                    height: max(0px, parent.height - root.tab-top);
+                    x: 30px;
+                    y: 0px;
+                    width: max(0px, parent.width - 30px - (parent.show-inline-popout ? 28px : 10px));
+                    height: parent.height;
                     text: parent.display-caption;
                     vertical-alignment: center;
-                    font-size: 12.5px;
-                    font-weight: 400;
+                    font-size: 12px;
+                    font-weight: parent.current ? 600 : 400;
                     color: parent.tab-text;
                     overflow: elide;
                 }
                 tab-touch := TouchArea {
                     x: 0px;
-                    width: parent.show-inline-popout ? parent.width - 28px : parent.width;
+                    width: parent.show-inline-popout ? parent.width - 26px : parent.width;
                     mouse-cursor: pointer;
                     changed has-hover => {
                         if self.has-hover {
@@ -844,11 +741,11 @@ component DisplayTabs inherits Rectangle {
                     clicked => { root.select(index); }
                 }
                 if self.show-inline-popout: Rectangle {
-                    x: parent.width - 26px;
-                    y: root.tab-top + (parent.height - root.tab-top - self.height) / 2;
+                    x: parent.width - 24px;
+                    y: (parent.height - self.height) / 2;
                     width: 20px;
                     height: 20px;
-                    border-radius: 4px;
+                    border-radius: 5px;
                     private property <bool> hovered: open-touch.has-hover;
                     opacity: parent.current || tab-touch.has-hover || self.hovered ? 1 : 0;
                     background: self.hovered ? parent.tab-text.with-alpha(0.10) : transparent;
@@ -859,7 +756,7 @@ component DisplayTabs inherits Rectangle {
                     Path {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        width: 12px; height: 12px;
+                        width: 11px; height: 11px;
                         viewbox-width: 16; viewbox-height: 16;
                         commands: "M 9 2 L 14 2 L 14 7 M 14 2 L 7 9 M 7 4 L 3 4 L 3 13 L 12 13 L 12 9";
                         stroke: parent.icon-color;
@@ -881,14 +778,14 @@ component DisplayTabs inherits Rectangle {
         }
     }
 
-    // Quick "+" button right after the tabs (UU style)
+    // Quick "+" button right after the display capsules
     if root.can-open: add-window-btn := Rectangle {
         x: scroll.x + scroll.width + 3px;
         y: (root.height - self.height) / 2;
         width: 26px;
         height: 26px;
-        border-radius: 6px;
-        background: add-window-touch.has-hover ? #bec4ca : transparent;
+        border-radius: 8px;
+        background: add-window-touch.has-hover ? root.caption-text.with-alpha(0.09) : transparent;
         animate background { duration: 100ms; easing: ease-out; }
         accessible-role: button;
         accessible-label: StreamStrings.open-display-window;
@@ -897,12 +794,12 @@ component DisplayTabs inherits Rectangle {
         Path {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 12px;
-            height: 12px;
+            width: 11.5px;
+            height: 11.5px;
             viewbox-width: 16;
             viewbox-height: 16;
             commands: "M 8 2.5 L 8 13.5 M 2.5 8 L 13.5 8";
-            stroke: #4e5969;
+            stroke: root.caption-text.with-alpha(0.75);
             stroke-width: 1.65px;
         }
         add-window-touch := TouchArea {
@@ -918,86 +815,6 @@ component DisplayTabs inherits Rectangle {
                 }
             }
             clicked => { root.open(root.selected); }
-        }
-    }
-
-    // UU Remote Signal Bars + Session Clock (NO box around timer; signal icon pill highlights on hover/open)
-    if root.session-running: signal-clock-group := Rectangle {
-        x: scroll.x + scroll.width + root.add-slot-width + 4px;
-        y: (root.height - self.height) / 2;
-        width: 92px;
-        height: 26px;
-        background: transparent;
-        accessible-role: button;
-        accessible-label: root.stats-open ? StreamStrings.hide-stats : StreamStrings.show-stats;
-        accessible-action-default => { root.toggle-stats(); }
-
-        // Highlighted rounded square ONLY behind the 3 signal bars (exact UU Image 3 match)
-        signal-icon-box := Rectangle {
-            x: 0px;
-            y: 0px;
-            width: 26px;
-            height: 26px;
-            border-radius: 6px;
-            background: root.stats-open ? #a1a5a8
-                : signal-clock-touch.has-hover ? #bec4ca : transparent;
-            animate background { duration: 100ms; easing: ease-out; }
-
-            Rectangle {
-                x: 6.5px;
-                y: parent.height - 6.5px - self.height;
-                width: 2.5px;
-                height: 5px;
-                border-radius: 1px;
-                background: root.signal-color;
-            }
-            Rectangle {
-                x: 11.5px;
-                y: parent.height - 6.5px - self.height;
-                width: 2.5px;
-                height: 8.5px;
-                border-radius: 1px;
-                background: root.signal-color;
-            }
-            Rectangle {
-                x: 16.5px;
-                y: parent.height - 6.5px - self.height;
-                width: 2.5px;
-                height: 12px;
-                border-radius: 1px;
-                background: root.signal-color;
-            }
-        }
-
-        Text {
-            x: 32px;
-            width: 60px;
-            height: parent.height;
-            horizontal-alignment: left;
-            vertical-alignment: center;
-            font-size: 12.5px;
-            font-weight: 400;
-            color: #4e5969;
-            text: root.two-digits(mod(round(floor(root.elapsed-seconds / 3600)), 100)) + ":"
-                + root.two-digits(mod(round(floor(root.elapsed-seconds / 60)), 60)) + ":"
-                + root.two-digits(mod(root.elapsed-seconds, 60));
-        }
-
-        signal-clock-touch := TouchArea {
-            mouse-cursor: pointer;
-            changed has-hover => {
-                if self.has-hover {
-                    root.hovered-label = -1;
-                    root.hovered-open = -1;
-                    root.hovered-extra-tooltip = root.stats-open
-                        ? StreamStrings.hide-stats : StreamStrings.show-stats;
-                    root.tooltip-x = signal-clock-group.x + 13px;
-                } else if root.hovered-extra-tooltip == StreamStrings.hide-stats
-                    || root.hovered-extra-tooltip == StreamStrings.show-stats {
-                    root.hovered-extra-tooltip = "";
-                }
-            }
-            clicked => { root.toggle-stats(); }
         }
     }
 
@@ -1279,14 +1096,27 @@ export component StreamWindow inherits Window {
     callback toggle-lock-on-disconnect;
     in-out property <bool> title-security-open: false;
     in-out property <bool> title-stats-open: false;
-    private property <length> title-security-width: min(280px, max(220px, video.width - 16px));
-    private property <length> title-security-height: 242px;
-    private property <length> title-security-x: clamp(title-tabs.security-anchor-x - 16px,
+    private property <length> title-security-width: min(286px, max(224px, video.width - 16px));
+    private property <length> title-security-height: 244px;
+    private property <length> title-security-x: clamp(
+        right-control-center.x + (root.session-running ? 104px : 0px) + 14px - self.title-security-width / 2,
         8px, max(8px, video.width - self.title-security-width - 8px));
-    private property <length> title-stats-width: min(248px, max(210px, video.width - 16px));
-    private property <length> title-stats-height: 406px;
-    private property <length> title-stats-x: clamp(title-tabs.stats-anchor-x - 16px,
+    private property <length> title-stats-width: min(256px, max(216px, video.width - 16px));
+    private property <length> title-stats-height: 408px;
+    private property <length> title-stats-x: clamp(
+        right-control-center.x + 48px - self.title-stats-width / 2,
         8px, max(8px, video.width - self.title-stats-width - 8px));
+    private property <int> stream-elapsed-seconds: 0;
+    private property <[string]> clock-digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    changed session-running => { root.stream-elapsed-seconds = 0; }
+    stream-session-clock := Timer {
+        interval: 1s;
+        running: root.session-running;
+        triggered => { root.stream-elapsed-seconds += 1; }
+    }
+    pure function clock-two(value: int) -> string {
+        return root.clock-digits[round(floor(value / 10))] + root.clock-digits[mod(value, 10)];
+    }
     in property <bool> file-transfer-visible: false;
     in property <[FileTransferEntry]> file-transfers;
 
@@ -2104,107 +1934,208 @@ export component StreamWindow inherits Window {
             window-active: root.window-active;
             x: 0px; y: 0px;
             width: root.draws-caption
-                ? min(max(0px, parent.width - root.caption-controls-width - 44px), self.preferred-width)
-                : parent.width;
+                ? min(max(0px, parent.width - root.caption-controls-width - right-control-center.width - 24px), self.preferred-width)
+                : min(max(0px, parent.width - right-control-center.width - 24px), self.preferred-width);
             height: root.titlebar-height;
             z: 101;
             device-name: root.device-name;
             labels: root.displays;
             full-names: root.display-full-names;
             details: root.display-details;
-            session-running: root.session-running;
-            security-open: root.title-security-open;
-            security-protected: root.privacy-active || root.lock-on-disconnect;
-            stats-open: root.title-stats-open;
-            rtt-ms: root.stats-rtt-ms;
             window-width: root.width;
             selected: root.selected-display;
             can-open: root.display-windows-supported;
             open-tooltip: root.display-window-tooltip;
             select(index) => { root.activate-display-tab(index, false); }
             open(index) => { root.activate-display-tab(index, true); }
-            toggle-security() => {
-                let open = !root.title-security-open;
-                root.close-control-menus();
-                root.title-security-open = open;
-            }
-            toggle-stats() => {
-                let open = !root.title-stats-open;
-                root.close-control-menus();
-                root.title-stats-open = open;
-            }
         }
 
-        // Right-aligned "控制中心" button beside the caption buttons (100% UU Remote style).
+        // Right-aligned HageDesk Telemetry, Protection & Toolbar Cluster
         right-control-center := Rectangle {
             private property <color> action-color: root.windows-titlebar
-                ? WindowsTitlebarTheme.caption-text(root.window-active) : #1f2329;
+                ? WindowsTitlebarTheme.caption-text(root.window-active) : HageTheme.text-primary;
+            private property <color> signal-color: root.stats-rtt-ms >= 150 ? #ef4444
+                : root.stats-rtt-ms >= 60 ? #f59e0b : #10b981;
+            private property <bool> security-protected: root.privacy-active || root.lock-on-disconnect;
             private property <length> right-reserve: root.draws-caption ? root.caption-controls-width + 8px : 10px;
-            width: 84px;
-            height: 26px;
+            private property <length> stats-slot: root.session-running ? 104px : 0px;
+            width: self.stats-slot + 28px + 6px + 74px;
+            height: 28px;
             x: parent.width - self.right-reserve - self.width;
             y: (root.titlebar-height - self.height) / 2;
             z: 102;
-            border-radius: 6px;
             visible: root.titlebar-height > 0px
-                && self.x > (title-tabs.visible ? title-tabs.x + title-tabs.content-width + 12px : 12px);
-            background: root.control-expanded ? #b2b8be
-                : right-cc-touch.has-hover ? #bec4ca : transparent;
-            animate background { duration: 100ms; easing: ease-out; }
-            accessible-role: button;
-            accessible-label: "控制中心";
-            accessible-action-default => {
-                root.close-control-menus();
-                root.control-expanded = !root.control-expanded;
+                && self.x > (title-tabs.visible ? title-tabs.x + title-tabs.content-width + 10px : 10px);
+            background: transparent;
+
+            // 1. Live Signal Bars & Session Timer Pill
+            if root.session-running: Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 98px;
+                height: parent.height;
+                border-radius: 8px;
+                background: root.title-stats-open ? HageTheme.accent-soft
+                    : right-stats-touch.has-hover ? right-control-center.action-color.with-alpha(0.08) : transparent;
+                border-width: root.title-stats-open ? 1px : 0px;
+                border-color: HageTheme.accent-border;
+                animate background { duration: 100ms; easing: ease-out; }
+                accessible-role: button;
+                accessible-label: root.title-stats-open ? StreamStrings.hide-stats : StreamStrings.show-stats;
+                accessible-action-default => {
+                    let open = !root.title-stats-open;
+                    root.close-control-menus();
+                    root.title-stats-open = open;
+                }
+
+                Rectangle { x: 10px; y: 16px; width: 2.5px; height: 5px; border-radius: 1px; background: right-control-center.signal-color; }
+                Rectangle { x: 14.5px; y: 12.5px; width: 2.5px; height: 8.5px; border-radius: 1px; background: right-control-center.signal-color; }
+                Rectangle { x: 19px; y: 9px; width: 2.5px; height: 12px; border-radius: 1px; background: right-control-center.signal-color; }
+
+                Text {
+                    x: 28px;
+                    width: 64px;
+                    height: parent.height;
+                    horizontal-alignment: left;
+                    vertical-alignment: center;
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: root.title-stats-open ? HageTheme.accent-text : right-control-center.action-color.with-alpha(0.84);
+                    text: root.clock-two(mod(round(floor(root.stream-elapsed-seconds / 3600)), 100)) + ":"
+                        + root.clock-two(mod(round(floor(root.stream-elapsed-seconds / 60)), 60)) + ":"
+                        + root.clock-two(mod(root.stream-elapsed-seconds, 60));
+                }
+
+                right-stats-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        let open = !root.title-stats-open;
+                        root.close-control-menus();
+                        root.title-stats-open = open;
+                    }
+                }
             }
 
-            // Dual control-slider icon (UU Control Center icon)
-            Path {
-                x: 8px;
-                y: (parent.height - self.height) / 2;
-                width: 14px;
-                height: 14px;
-                viewbox-width: 16;
-                viewbox-height: 16;
-                commands: "M 2.5 5 L 13.5 5 M 2.5 11 L 13.5 11";
-                stroke: parent.action-color.with-alpha(0.86);
-                stroke-width: 1.35px;
-            }
+            // 2. Session Protection Shield Button
             Rectangle {
-                x: 11px; y: (parent.height - 14px) / 2 + 2.5px;
-                width: 4.5px; height: 4.5px; border-radius: 2.25px;
-                background: root.control-expanded ? #b2b8be
-                    : right-cc-touch.has-hover ? #bec4ca
-                    : root.window-active ? #d7dce0 : #e4e8ec;
-                border-width: 1.35px;
-                border-color: parent.action-color.with-alpha(0.86);
-            }
-            Rectangle {
-                x: 15px; y: (parent.height - 14px) / 2 + 7.5px;
-                width: 4.5px; height: 4.5px; border-radius: 2.25px;
-                background: root.control-expanded ? #b2b8be
-                    : right-cc-touch.has-hover ? #bec4ca
-                    : root.window-active ? #d7dce0 : #e4e8ec;
-                border-width: 1.35px;
-                border-color: parent.action-color.with-alpha(0.86);
-            }
-            Text {
-                x: 26px;
-                width: 52px;
+                x: right-control-center.stats-slot;
+                y: 0px;
+                width: 28px;
                 height: parent.height;
-                text: "控制中心";
-                vertical-alignment: center;
-                font-size: 12.5px;
-                font-weight: 400;
-                color: parent.action-color.with-alpha(0.92);
+                border-radius: 8px;
+                background: root.title-security-open ? HageTheme.accent-soft
+                    : right-sec-touch.has-hover ? right-control-center.action-color.with-alpha(0.08) : transparent;
+                border-width: root.title-security-open ? 1px : 0px;
+                border-color: HageTheme.accent-border;
+                animate background { duration: 100ms; easing: ease-out; }
+                accessible-role: button;
+                accessible-label: "会话保护";
+                accessible-action-default => {
+                    let open = !root.title-security-open;
+                    root.close-control-menus();
+                    root.title-security-open = open;
+                }
+
+                Path {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 15px;
+                    height: 15px;
+                    viewbox-width: 16;
+                    viewbox-height: 16;
+                    commands: "M 8 1.6 L 13.4 3.7 L 13.4 8.0 C 13.4 11.4 11.1 13.7 8 14.7 C 4.9 13.7 2.6 11.4 2.6 8.0 L 2.6 3.7 Z";
+                    fill: right-control-center.security-protected ? #10b981 : transparent;
+                    stroke: right-control-center.security-protected ? #10b981 : right-control-center.action-color.with-alpha(0.68);
+                    stroke-width: 1.35px;
+                }
+                if !right-control-center.security-protected: Path {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 15px;
+                    height: 15px;
+                    viewbox-width: 16;
+                    viewbox-height: 16;
+                    commands: "M 8 5.0 L 8 8.6 M 8 10.8 L 8 11.3";
+                    stroke: #f59e0b;
+                    stroke-width: 1.65px;
+                }
+                if right-control-center.security-protected: Path {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 15px;
+                    height: 15px;
+                    viewbox-width: 16;
+                    viewbox-height: 16;
+                    commands: "M 5.2 8.2 L 7.1 10.1 L 10.9 6.1";
+                    stroke: white;
+                    stroke-width: 1.6px;
+                }
+                right-sec-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        let open = !root.title-security-open;
+                        root.close-control-menus();
+                        root.title-security-open = open;
+                    }
+                }
             }
-            right-cc-touch := TouchArea {
-                mouse-cursor: MouseCursor.pointer;
-                clicked => {
+
+            // 3. Sleek Indigo-Tinted "工具栏" Toggle Pill
+            Rectangle {
+                x: right-control-center.stats-slot + 34px;
+                y: 0px;
+                width: 74px;
+                height: parent.height;
+                border-radius: 8px;
+                background: root.control-expanded ? HageTheme.accent-soft
+                    : right-cc-touch.has-hover ? right-control-center.action-color.with-alpha(0.08) : transparent;
+                border-width: root.control-expanded ? 1px : 0px;
+                border-color: HageTheme.accent-border;
+                animate background { duration: 100ms; easing: ease-out; }
+                accessible-role: button;
+                accessible-label: "工具栏";
+                accessible-action-default => {
                     root.close-control-menus();
                     root.control-expanded = !root.control-expanded;
                 }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 5px;
+                    Text {
+                        text: FontAwesomeIcons.sliders;
+                        font-family: "Font Awesome 6 Free";
+                        font-weight: 900;
+                        font-size: 11.5px;
+                        color: root.control-expanded ? HageTheme.accent : right-control-center.action-color.with-alpha(0.82);
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "工具栏";
+                        vertical-alignment: center;
+                        font-size: 12px;
+                        font-weight: root.control-expanded ? 600 : 500;
+                        color: root.control-expanded ? HageTheme.accent-text : right-control-center.action-color.with-alpha(0.90);
+                    }
+                }
+                right-cc-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        root.close-control-menus();
+                        root.control-expanded = !root.control-expanded;
+                    }
+                }
             }
+        }
+
+        // Crisp 1px bottom hairline separating the titlebar from the remote viewport
+        if root.titlebar-height > 0px: Rectangle {
+            x: 0px;
+            y: root.titlebar-height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: HageTheme.divider;
+            z: 103;
         }
 
         if root.native-display-tabs && !root.fullscreen-transitioning && root.native-display-hint-x >= 0px: HoverTooltip {
@@ -3088,19 +3019,19 @@ export component StreamWindow inherits Window {
                 }
             }
 
-            // UU Remote Top-Bar Security Status Popup (100% Image 4 match)
-            if root.title-security-open: uu-security-popup := Rectangle {
+            // HageDesk Top-Bar Session Protection Popover
+            if root.title-security-open: session-security-popup := Rectangle {
                 x: root.title-security-x;
-                y: 4px;
+                y: 6px;
                 width: root.title-security-width;
                 height: root.title-security-height;
-                border-radius: 10px;
-                background: white;
+                border-radius: 12px;
+                background: HageTheme.surface-elevated;
                 border-width: 1px;
-                border-color: #e6e9ef;
-                drop-shadow-blur: 18px;
-                drop-shadow-color: #00000026;
-                drop-shadow-offset-y: 4px;
+                border-color: HageTheme.border-strong;
+                drop-shadow-blur: 22px;
+                drop-shadow-color: HageTheme.shadow;
+                drop-shadow-offset-y: 6px;
                 z: 20;
                 TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
 
@@ -3108,27 +3039,27 @@ export component StreamWindow inherits Window {
                     padding: 0px;
                     spacing: 0px;
 
-                    // Header: "安全状态" + "需关注" / "已保护" pill
+                    // Header: "会话保护" + status badge
                     Rectangle {
                         height: 48px;
                         background: transparent;
                         Text {
                             x: 16px;
                             height: parent.height;
-                            text: "安全状态";
-                            color: #1f2329;
+                            text: "会话保护";
+                            color: HageTheme.text-primary;
                             font-size: 14px;
-                            font-weight: 500;
+                            font-weight: 600;
                             vertical-alignment: center;
                         }
                         Rectangle {
                             private property <bool> protected: root.privacy-active || root.lock-on-disconnect;
-                            width: 74px;
-                            height: 26px;
+                            width: 76px;
+                            height: 24px;
                             x: parent.width - self.width - 14px;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 13px;
-                            background: self.protected ? #e6f7ef : #fef0e0;
+                            border-radius: 12px;
+                            background: self.protected ? HageTheme.online-soft : HageTheme.warn-soft;
                             Path {
                                 x: 9px;
                                 y: (parent.height - self.height) / 2;
@@ -3137,8 +3068,8 @@ export component StreamWindow inherits Window {
                                 viewbox-width: 16;
                                 viewbox-height: 16;
                                 commands: "M 8 1.6 L 13.4 3.7 L 13.4 8.0 C 13.4 11.4 11.1 13.7 8 14.7 C 4.9 13.7 2.6 11.4 2.6 8.0 L 2.6 3.7 Z";
-                                fill: parent.protected ? #00b675 : transparent;
-                                stroke: parent.protected ? #00b675 : #c87b33;
+                                fill: parent.protected ? #10b981 : transparent;
+                                stroke: parent.protected ? #10b981 : #d97706;
                                 stroke-width: 1.4px;
                             }
                             if !self.protected: Path {
@@ -3148,9 +3079,9 @@ export component StreamWindow inherits Window {
                                 height: 13px;
                                 viewbox-width: 16;
                                 viewbox-height: 16;
-                                commands: "M 8.6 4.4 L 6.1 8.4 L 8.1 8.4 L 7.4 11.6 L 9.9 7.6 L 7.9 7.6 Z";
-                                fill: #da8a41;
-                                stroke-width: 0px;
+                                commands: "M 8 5.0 L 8 8.6 M 8 10.8 L 8 11.3";
+                                stroke: #d97706;
+                                stroke-width: 1.6px;
                             }
                             if self.protected: Path {
                                 x: 9px;
@@ -3167,17 +3098,18 @@ export component StreamWindow inherits Window {
                                 x: 25px;
                                 width: parent.width - 29px;
                                 height: parent.height;
-                                text: parent.protected ? "已保护" : "需关注";
-                                color: parent.protected ? #0b7a52 : #1f2329;
-                                font-size: 12px;
+                                text: parent.protected ? "已保护" : "待开启";
+                                color: parent.protected ? HageTheme.online-text : HageTheme.warn-text;
+                                font-size: 11.5px;
+                                font-weight: 600;
                                 vertical-alignment: center;
                             }
                         }
                     }
 
-                    Rectangle { height: 1px; background: #eef0f4; }
+                    Rectangle { height: 1px; background: HageTheme.divider; }
 
-                    // Row 1: 防窥模式
+                    // Row 1: 隐私防窥
                     Rectangle {
                         height: 62px;
                         background: transparent;
@@ -3185,47 +3117,39 @@ export component StreamWindow inherits Window {
                             x: 16px; y: 15px; width: 18px; height: 18px;
                             viewbox-width: 20; viewbox-height: 20;
                             commands: "M 2.5 4.5 L 17.5 4.5 L 17.5 14.5 L 2.5 14.5 Z M 6 9.2 C 7.6 11 12.4 11 14 9.2 M 7.2 10.2 L 6.3 11.7 M 10 10.7 L 10 12.2 M 12.8 10.2 L 13.7 11.7";
-                            stroke: #1f2329; stroke-width: 1.4px;
+                            stroke: HageTheme.text-primary; stroke-width: 1.4px;
                         }
                         Text {
                             x: 42px; y: 12px;
-                            text: "防窥模式";
-                            color: #1f2329; font-size: 13.5px; font-weight: 400;
+                            text: "隐私防窥";
+                            color: HageTheme.text-primary; font-size: 13px; font-weight: 500;
                         }
                         Text {
-                            x: 42px; y: 34px; width: 132px;
-                            text: root.privacy-active ? "已开启隐私屏"
-                                : root.privacy-unsupported ? "当前设备不支持" : "未防护，旁人可见";
-                            color: #86909c; font-size: 11.5px; overflow: elide;
+                            x: 42px; y: 34px; width: 136px;
+                            text: root.privacy-active ? "远端屏幕已遮蔽"
+                                : root.privacy-unsupported ? "当前设备不支持" : "未开启隐私屏";
+                            color: HageTheme.text-muted; font-size: 11.5px; overflow: elide;
                         }
                         Rectangle {
                             x: parent.width - self.width - 14px;
                             y: (parent.height - self.height) / 2;
-                            width: 86px;
+                            width: 80px;
                             height: 28px;
-                            border-radius: 6px;
-                            background: root.privacy-active ? #e6f7ef
-                                : (privacy-pill-touch.has-hover && root.privacy-can-toggle ? #f5f7fa : white);
+                            border-radius: 7px;
+                            background: root.privacy-active ? HageTheme.accent-soft
+                                : (privacy-pill-touch.has-hover && root.privacy-can-toggle ? HageTheme.surface-hover : HageTheme.surface);
                             border-width: 1px;
-                            border-color: root.privacy-active ? #00b675 : #dcdfe6;
+                            border-color: root.privacy-active ? HageTheme.accent : HageTheme.border-strong;
                             Text {
-                                x: 10px;
-                                width: parent.width - 28px;
+                                width: parent.width;
                                 height: parent.height;
                                 text: root.privacy-active ? "已开启" : "未开启";
-                                color: root.privacy-active ? #0b7a52
-                                    : (root.privacy-can-toggle ? #1f2329 : #9aa1ab);
+                                color: root.privacy-active ? HageTheme.accent-text
+                                    : (root.privacy-can-toggle ? HageTheme.text-primary : HageTheme.text-muted);
                                 font-size: 12px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
                                 vertical-alignment: center;
-                            }
-                            Path {
-                                x: parent.width - 18px;
-                                y: (parent.height - 10px) / 2;
-                                width: 10px; height: 10px;
-                                viewbox-width: 12; viewbox-height: 12;
-                                commands: "M 3 4.5 L 6 7.5 L 9 4.5";
-                                stroke: root.privacy-active ? #0b7a52 : #6b7280;
-                                stroke-width: 1.4px;
                             }
                             privacy-pill-touch := TouchArea {
                                 mouse-cursor: root.privacy-can-toggle ? MouseCursor.pointer : MouseCursor.default;
@@ -3235,9 +3159,9 @@ export component StreamWindow inherits Window {
                         }
                     }
 
-                    Rectangle { height: 1px; Rectangle { x: 16px; width: parent.width - 32px; height: 1px; background: #eef0f4; } }
+                    Rectangle { height: 1px; Rectangle { x: 16px; width: parent.width - 32px; height: 1px; background: HageTheme.divider; } }
 
-                    // Row 2: 被控静音
+                    // Row 2: 远端静音
                     Rectangle {
                         height: 62px;
                         background: transparent;
@@ -3245,28 +3169,19 @@ export component StreamWindow inherits Window {
                             x: 16px; y: 15px; width: 18px; height: 18px;
                             viewbox-width: 20; viewbox-height: 20;
                             commands: "M 3 7.5 L 6.5 7.5 L 10.5 4.2 L 10.5 15.8 L 6.5 12.5 L 3 12.5 Z M 13 8 L 17 12 M 17 8 L 13 12";
-                            stroke: #1f2329; stroke-width: 1.4px;
+                            stroke: HageTheme.text-primary; stroke-width: 1.4px;
                         }
                         Text {
                             x: 42px; y: 12px;
-                            text: "被控静音";
-                            color: #1f2329; font-size: 13.5px; font-weight: 400;
+                            text: "远端静音";
+                            color: HageTheme.text-primary; font-size: 13px; font-weight: 500;
                         }
                         Text {
                             x: 42px; y: 34px; width: 146px;
-                            text: !root.audio-enabled ? "已静音" : "已外放";
-                            color: #86909c; font-size: 11.5px;
+                            text: !root.audio-enabled ? "已静音" : "声音已开启";
+                            color: HageTheme.text-muted; font-size: 11.5px;
                         }
-                        Text {
-                            x: parent.width - 74px;
-                            width: 18px;
-                            height: parent.height;
-                            text: !root.audio-enabled ? "开" : "关";
-                            color: #1f2329; font-size: 12.5px;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                        }
-                        UuPillSwitch {
+                        HagePillSwitch {
                             x: parent.width - self.width - 14px;
                             y: (parent.height - self.height) / 2;
                             checked: !root.audio-enabled;
@@ -3274,9 +3189,9 @@ export component StreamWindow inherits Window {
                         }
                     }
 
-                    Rectangle { height: 1px; Rectangle { x: 16px; width: parent.width - 32px; height: 1px; background: #eef0f4; } }
+                    Rectangle { height: 1px; Rectangle { x: 16px; width: parent.width - 32px; height: 1px; background: HageTheme.divider; } }
 
-                    // Row 3: 自动锁屏
+                    // Row 3: 断开锁屏
                     Rectangle {
                         height: 62px;
                         background: transparent;
@@ -3284,28 +3199,19 @@ export component StreamWindow inherits Window {
                             x: 16px; y: 15px; width: 18px; height: 18px;
                             viewbox-width: 20; viewbox-height: 20;
                             commands: "M 4.5 9.2 L 15.5 9.2 L 15.5 16.5 L 4.5 16.5 Z M 6.8 9.2 L 6.8 6.5 C 6.8 4.4 13.2 4.4 13.2 6.5 L 13.2 9.2 M 10 11.5 L 10 14.2";
-                            stroke: #1f2329; stroke-width: 1.4px;
+                            stroke: HageTheme.text-primary; stroke-width: 1.4px;
                         }
                         Text {
                             x: 42px; y: 12px;
-                            text: "自动锁屏";
-                            color: #1f2329; font-size: 13.5px; font-weight: 400;
+                            text: "断开自动锁屏";
+                            color: HageTheme.text-primary; font-size: 13px; font-weight: 500;
                         }
                         Text {
                             x: 42px; y: 34px; width: 146px;
-                            text: root.lock-on-disconnect ? "断开后自动锁屏" : "未开启";
-                            color: #86909c; font-size: 11.5px;
+                            text: root.lock-on-disconnect ? "会话结束后锁屏" : "未开启";
+                            color: HageTheme.text-muted; font-size: 11.5px;
                         }
-                        Text {
-                            x: parent.width - 74px;
-                            width: 18px;
-                            height: parent.height;
-                            text: root.lock-on-disconnect ? "开" : "关";
-                            color: #1f2329; font-size: 12.5px;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                        }
-                        UuPillSwitch {
+                        HagePillSwitch {
                             x: parent.width - self.width - 14px;
                             y: (parent.height - self.height) / 2;
                             checked: root.lock-on-disconnect;
@@ -3316,19 +3222,19 @@ export component StreamWindow inherits Window {
                 }
             }
 
-            // UU Remote Top-Bar Network Latency & Diagnostics Popup (100% Image 3 match)
-            if root.title-stats-open: uu-stats-popup := Rectangle {
+            // HageDesk Top-Bar Connection Telemetry & Diagnostics Popover
+            if root.title-stats-open: session-stats-popup := Rectangle {
                 x: root.title-stats-x;
-                y: 4px;
+                y: 6px;
                 width: root.title-stats-width;
                 height: root.title-stats-height;
-                border-radius: 10px;
-                background: white;
+                border-radius: 12px;
+                background: HageTheme.surface-elevated;
                 border-width: 1px;
-                border-color: #e6e9ef;
-                drop-shadow-blur: 18px;
-                drop-shadow-color: #00000026;
-                drop-shadow-offset-y: 4px;
+                border-color: HageTheme.border-strong;
+                drop-shadow-blur: 22px;
+                drop-shadow-color: HageTheme.shadow;
+                drop-shadow-offset-y: 6px;
                 z: 20;
                 TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
 
@@ -3336,12 +3242,12 @@ export component StreamWindow inherits Window {
                     padding: 0px;
                     spacing: 0px;
 
-                    // Header: green signal bars + "网络延时：4 ms"
+                    // Header: signal bars + live latency
                     Rectangle {
                         height: 44px;
                         background: transparent;
                         private property <color> bar-color: root.stats-rtt-ms >= 150 ? #ef4444
-                            : root.stats-rtt-ms >= 60 ? #f59e0b : #00b675;
+                            : root.stats-rtt-ms >= 60 ? #f59e0b : #10b981;
                         Rectangle { x: 18px; y: 24px; width: 2.5px; height: 4.5px; border-radius: 1px; background: parent.bar-color; }
                         Rectangle { x: 22.5px; y: 21px; width: 2.5px; height: 7.5px; border-radius: 1px; background: parent.bar-color; }
                         Rectangle { x: 27px; y: 18px; width: 2.5px; height: 10.5px; border-radius: 1px; background: parent.bar-color; }
@@ -3349,51 +3255,51 @@ export component StreamWindow inherits Window {
                             x: 38px;
                             width: parent.width - 52px;
                             height: parent.height;
-                            text: "网络延时：" + root.stats-connection-latency;
-                            color: #1f2329;
-                            font-size: 14px;
-                            font-weight: 500;
+                            text: "连接状态 · " + root.stats-connection-latency;
+                            color: HageTheme.text-primary;
+                            font-size: 13.5px;
+                            font-weight: 600;
                             vertical-alignment: center;
                         }
                     }
 
-                    Rectangle { height: 1px; background: #eef0f4; }
+                    Rectangle { height: 1px; background: HageTheme.divider; }
 
                     // Section 1: 帧延时 / 帧率 / 带宽占用 / 丢包率
                     VerticalLayout {
                         padding-left: 16px; padding-right: 16px;
                         padding-top: 8px; padding-bottom: 8px;
                         spacing: 2px;
-                        UuNetworkRow { label: "帧延时："; value: root.stats-video-latency; }
-                        UuNetworkRow { label: "帧率："; value: root.stats-fps + " fps"; }
-                        UuNetworkRow { label: "带宽占用："; value: root.stats-bandwidth-text; }
-                        UuNetworkRow { label: "丢包率："; value: root.stats-loss-text; }
+                        NetworkMetricRow { label: "帧延时："; value: root.stats-video-latency; }
+                        NetworkMetricRow { label: "帧率："; value: root.stats-fps + " fps"; }
+                        NetworkMetricRow { label: "带宽占用："; value: root.stats-bandwidth-text; }
+                        NetworkMetricRow { label: "丢包率："; value: root.stats-loss-text; }
                     }
 
-                    Rectangle { height: 1px; Rectangle { x: 16px; width: parent.width - 32px; height: 1px; background: #eef0f4; } }
+                    Rectangle { height: 1px; Rectangle { x: 16px; width: parent.width - 32px; height: 1px; background: HageTheme.divider; } }
 
-                    // Section 2: 加密通道 / 被控端IP / 控制端IP / 客户端版本 / 分辨率
+                    // Section 2: 加密通道 / 远端地址 / 本机地址 / 版本 / 分辨率
                     VerticalLayout {
                         padding-left: 16px; padding-right: 16px;
                         padding-top: 8px; padding-bottom: 8px;
                         spacing: 2px;
-                        UuNetworkRow { label: "加密通道："; value: root.stats-channel-text; }
-                        UuNetworkRow { label: "被控端IP："; value: root.stats-remote-ip; }
-                        UuNetworkRow { label: "控制端IP："; value: root.stats-local-ip; }
-                        UuNetworkRow { label: "客户端版本："; value: root.stats-client-version; }
-                        UuNetworkRow { label: "当前分辨率："; value: root.stats-resolution; }
+                        NetworkMetricRow { label: "传输通道："; value: root.stats-channel-text; }
+                        NetworkMetricRow { label: "远端 IP："; value: root.stats-remote-ip; }
+                        NetworkMetricRow { label: "本机 IP："; value: root.stats-local-ip; }
+                        NetworkMetricRow { label: "客户端版本："; value: root.stats-client-version; }
+                        NetworkMetricRow { label: "画面分辨率："; value: root.stats-resolution; }
                     }
 
-                    Rectangle { height: 1px; Rectangle { x: 16px; width: parent.width - 32px; height: 1px; background: #eef0f4; } }
+                    Rectangle { height: 1px; Rectangle { x: 16px; width: parent.width - 32px; height: 1px; background: HageTheme.divider; } }
 
-                    // Section 3: 编解码器 / 编码模式 / 编解详情
+                    // Section 3: 编解码器 / 编码模式 / 编码详情
                     VerticalLayout {
                         padding-left: 16px; padding-right: 16px;
                         padding-top: 8px; padding-bottom: 10px;
                         spacing: 2px;
-                        UuNetworkRow { label: "编解码器："; value: root.stats-codec-hw; }
-                        UuNetworkRow { label: "编码模式："; value: root.stats-codec-mode; }
-                        UuNetworkRow { label: "编码详情："; value: root.stats-encoder; }
+                        NetworkMetricRow { label: "编解码器："; value: root.stats-codec-hw; }
+                        NetworkMetricRow { label: "编码格式："; value: root.stats-codec-mode; }
+                        NetworkMetricRow { label: "编码详情："; value: root.stats-encoder; }
                     }
                 }
             }

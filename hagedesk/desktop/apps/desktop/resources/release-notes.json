@@ -1,17 +1,20 @@
 {
   "zh-CN": [
-    "【左侧设备栏使用中徽标】控制或观看某台设备时，左侧「我的设备」对应设备行右侧实时展示蓝色 WiFi + 数量徽标（如 1），一眼分辨当前活跃受控设备。",
-    "【顶部可展开「被控中」状态栏】在设备名称下方新增浅蓝色「被控中」状态横幅，支持一键「断开所有远控」，点击可展开查看本机名称、远程控制/观看模式、实时连接时长（HH:MM:SS）及「断开远控」。",
-    "【主预览区「显示远控窗口」遮罩】已建立远程连接时主预览卡片显示「已建立远程连接」与「显示远控窗口」按钮，点击即可一键还原并置顶当前远控窗口。"
+    "【全新原创蓝紫双主题】推出 HageDesk 原创「清澄浅色（Mist Light）」与「深邃星夜（Obsidian Dark）」双主题体系，支持右上角一键实时切换并跨版本持久化，主界面与所有远程窗口标题栏、弹窗同步联动变色。",
+    "【更简洁高质感工作台布局】重构主界面信息架构：顶部极简控制栏、独立设备指令头与快捷操作簇、圆角质感桌面预览卡与渐变主按钮，下方升级为独立四列 Bento 彩色工具坞（天蓝文件传输、紫罗兰观看模式、靛蓝远程终端、青绿端口映射），一眼清晰、操作顺手。",
+    "【远控窗口悬浮胶囊顶栏与诊断弹窗】全新设计的 40px 蓝紫双主题远控顶栏，显示器标签升级为垂直居中悬浮胶囊配蓝紫渐变指示条；将实时信号计时、会话保护与「工具栏」整合至右侧紧凑操作簇，并全面适配「会话保护」与「连接状态」浅/深色弹窗。",
+    "【开源合规与完整致谢】完善「关于」页面开源组件与许可证声明，完整列明 HageDesk、上游 CrossDesk、MiniRTC 及 Font Awesome Free 等第三方开源项目归属，满足自用与对外分发合规要求。"
   ],
   "zh-Hant": [
-    "【左側裝置欄使用中徽標】控制或觀看某台裝置時，左側「我的裝置」對應裝置行右側即時展示藍色 WiFi + 數量徽標（如 1），一眼分辨目前活躍受控裝置。",
-    "【頂部可展開「被控中」狀態欄】在裝置名稱下方新增淺藍色「被控中」狀態橫幅，支援一鍵「斷開所有遠控」，點擊可展開檢視本機名稱、遠端控制/觀看模式、即時連線時長（HH:MM:SS）及「斷開遠控」。",
-    "【主預覽區「顯示遠控視窗」遮罩】已建立遠端連線時主預覽卡片顯示「已建立遠端連線」與「顯示遠控視窗」按鈕，點擊即可一鍵還原並置頂目前遠控視窗。"
+    "【全新原創藍紫雙主題】推出 HageDesk 原創「清澄淺色（Mist Light）」與「深邃星夜（Obsidian Dark）」雙主題體系，支援右上角一鍵即時切換並跨版本持久化，主介面與所有遠端視窗標題列、彈窗同步聯動變色。",
+    "【更簡潔高質感工作台佈局】重構主介面資訊架構：頂部極簡控制列、獨立裝置指令頭與快捷操作簇、圓角質感桌面預覽卡與漸層主按鈕，下方升級為獨立四列 Bento 彩色工具塢（天藍檔案傳輸、紫羅蘭觀看模式、靛藍遠端終端、青綠連接埠映射），一目了然、操作順手。",
+    "【遠控視窗懸浮膠囊頂列與診斷彈窗】全新設計的 40px 藍紫雙主題遠控頂列，顯示器標籤升級為垂直置中懸浮膠囊配藍紫漸層指示條；將即時訊號計時、工作階段保護與「工具列」整合至右側緊湊操作簇，並全面適配「工作階段保護」與「連線狀態」淺/深色彈窗。",
+    "【開源合規與完整致謝】完善「關於」頁面開源元件與授權聲明，完整列明 HageDesk、上游 CrossDesk、MiniRTC 及 Font Awesome Free 等第三方開源專案歸屬，滿足自用與對外分發合規要求。"
   ],
   "en-US": [
-    "[Active Session Sidebar Badge] Devices currently being controlled or viewed now display a blue WiFi + active session count badge on the right side of their row in My Devices.",
-    "[Collapsible Active Control Banner] Added a UU-style collapsible blue status banner below the device header with one-click Disconnect All, expanding to show local host name, Control/View-Only mode, live HH:MM:SS duration, and Disconnect.",
-    "[Show Control Window Hero Overlay] Connected devices show an active-connection overlay on the preview card with a Show Control Window button that restores and focuses the live stream window."
+    "[Original Indigo-Violet Dual Theme] Introduced HageDesk's original Mist Light and Obsidian Dark dual-theme palette with a one-click live theme toggle persisted across upgrades, syncing the main workspace, Windows caption chrome, and all live remote stream windows.",
+    "[Streamlined Bento Workspace] Redesigned the main workspace with a clean command header, dedicated right-aligned quick actions, a standalone rounded desktop preview card with gradient primary CTA, and a detached 4-column color-coded Bento tool dock (File Transfer, View-Only, Remote Terminal, Port Forwarding).",
+    "[Floating Capsule Stream Titlebar] Replaced the remote window top bar with a 40px light/dark themed header featuring floating capsule display tabs with an indigo-sky accent bar, a unified right-side telemetry/shield/Toolbar cluster, and themed Session Protection & Connection Telemetry popups.",
+    "[Open-Source Attribution] Expanded the About dialog license notices with explicit attribution for HageDesk, upstream CrossDesk, MiniRTC, and Font Awesome Free for clean personal and public distribution."
   ]
 }

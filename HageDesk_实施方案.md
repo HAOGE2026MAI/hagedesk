@@ -23,7 +23,7 @@
 1. **开源许可证**：**AGPL-3.0**（合法直接移植/融合 `CrossDesk` + `MiniRTC` + `RustDesk` 成熟代码，无许可冲突）。
 2. **代码演进与上游同步策略**：以**上游最新 `kunkundi/crossdesk`（≥ `9c1ebf02f2`）+ `minirtc`** 为基线，采用 **“最小侵入补丁集 + 定期 rebase 上游”**，避免与高活跃上游（3 天 100+ 提交）硬分叉，同时彻底隔离所有官方硬编码域名与更新校验公钥。
 3. **UI 与切屏策略**：
-   - 在**现有 Slint 1.19.1 主窗口**上增量改造为 **UU 远程极简风格**（UU 主界面实为原生 Qt 5.15.19，原生 Slint 路线架构契合度更高）；
+   - 在**现有 Slint 1.19.1 主窗口**上增量改造为 **HageDesk 原创简洁双栏工作台**（支持浅色/深色双主题，原生 Slint 路线架构契合度更高）；
    - **需求 #2（显示器平铺）**：直接继承上游 `42f70130c1` 已完成的**标题栏每屏平铺标签 + 独立窗口弹出按钮**，仅补齐 3 个真实缺口（全屏切屏入口、快捷键、主机切换确认 ACK）。
 4. **服务端伴生架构（零信令兼容风险）**：
    - **保留现有 `crossdesk-server`（实测 47.1 MiB）+ `coturn`（实测 7.8 MiB）**，不重写 7.6k 行既有信令与会话恢复；
@@ -67,7 +67,7 @@
 ```mermaid
 flowchart TB
     subgraph Client["HageDesk 桌面端（最新 CrossDesk + MiniRTC 最小补丁集，AGPL-3.0）"]
-        UI["Slint 1.19.1 增量改造 UI\n(UU风格双栏：我的设备 / 远程协助 / 快速启动 / 极简3档设置\n+ 上游平铺屏签增强[全屏入口/快捷键/ACK] + 停滞/重连浮层)"]
+        UI["Slint 1.19.1 原创双栏工作台 UI\n(我的设备 / 远程协助 / 快速启动 / 极简3档设置\n+ 上游平铺屏签增强[全屏入口/快捷键/ACK] + 停滞/重连浮层)"]
         Tools["AGPL-3.0 移植与扩展工具\n(ConPTY终端[最高100会话] / TCP端口映射[256通道]\n/ 8项权限观看模式 / 图像剪贴板 / 原生C++ UDP WOL / 探测与看门狗)"]
         Core["MiniRTC 精准防卡死补丁内核\n(关键帧预算护栏 / Pacer排空+IDR去堆叠+动态RTX / 进展超时+分级自愈\n/ VBV实测调优+Intra-Refresh / ICE失败应用层自动重连 / 内存CA钉扎)"]
         Svc["CrossDesk Service + Session Helper + usbmmidd 虚拟屏\n(新增断线锁屏宽限期[保持隐私遮罩] + QueryDisplayConfig 拓扑还原)"]
@@ -145,7 +145,7 @@ flowchart TB
 1. **账号下多终端免密一键直控（端到端加密密码托管）**：
    - 用户登录 `hagedesk-hub` 时派生或持有账号主密钥（由账号口令通过 Argon2id 在客户端本地派生，**绝不上传明文给服务端**）；
    - 被控端绑定到账号时，将本机 9 位 ID 与访问密码用账号密钥加密后托管至 `hagedesk-hub`；
-   - 同账号控制端拉取“我的设备”列表后，在本地解密该设备密码并直接经 `crossdesk-server:9099` 建链——既实现 UU 远程同款“登录即一键免密进桌面”，又保证 `hagedesk-hub` 即使泄露也无法反推出明文密码！
+   - 同账号控制端拉取“我的设备”列表后，在本地解密该设备密码并直接经 `crossdesk-server:9099` 建链——既实现“登录即一键免密进桌面”，又保证 `hagedesk-hub` 即使泄露也无法反推出明文密码！
 2. **一码快速协助（`change_password` 动态轮换机制）**：
    - 被控端点击“生成协助码”时，在本地生成临时 6 位高强度会话密码，调用 `crossdesk-server` 既有 `change_password` 信令（或在本地配置临时协助密码）生效，并将 `(6位协助码 → target_device_id + 临时加密口令 + 权限掩码, TTL=10分钟)` 注册到 `hagedesk-hub`；
    - 协助方在“开始协助”输入 6 位协助码换取目标 ID 与临时口令发起连接，会话结束或超时后被控端自动轮换恢复原密码。
@@ -169,9 +169,9 @@ flowchart TB
 
 ---
 
-### Step 3：现有 Slint 增量改造 UU 风格界面 + 显示器切屏 3 项补齐
+### Step 3：现有 Slint 增量改造 HageDesk 双栏工作台 + 显示器切屏 3 项补齐
 
-- **UU 远程风格增量改造（基于现有 Slint 1.19.1）**：
+- **HageDesk 双栏工作台（基于现有 Slint 1.19.1）**：
   - 左侧导航栏：**我的设备**（实时在线绿点/离线灰点、系统图标、设备名、`全部设备` 切换至多机墙）、**远程协助**（`开始协助` 一码输入/复制、`收藏设备`）、底部 **设置**；
   - 右侧选中设备舞台：在线胶囊 + 设备名 + `⋮`（WOL/重启/关机/锁屏/改名/解绑）、桌面缩略图 Hero 卡（居中 **`进入桌面 →`**）、五大直达工具条（**`文件传输` | `观看模式` | `终端` | `端口映射` | `⊞ 更多`**）、下方 **`快速启动` + `应用管理`**；
   - 设置极简化：默认仅展示 **常规 / 画面三档预设（极速·平衡·超清）/ 安全隐私 / 关于**，其余专业项折叠进“高级/专家选项”。
@@ -191,7 +191,7 @@ flowchart TB
 | **TCP 端口映射** | 移植 RustDesk `src/port_forward_mux.rs`（常量定义：`MAX_CHANNELS=256`、`CHANNEL_WINDOW=256KB`、`INITIAL_WINDOW=64KB`）与 `src/server/port_forward_mux.rs` 服务端状态机，复用可靠数据通道。 |
 | **观看模式 + 8 项权限** | 复用并增强 `view-only` 模式，主机侧强制校验 8 项权限位（键鼠/剪贴板/音频/文件/重启/录屏/禁物理输入/隐私屏）。 |
 | **图像剪贴板 + 原生 WOL + 快速启动** | 扩展 Windows 剪贴板支持 `CF_DIB`/PNG；在 C++ 客户端用约 30 行标准 WinSock/BSD Socket 原生实现 UDP 广播 Magic Packet（`6×0xFF + 16×MAC` → `255.255.255.255:9`，不引入 Rust `wol-rs`）；实现远端快捷应用列表与一键拉起。 |
-| **独立 GPU 探测 + 看门狗与拓扑还原** | 借鉴 UU `StreamerCodecDetector.exe` 与 RustDesk `--check-hwcodec-config`，以独立子进程按 `gpu_fingerprint` 探测并缓存编解码能力，叠加 Hub 下发的黑名单 JSON；新增看门狗守护 Host，在启用 `usbmmidd` 虚拟屏（沿用 CrossDesk 自带驱动）或改分辨率前保存 `QueryDisplayConfig` 拓扑，崩溃/异常断开时调用 `SetDisplayConfig` 原子还原。 |
+| **独立 GPU 探测 + 看门狗与拓扑还原** | 参考行业通用独立子进程探测实践（类似 RustDesk `--check-hwcodec-config`），以独立子进程按 `gpu_fingerprint` 探测并缓存编解码能力，叠加 Hub 下发的黑名单 JSON；新增看门狗守护 Host，在启用 `usbmmidd` 虚拟屏（沿用 CrossDesk 自带驱动）或改分辨率前保存 `QueryDisplayConfig` 拓扑，崩溃/异常断开时调用 `SetDisplayConfig` 原子还原。 |
 | **独立 POC（先验证再决定是否排期）** | ① **Slint D3D12/D3D11 零拷贝渲染 POC**（因 Slint 外部零拷贝仅支持 OpenGL、Direct3D 后端为 D3D12，须先验证跨 API 共享与真实帧时收益）；<br>② **`turns:` 四层改造**（URL 解析 + `ice_agent.cpp` + `libnice` TLS 编译 + `crossdesk-server` 校验，仅当遇严苛仅 443 防火墙强需求时立项）。 |
 
 ---
@@ -205,7 +205,7 @@ flowchart TB
 | **端到端延迟与帧率** | 先在 Step 0 测得本机 P2P 玻璃到玻璃延迟基线，优化后 **P2P 正常网络不劣于基线**（60 fps 单帧间隔 16.7 ms，结合实测基线定具体毫秒目标） | 毫秒秒表同屏拍摄对照 |
 | **多屏切换体验** | 窗口与全屏均支持平铺点击与快捷键切换，主机 ACK 回显无错乱 | 4K + 2K 双屏全场景实测 |
 | **零配置与第三方自建** | 官方 `hage.pw` 新机从登录到控屏 **≤ 3 步（0 IP/端口/证书配置）**；第三方新 VPS 执行 `install-hagedesk.sh` 到客户端粘贴口令连上 **≤ 3 分钟**；改文件名/ZIP 分发不破坏代码签名 | 纯净 Windows 虚拟机 + 全新 Linux 容器端到端实测 |
-| **资源占用（务实基线）** | 客户端待机工作集与冷启动耗时 **不劣于现状基线**（本机实测：CrossDesk ~102 MB / ~0.75 s，UU 界面 ~94 MB）；VPS 侧 `crossdesk-server`（~47 MiB）+ `coturn`（~8 MiB）+ 新增 `hagedesk-hub`（**≤ 40 MiB**）总计 ≤ 110 MiB | 任务管理器工作集实测 + VPS `docker stats` |
+| **资源占用（务实基线）** | 客户端待机工作集与冷启动耗时 **不劣于现状基线**（本机实测：CrossDesk ~102 MB / ~0.75 s，目标待机工作集 ≤ 100 MB）；VPS 侧 `crossdesk-server`（~47 MiB）+ `coturn`（~8 MiB）+ 新增 `hagedesk-hub`（**≤ 40 MiB**）总计 ≤ 110 MiB | 任务管理器工作集实测 + VPS `docker stats` |
 
 ---
 

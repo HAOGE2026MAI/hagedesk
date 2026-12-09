@@ -445,7 +445,7 @@ export component MainWindow inherits Window {
     background: root.wayland-titlebar ? transparent : white;
     default-font-size: ImGuiFontStyle.base;
 
-    // HageDesk UU-style minimalist main stage (Classic View kept gated by !uu-mode)
+    // HageDesk modern workspace stage (Classic View kept gated by !uu-mode)
     in-out property <bool> uu-mode: true;
     private property <bool> show-hage-stage: !root.gallery-mode && root.uu-mode;
     private property <bool> show-classic-workbench: !root.gallery-mode && !root.uu-mode;
@@ -500,6 +500,7 @@ export component MainWindow inherits Window {
     callback hage-gen-bind();
     callback hage-bind-self(string);
     callback hage-refresh-devices();
+    callback hage-toggle-theme();
 
     // Fixed role for this window instance; opening DeskHub creates another window.
     in property <bool> gallery-mode: false;
@@ -1682,6 +1683,7 @@ export component MainWindow inherits Window {
             }
             copy-lan-address(addr) => { root.lan-copy-text(addr); }
             clear-lan-error() => { root.connection-input-error = ""; }
+            toggle-theme() => { root.hage-toggle-theme(); }
         }
         controlled-button := WorkbenchButton {
             visible: root.show-classic-workbench && root.controllers.length > 0;

@@ -1,0 +1,77 @@
+// HageDesk Original Design Tokens — Aurora Indigo & Cerulean Dual Theme
+// Supports two refined themes: Mist Light (default) and Obsidian Dark.
+
+export global HageTheme {
+    in-out property <bool> dark: false;
+
+    // Core Surfaces
+    out property <color> shell-bg: root.dark ? #0e111b : #f5f6fc;
+    out property <color> stage-bg: root.dark ? #141826 : #ffffff;
+    out property <color> surface: root.dark ? #1b2033 : #f8f9fe;
+    out property <color> surface-hover: root.dark ? #232942 : #eef1fc;
+    out property <color> surface-elevated: root.dark ? #1e2438 : #ffffff;
+    out property <color> pill-bg: root.dark ? #1c2237 : #eceffb;
+    out property <color> pill-hover: root.dark ? #252d4a : #dfe5fa;
+
+    // Hairlines & Borders
+    out property <color> border: root.dark ? #28304d : #e6e8f2;
+    out property <color> border-strong: root.dark ? #3a456e : #cfd5eb;
+    out property <color> divider: root.dark ? #232a44 : #eceef7;
+
+    // Typography Ink
+    out property <color> text-primary: root.dark ? #f1f5ff : #14172b;
+    out property <color> text-secondary: root.dark ? #b4bedb : #4a5068;
+    out property <color> text-muted: root.dark ? #7c87a8 : #7c839d;
+
+    // Brand Accents (Indigo + Violet + Cerulean Blue)
+    out property <color> accent: root.dark ? #7c83ff : #4f46e5;
+    out property <color> accent-hover: root.dark ? #6366f1 : #4338ca;
+    out property <color> accent-pressed: root.dark ? #4f46e5 : #3730a3;
+    out property <color> accent-secondary: root.dark ? #38bdf8 : #2563eb;
+    out property <color> accent-soft: root.dark ? #252b4f : #eef2ff;
+    out property <color> accent-soft-hover: root.dark ? #2e3663 : #e0e7ff;
+    out property <color> accent-border: root.dark ? #4f46e5 : #c7d2fe;
+    out property <color> accent-text: root.dark ? #c7d2fe : #4338ca;
+
+    // Harmonized Multi-Hue Feature Accents (Blue / Violet / Sky / Teal)
+    out property <color> violet-soft: root.dark ? #2e1f4d : #f3e8ff;
+    out property <color> violet-text: root.dark ? #c4b5fd : #7c3aed;
+    out property <color> sky-soft: root.dark ? #132c45 : #e0f2fe;
+    out property <color> sky-text: root.dark ? #7dd3fc : #0284c7;
+    out property <color> teal-soft: root.dark ? #113536 : #ccfbf1;
+    out property <color> teal-text: root.dark ? #5eead4 : #0d9488;
+
+    // Semantic Status
+    out property <color> online: #10b981;
+    out property <color> online-soft: root.dark ? #0e2e26 : #ecfdf5;
+    out property <color> online-text: root.dark ? #6ee7b7 : #047857;
+    out property <color> offline-dot: root.dark ? #475569 : #cbd5e1;
+    out property <color> warn: #f59e0b;
+    out property <color> warn-soft: root.dark ? #332614 : #fffbeb;
+    out property <color> warn-text: root.dark ? #fcd34d : #b45309;
+    out property <color> danger: root.dark ? #fb7185 : #e11d48;
+    out property <color> danger-soft: root.dark ? #381826 : #fff1f2;
+    out property <color> danger-border: root.dark ? #881337 : #fecdd3;
+
+    // Sidebar Navigation
+    out property <color> nav-active-bg: root.dark ? #222947 : #eceffe;
+    out property <color> nav-hover-bg: root.dark ? #1a2038 : #edf0f9;
+
+    // Overlays & Depth
+    out property <color> scrim: root.dark ? #07091299 : #0f172a58;
+    out property <color> shadow: root.dark ? #00000066 : #1e1b4b24;
+
+    // Primary Gradient Brush
+    out property <brush> brand-gradient: root.dark
+        ? @linear-gradient(135deg, #6366f1 0%, #38bdf8 100%)
+        : @linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);
+    out property <brush> brand-gradient-hover: root.dark
+        ? @linear-gradient(135deg, #818cf8 0%, #60a5fa 100%)
+        : @linear-gradient(135deg, #4338ca 0%, #1d4ed8 100%);
+    out property <brush> header-card-gradient: root.dark
+        ? @linear-gradient(135deg, #1d2240 0%, #15243b 100%)
+        : @linear-gradient(135deg, #eef2ff 0%, #f0f7ff 100%);
+    out property <brush> hero-canvas-gradient: root.dark
+        ? @linear-gradient(135deg, #17153b 0%, #2e236c 48%, #1e3a8a 100%)
+        : @linear-gradient(135deg, #1e1b4b 0%, #3730a3 46%, #1d4ed8 100%);
+}

@@ -47,6 +47,11 @@ bool LoadRememberLoginPreference(const std::string& machine_id);
 bool SaveRememberLoginPreference(const std::string& machine_id,
                                  bool remember_login);
 
+// Loads/saves the machine-persistent UI theme preference (Mist Light vs
+// Obsidian Dark) outside the portable app directory so it survives upgrades.
+bool LoadDarkThemePreference(const std::string& machine_id);
+bool SaveDarkThemePreference(const std::string& machine_id, bool dark_theme);
+
 }  // namespace hagedesk
 
 #endif

@@ -39,7 +39,8 @@ slint::Image DesktopBackdrop(int width, int height) {
 }
 
 void RenderStates(RenderTestPlatform& platform, const std::string& directory,
-                  const std::string& tag, bool windows_titlebar) {
+                  const std::string& tag, bool windows_titlebar,
+                  bool dark_theme = false) {
   auto stream = crossdesk::ui::StreamWindow::create();
   auto& screen = *platform.adapter;
   stream->window().set_size(slint::LogicalSize({1280, 720}));
@@ -47,9 +48,25 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
           fa_solid_900_ttf, fa_solid_900_ttf_len)) {
     std::cerr << "Font Awesome registration failed\n";
   }
+  stream->global<crossdesk::ui::HageTheme>().set_dark(dark_theme);
   stream->set_windows_titlebar(windows_titlebar);
   if (windows_titlebar) {
-    stream->global<crossdesk::ui::WindowsTitlebarTheme>().set_custom_caption_buttons(true);
+    const auto& theme = stream->global<crossdesk::ui::WindowsTitlebarTheme>();
+    theme.set_custom_caption_buttons(true);
+    theme.set_dark_mode(dark_theme);
+    if (dark_theme) {
+      theme.set_active_background(slint::Color::from_rgb_uint8(22, 26, 41));
+      theme.set_active_text(slint::Color::from_rgb_uint8(241, 245, 255));
+      theme.set_inactive_background(slint::Color::from_rgb_uint8(29, 34, 53));
+      theme.set_inactive_text(slint::Color::from_rgb_uint8(148, 163, 184));
+      theme.set_highlight(slint::Color::from_rgb_uint8(124, 131, 255));
+    } else {
+      theme.set_active_background(slint::Color::from_rgb_uint8(238, 241, 248));
+      theme.set_active_text(slint::Color::from_rgb_uint8(20, 23, 43));
+      theme.set_inactive_background(slint::Color::from_rgb_uint8(244, 246, 251));
+      theme.set_inactive_text(slint::Color::from_rgb_uint8(100, 108, 138));
+      theme.set_highlight(slint::Color::from_rgb_uint8(79, 70, 229));
+    }
   }
   stream->set_device_name("YJH-公司台式机");
   stream->set_session_running(true);
@@ -87,7 +104,7 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
   screen.Click(91, top + 19);
   WritePpm(screen, prefix + "-4-second-display.ppm");
 
-  // Render UU-style Security Status popup and Network Latency popup previews.
+  // Render Session Protection and Connection Telemetry popup previews.
   stream->set_device_name("G1");
   stream->set_displays(std::make_shared<slint::VectorModel<slint::SharedString>>(
       std::vector<slint::SharedString>{"显示屏 1"}));
@@ -109,7 +126,7 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
   stream->set_stats_channel_text("UDP P2P");
   stream->set_stats_remote_ip("39.71.83.11");
   stream->set_stats_local_ip("39.78.121.32");
-  stream->set_stats_client_version("v1.1.2");
+  stream->set_stats_client_version("v1.1.9");
   stream->set_stats_resolution("2560×1440");
   stream->set_stats_codec_hw("硬编/硬解");
   stream->set_stats_codec_mode("H265");
@@ -127,6 +144,81 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
   WritePpm(screen, prefix + "-6-network-popup.ppm");
 }
 
+void RenderMainWorkspace(RenderTestPlatform& platform,
+                         const std::string& directory,
+                         const std::string& tag,
+                         bool dark_theme) {
+  auto main = crossdesk::ui::MainWindow::create();
+  auto& screen = *platform.adapter;
+  main->window().set_size(slint::LogicalSize({1100, 720}));
+  if (main->window().window_handle().register_font_from_data(
+          fa_solid_900_ttf, fa_solid_900_ttf_len)) {
+    std::cerr << "Font Awesome registration failed\n";
+  }
+  main->global<crossdesk::ui::HageTheme>().set_dark(dark_theme);
+  main->set_hage_account_username("haoge");
+  main->set_hage_account_role("管理员");
+  main->set_hage_local_host_name("YJH-工作室主机");
+  main->set_hage_server_label("desk.hage.pw");
+  main->set_signal_connected(true);
+
+  std::vector<crossdesk::ui::HageDeviceItem> devices;
+  {
+    crossdesk::ui::HageDeviceItem d{};
+    d.device_id = "884920142";
+    d.alias = "G1-主力渲染站";
+    d.os_type = "Windows 11";
+    d.gpu_name = "NVIDIA GeForce RTX 4080";
+    d.online = true;
+    d.is_favorite = true;
+    d.has_thumbnail = true;
+    d.thumbnail = DesktopBackdrop(960, 540);
+    d.active_sessions = 1;
+    d.connected = true;
+    d.view_only = false;
+    d.session_duration = "00:14:28";
+    devices.push_back(d);
+  }
+  {
+    crossdesk::ui::HageDeviceItem d{};
+    d.device_id = "712039481";
+    d.alias = "S1-开发测试机";
+    d.os_type = "Windows 11";
+    d.gpu_name = "NVIDIA GeForce RTX 3060";
+    d.online = true;
+    d.is_favorite = false;
+    d.has_thumbnail = false;
+    devices.push_back(d);
+  }
+  {
+    crossdesk::ui::HageDeviceItem d{};
+    d.device_id = "663109244";
+    d.alias = "MacBook-Pro";
+    d.os_type = "macOS";
+    d.gpu_name = "Apple M3 Pro";
+    d.online = false;
+    d.is_favorite = false;
+    d.has_thumbnail = false;
+    devices.push_back(d);
+  }
+  main->set_hage_devices(
+      std::make_shared<slint::VectorModel<crossdesk::ui::HageDeviceItem>>(
+          std::move(devices)));
+  main->show();
+  screen.Settle();
+  WritePpm(screen, directory + "/main-" + tag + "-active.ppm");
+
+  // Click the active session banner to inspect the expanded session details card.
+  screen.Click(500, 165);
+  screen.Settle();
+  WritePpm(screen, directory + "/main-" + tag + "-expanded.ppm");
+
+  // Click second device in left sidebar to inspect the ready-to-connect hero state.
+  screen.Click(110, 178);
+  screen.Settle();
+  WritePpm(screen, directory + "/main-" + tag + "-ready.ppm");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -137,7 +229,10 @@ int main(int argc, char** argv) {
   auto platform = std::make_unique<RenderTestPlatform>();
   auto* backend = platform.get();
   slint::platform::set_platform(std::move(platform));
-  RenderStates(*backend, argv[1], "caption", true);
-  RenderStates(*backend, argv[1], "strip", false);
+  RenderMainWorkspace(*backend, argv[1], "light", false);
+  RenderMainWorkspace(*backend, argv[1], "dark", true);
+  RenderStates(*backend, argv[1], "caption", true, false);
+  RenderStates(*backend, argv[1], "caption-dark", true, true);
+  RenderStates(*backend, argv[1], "strip", false, false);
   return 0;
 }

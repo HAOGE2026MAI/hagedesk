@@ -621,4 +621,46 @@ bool SaveRememberLoginPreference(const std::string& machine_id,
   }
 }
 
+bool LoadDarkThemePreference(const std::string& machine_id) {
+  if (machine_id.empty()) return false;
+  try {
+    const auto backup_dir = GetMachineIdentityBackupDir(machine_id);
+    if (backup_dir.empty()) return false;
+    const auto prefs_path = backup_dir / "ui_prefs.json";
+    std::error_code ec;
+    if (!std::filesystem::exists(prefs_path, ec)) return false;
+    const std::string text = ReadSmallTextFile(prefs_path);
+    if (text.empty()) return false;
+    const auto pos = text.find("\"dark_theme\"");
+    if (pos == std::string::npos) return false;
+    const auto colon = text.find(':', pos + 12);
+    if (colon == std::string::npos) return false;
+    size_t val_pos = colon + 1;
+    while (val_pos < text.size() &&
+           (text[val_pos] == ' ' || text[val_pos] == '\t' ||
+            text[val_pos] == '\r' || text[val_pos] == '\n')) {
+      ++val_pos;
+    }
+    return text.compare(val_pos, 4, "true") == 0;
+  } catch (...) {
+    return false;
+  }
+}
+
+bool SaveDarkThemePreference(const std::string& machine_id, bool dark_theme) {
+  if (machine_id.empty()) return false;
+  try {
+    const auto backup_dir = GetMachineIdentityBackupDir(machine_id);
+    if (backup_dir.empty()) return false;
+    crossdesk::private_file::EnsureDirectory(backup_dir, true);
+    const std::string payload =
+        std::string("{\"dark_theme\":") + (dark_theme ? "true" : "false") +
+        "}\n";
+    return WriteBytesAtomically(backup_dir / "ui_prefs.json", payload);
+  } catch (const std::exception& e) {
+    LOG_WARN("SaveDarkThemePreference warning: {}", e.what());
+    return false;
+  }
+}
+
 }  // namespace hagedesk

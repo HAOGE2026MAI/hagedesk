@@ -17,9 +17,10 @@ rule("crossdesk.about_resources")
             try {function() result = os.iorunv("git", table.join({"-C", directory}, args)) end}
             return result and result:trim() or ""
         end
-        local repository = "https://github.com/kunkundi/crossdesk"
+        local repository = "https://github.com/HAOGE2026MAI/hagedesk"
+        local upstream_repository = "https://github.com/kunkundi/crossdesk"
         local revision = git(root, {"rev-parse", "HEAD"})
-        local source = repository .. (revision ~= "" and "/tree/" .. revision or "")
+        local source = repository
         local mini_root = path.join(root, "deps/submodules/minirtc")
         local mini_revision = git(mini_root, {"rev-parse", "HEAD"})
         local mini_source = "https://github.com/kunkundi/minirtc" ..
@@ -43,10 +44,22 @@ rule("crossdesk.about_resources")
             license = "AGPL-3.0-only", sourceURL = source,
             documents = {{title = "GNU GPL v3", text = read("LICENSE")}}
         }, {
+            id = "upstream-crossdesk", name = "CrossDesk (Upstream)", version = "upstream",
+            license = "AGPL-3.0-only / LGPL-3.0-only", sourceURL = upstream_repository,
+            documents = {{title = "GNU GPL v3", text = read("LICENSE")}}
+        }, {
             id = "minirtc", name = "MiniRTC", version = mini_revision:sub(1, 12),
             license = "LGPL-3.0-only", sourceURL = mini_source,
             documents = {{title = "GNU LGPL v3", text = read("deps/submodules/minirtc/LICENSE")},
                          {title = "GNU GPL v3", text = read("LICENSE")}}
+        }, {
+            id = "fontawesome", name = "Font Awesome Free", version = "6",
+            license = "CC BY 4.0 / SIL OFL 1.1 / MIT",
+            sourceURL = "https://github.com/FortAwesome/Font-Awesome",
+            documents = {{
+                title = "Font Awesome Free License",
+                text = "Font Awesome Free icons are licensed under CC BY 4.0; fonts under SIL OFL 1.1; code under MIT.\nhttps://fontawesome.com/license/free"
+            }}
         }}
         local amf_sdk = config.get("AMD_AMF_SDK_DIR")
         if target:is_plat("windows") and target:is_arch("x64") and amf_sdk and amf_sdk ~= "" then
@@ -128,7 +141,7 @@ rule("crossdesk.about_resources")
         local data = json.encode({components = components, revision = revision:sub(1, 12),
             releaseNotes = json.decode(read("apps/desktop/resources/release-notes.json")),
             sourceURL = source,
-            buildURL = repository .. "/blob/" .. (revision ~= "" and revision or "main") .. "/docs/BUILD_EN.md"},
+            buildURL = repository},
             {pure = true, orderkeys = true})
         -- A byte array avoids MSVC's limit on individual/concatenated string literals.
         local bytes = {}

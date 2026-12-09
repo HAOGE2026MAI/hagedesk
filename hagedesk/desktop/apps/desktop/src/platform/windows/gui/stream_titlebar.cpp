@@ -47,7 +47,8 @@ void ApplyTitlebarTheme(HWND window, const ui::StreamWindow& stream) {
   const bool high_contrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast),
       &contrast, 0) && (contrast.dwFlags & HCF_HIGHCONTRASTON);
   theme.set_high_contrast(high_contrast);
-  const BOOL dark = !high_contrast && ReadSetting(kPersonalize, L"AppsUseLightTheme").value_or(1) == 0;
+  const BOOL dark = !high_contrast &&
+      stream.global<ui::HageTheme>().get_dark();
   theme.set_dark_mode(dark != FALSE);
   DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
   if (high_contrast) {
@@ -59,19 +60,19 @@ void ApplyTitlebarTheme(HWND window, const ui::StreamWindow& stream) {
     theme.set_highlight_text(ToColor(GetSysColor(COLOR_HIGHLIGHTTEXT)));
     return;
   }
-  // Exact UU Remote cool silver-gray titlebar strip (#d7dce0) so the active
-  // white browser tab with concave bottom fillets rises cleanly without heavy borders.
-  const COLORREF neutral = dark ? RGB(32, 36, 42) : RGB(215, 220, 224);
-  const COLORREF inactive_neutral = dark ? RGB(38, 43, 51) : RGB(228, 232, 236);
+  // HageDesk Mist Light (#eef1f8) and Obsidian Dark (#161a29) titlebar palette
+  // matching HageTheme across both the main workspace and remote stream windows.
+  const COLORREF neutral = dark ? RGB(22, 26, 41) : RGB(238, 241, 248);
+  const COLORREF inactive_neutral = dark ? RGB(29, 34, 53) : RGB(244, 246, 251);
   const auto accent = ReadSetting(kDwm, L"AccentColor");
   const bool color_caption = ReadSetting(kDwm, L"ColorPrevalence").value_or(0) != 0;
   const auto inactive_accent = color_caption ? ReadSetting(kDwm, L"AccentColorInactive")
                                              : std::nullopt;
   const COLORREF active = color_caption ? accent.value_or(neutral) : neutral;
   const COLORREF active_text = color_caption ? CaptionText(active)
-                                             : (dark ? RGB(241, 245, 249) : RGB(31, 35, 41));
-  const COLORREF muted_text = dark ? RGB(148, 163, 184) : RGB(92, 101, 112);
-  const COLORREF highlight = accent.value_or(GetSysColor(COLOR_HIGHLIGHT));
+                                             : (dark ? RGB(241, 245, 255) : RGB(20, 23, 43));
+  const COLORREF muted_text = dark ? RGB(148, 163, 184) : RGB(100, 108, 138);
+  const COLORREF highlight = dark ? RGB(124, 131, 255) : RGB(79, 70, 229);
   theme.set_active_background(ToColor(active));
   theme.set_active_text(ToColor(active_text));
   theme.set_inactive_background(ToColor(inactive_accent.value_or(inactive_neutral)));
@@ -88,7 +89,7 @@ void ApplyCaptionColor(HWND window, const ui::StreamWindow& stream, bool active)
   const HRESULT hr = DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &color, sizeof(color));
   (void)hr;
   // Use Slint-drawn Windows caption buttons (outside High Contrast mode) so the
-  // UU-style 40px cool-gray bar and vertically centered min/max/close buttons
+  // compact 40px HageDesk titlebar and vertically centered min/max/close buttons
   // stay seamless end-to-end on both Windows 10 and Windows 11.
   theme.set_custom_caption_buttons(!theme.get_high_contrast());
 }
@@ -137,9 +138,9 @@ bool UpdateFrame(HWND window, const ui::StreamWindow& stream, Titlebar& bar) {
     return false;
   const bool custom_buttons =
       stream.global<ui::WindowsTitlebarTheme>().get_custom_caption_buttons();
-  // Match UU Remote's top bar logical height: 40px maximized (same height as
-  // the standard Windows taskbar) and 42px restored (leaves comfortable click
-  // height below the top resize border). Fullscreen clears WS_CAPTION -> 0.
+  // Compact HageDesk top bar logical height: 40px maximized and 42px restored
+  // (leaves comfortable click height below the top resize border). Fullscreen
+  // clears WS_CAPTION -> 0.
   constexpr double kRestoredLogicalHeight = 42.0;
   constexpr double kMaximizedLogicalHeight = 40.0;
   const int standard_height = -frame.top;
@@ -328,5 +329,12 @@ bool ConfigureWindowsStreamTitlebar(const slint::ComponentHandle<ui::StreamWindo
   if (UpdateFrame(window, *stream, *bar)) return true;
   ResetCaptionFrame(window);
   return false;
+}
+
+void RefreshWindowsStreamTitlebarTheme(const slint::ComponentHandle<ui::StreamWindow>& stream) {
+  const HWND window = stream->window().win32_hwnd();
+  if (!window) return;
+  ApplyTitlebarTheme(window, *stream);
+  ApplyCaptionColor(window, *stream, GetActiveWindow() == window);
 }
 }  // namespace crossdesk

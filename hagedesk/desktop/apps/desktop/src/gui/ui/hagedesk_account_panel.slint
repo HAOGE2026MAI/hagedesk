@@ -1,9 +1,9 @@
 import { LineEdit } from "std-widgets.slint";
 import { FontAwesomeIcons } from "common.slint";
+import { HageTheme } from "hagedesk_theme.slint";
 
-// Independent Account Login / Logged-In Profile Popover (UU Remote style).
-// Anchored to the top-right account trigger in HageDeskStage; cleanly separates
-// account authentication from server switching.
+// HageDesk Account Authentication & Profile Popover
+// Adapts automatically to HageTheme (Mist Light / Obsidian Dark).
 export component HageAccountPanel inherits Rectangle {
     in property <string> account-username: "";
     in property <string> account-role: "";
@@ -47,15 +47,15 @@ export component HageAccountPanel inherits Rectangle {
         }
     }
 
-    width: 316px;
+    width: 326px;
     height: card-body.preferred-height;
-    border-radius: 12px;
-    background: white;
+    border-radius: 14px;
+    background: HageTheme.surface-elevated;
     border-width: 1px;
-    border-color: #dbe3ee;
-    drop-shadow-blur: 22px;
-    drop-shadow-offset-y: 8px;
-    drop-shadow-color: #0f172a28;
+    border-color: HageTheme.border-strong;
+    drop-shadow-blur: 28px;
+    drop-shadow-offset-y: 10px;
+    drop-shadow-color: HageTheme.shadow;
 
     // Absorb clicks inside the popover so the backdrop click-catcher does not close it.
     TouchArea {}
@@ -63,676 +63,688 @@ export component HageAccountPanel inherits Rectangle {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        border-radius: 12px;
+        border-radius: 14px;
         clip: true;
 
         card-body := VerticalLayout {
-        spacing: 0px;
-
-        // ==================== LOGGED-IN STATE (UU REMOTE PROFILE CARD) ====================
-        if root.is-logged-in: VerticalLayout {
             spacing: 0px;
 
-            // Top profile header with subtle cool-gray gradient, logout icon, centered avatar & account
-            Rectangle {
-                height: 136px;
-                background: @linear-gradient(180deg, #f3f6fb 0%, #e9eff8 100%);
+            // ==================== LOGGED-IN PROFILE CARD ====================
+            if root.is-logged-in: VerticalLayout {
+                spacing: 0px;
 
-                // Top-right Logout Icon Button (matches UU Remote [-> button)
+                // Soft Indigo-Blue gradient profile masthead
                 Rectangle {
-                    x: parent.width - 38px;
-                    y: 10px;
-                    width: 28px;
-                    height: 28px;
-                    border-radius: 7px;
-                    background: logout-icon-touch.has-hover ? #fee2e2 : transparent;
-                    Text {
-                        text: FontAwesomeIcons.arrow-up-right-from-square;
-                        font-family: "Font Awesome 6 Free";
-                        font-weight: 900;
-                        font-size: 13px;
-                        color: logout-icon-touch.has-hover ? #dc2626 : #475569;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    logout-icon-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.hub-logout(); }
-                    }
-                }
+                    height: 132px;
+                    background: HageTheme.header-card-gradient;
 
-                VerticalLayout {
-                    padding-top: 18px;
-                    padding-bottom: 14px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 8px;
-                    alignment: center;
-
-                    // Centered circular avatar (UU Remote blue person silhouette)
-                    HorizontalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 54px;
-                            height: 54px;
-                            border-radius: 27px;
-                            background: white;
-                            border-width: 1.5px;
-                            border-color: #d6e4ff;
-                            Text {
-                                text: FontAwesomeIcons.user;
-                                font-family: "Font Awesome 6 Free";
-                                font-weight: 900;
-                                font-size: 24px;
-                                color: #2563eb;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    // Username + Logged-in badge
-                    HorizontalLayout {
-                        alignment: center;
-                        spacing: 6px;
+                    // Top-right Sign Out icon trigger
+                    Rectangle {
+                        x: parent.width - 38px;
+                        y: 12px;
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 8px;
+                        background: logout-icon-touch.has-hover ? HageTheme.danger-soft : transparent;
                         Text {
-                            text: root.account-username;
-                            color: #0f172a;
-                            font-size: 15px;
-                            font-weight: 700;
+                            text: FontAwesomeIcons.arrow-up-right-from-square;
+                            font-family: "Font Awesome 6 Free";
+                            font-weight: 900;
+                            font-size: 12.5px;
+                            color: logout-icon-touch.has-hover ? HageTheme.danger : HageTheme.text-secondary;
+                            horizontal-alignment: center;
                             vertical-alignment: center;
-                            overflow: elide;
                         }
-                        Rectangle {
-                            y: 2px;
-                            height: 18px;
-                            width: status-lbl.preferred-width + 12px;
-                            border-radius: 9px;
-                            background: #dcfce7;
-                            status-lbl := Text {
-                                text: "已登录";
-                                color: #15803d;
-                                font-size: 10.5px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-                        if root.account-role == "admin": Rectangle {
-                            y: 2px;
-                            height: 18px;
-                            width: role-lbl.preferred-width + 12px;
-                            border-radius: 9px;
-                            background: #e0e7ff;
-                            role-lbl := Text {
-                                text: "管理员";
-                                color: #4338ca;
-                                font-size: 10.5px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
+                        logout-icon-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.hub-logout(); }
                         }
                     }
-                }
-            }
-
-            // Middle Status Card (machine unique ID + bind status + non-self device count)
-            VerticalLayout {
-                padding: 14px;
-                spacing: 10px;
-
-                Rectangle {
-                    border-radius: 10px;
-                    background: #f8fafc;
-                    border-width: 1px;
-                    border-color: #e6ebf2;
 
                     VerticalLayout {
-                        padding: 11px;
-                        spacing: 8px;
+                        padding-top: 18px;
+                        padding-bottom: 14px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 9px;
+                        alignment: center;
 
+                        // Luminous gradient avatar emblem
                         HorizontalLayout {
-                            spacing: 6px;
-                            Text {
-                                text: FontAwesomeIcons.shield-halved;
-                                font-family: "Font Awesome 6 Free";
-                                font-weight: 900;
-                                font-size: 11px;
-                                color: #2563eb;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: "本机识别码";
-                                color: #64748b;
-                                font-size: 11.5px;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: root.local-machine-id != "" ? root.local-machine-id : "计算中...";
-                                color: #0f172a;
-                                font-size: 11.5px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                                overflow: elide;
-                            }
+                            alignment: center;
                             Rectangle {
-                                width: 40px;
-                                height: 22px;
-                                border-radius: 5px;
-                                background: cp-mid.has-hover ? #dbeafe : #eff6ff;
+                                width: 52px;
+                                height: 52px;
+                                border-radius: 26px;
+                                background: HageTheme.brand-gradient;
+                                drop-shadow-blur: 12px;
+                                drop-shadow-offset-y: 3px;
+                                drop-shadow-color: #4f46e544;
                                 Text {
-                                    text: "复制";
-                                    color: #2563eb;
-                                    font-size: 11px;
+                                    text: FontAwesomeIcons.user;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    font-size: 21px;
+                                    color: white;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
-                                cp-mid := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.copy-machine-id(); }
-                                }
                             }
                         }
 
-                        Rectangle { height: 1px; background: #e6ebf2; }
-
+                        // Username + role / status indicator
                         HorizontalLayout {
+                            alignment: center;
                             spacing: 6px;
-                            Rectangle {
-                                y: 5px;
-                                width: 7px;
-                                height: 7px;
-                                border-radius: 3.5px;
-                                background: root.device-excluded ? #94a3b8
-                                          : root.device-bound ? #22c55e : #f59e0b;
-                            }
                             Text {
-                                text: root.device-excluded ? "本机已移出远控列表"
-                                    : root.device-bound ? "本机已绑定 · 已隐藏自身" : "正在同步本机身份...";
-                                color: #334155;
-                                font-size: 11.5px;
+                                text: root.account-username;
+                                color: HageTheme.text-primary;
+                                font-size: 15px;
+                                font-weight: 700;
                                 vertical-alignment: center;
-                                horizontal-stretch: 1;
                                 overflow: elide;
                             }
-                            if root.device-excluded: Rectangle {
-                                width: 58px;
-                                height: 22px;
-                                border-radius: 5px;
-                                background: rebind-t.has-hover ? #dbeafe : #eff6ff;
-                                Text {
-                                    text: "重新加入";
-                                    color: #2563eb;
-                                    font-size: 11px;
+                            Rectangle {
+                                y: 2px;
+                                height: 18px;
+                                width: status-lbl.preferred-width + 12px;
+                                border-radius: 9px;
+                                background: HageTheme.online-soft;
+                                status-lbl := Text {
+                                    text: "已登录";
+                                    color: HageTheme.online-text;
+                                    font-size: 10.5px;
                                     font-weight: 600;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
-                                rebind-t := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.rebind-this-device(); }
-                                }
                             }
-                            if !root.device-excluded: Text {
-                                text: "其他设备 " + root.other-device-count + " 台";
-                                color: #2563eb;
-                                font-size: 11.5px;
-                                font-weight: 600;
-                                vertical-alignment: center;
+                            if root.account-role == "admin": Rectangle {
+                                y: 2px;
+                                height: 18px;
+                                width: role-lbl.preferred-width + 12px;
+                                border-radius: 9px;
+                                background: HageTheme.violet-soft;
+                                role-lbl := Text {
+                                    text: "管理员";
+                                    color: HageTheme.violet-text;
+                                    font-size: 10.5px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
+                    }
+                }
 
-                        Rectangle { height: 1px; background: #e6ebf2; }
+                Rectangle { height: 1px; background: HageTheme.divider; }
 
-                        // Auto-login persistence toggle (survives restarts & upgrades)
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Text {
-                                text: "保存登录并自动登录";
-                                color: #334155;
-                                font-size: 11.5px;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                            }
-                            Rectangle {
-                                width: 34px;
-                                height: 18px;
-                                border-radius: 9px;
-                                background: root.remember-login ? #2563eb : #cbd5e1;
-                                animate background { duration: 140ms; }
-                                Rectangle {
-                                    x: root.remember-login ? 18px : 2px;
-                                    y: 2px;
-                                    width: 14px;
-                                    height: 14px;
-                                    border-radius: 7px;
-                                    background: white;
-                                    animate x { duration: 140ms; }
+                // Identity, Device Sync & Auto-Login Preferences
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+
+                    Rectangle {
+                        border-radius: 11px;
+                        background: HageTheme.surface;
+                        border-width: 1px;
+                        border-color: HageTheme.border;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 9px;
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: FontAwesomeIcons.shield-halved;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    font-size: 11px;
+                                    color: HageTheme.accent;
+                                    vertical-alignment: center;
                                 }
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.remember-login = !root.remember-login;
-                                        root.set-remember-login(root.remember-login);
+                                Text {
+                                    text: "本机识别码";
+                                    color: HageTheme.text-muted;
+                                    font-size: 11.5px;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.local-machine-id != "" ? root.local-machine-id : "计算中...";
+                                    color: HageTheme.text-primary;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                Rectangle {
+                                    width: 42px;
+                                    height: 22px;
+                                    border-radius: 6px;
+                                    background: cp-mid.has-hover ? HageTheme.accent-soft-hover : HageTheme.accent-soft;
+                                    Text {
+                                        text: "复制";
+                                        color: HageTheme.accent-text;
+                                        font-size: 11px;
+                                        font-weight: 500;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    cp-mid := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.copy-machine-id(); }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: HageTheme.divider; }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    y: 5px;
+                                    width: 7px;
+                                    height: 7px;
+                                    border-radius: 3.5px;
+                                    background: root.device-excluded ? HageTheme.offline-dot
+                                              : root.device-bound ? HageTheme.online : HageTheme.warn;
+                                }
+                                Text {
+                                    text: root.device-excluded ? "本机已移出远控列表"
+                                        : root.device-bound ? "本机已绑定 · 已隐藏自身" : "正在同步本机身份...";
+                                    color: HageTheme.text-secondary;
+                                    font-size: 11.5px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                if root.device-excluded: Rectangle {
+                                    width: 58px;
+                                    height: 22px;
+                                    border-radius: 6px;
+                                    background: rebind-t.has-hover ? HageTheme.accent-soft-hover : HageTheme.accent-soft;
+                                    Text {
+                                        text: "重新加入";
+                                        color: HageTheme.accent-text;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    rebind-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.rebind-this-device(); }
+                                    }
+                                }
+                                if !root.device-excluded: Text {
+                                    text: "其他设备 " + root.other-device-count + " 台";
+                                    color: HageTheme.accent-text;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: HageTheme.divider; }
+
+                            // Persistent auto-login switch
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: "保存登录并自动登录";
+                                    color: HageTheme.text-secondary;
+                                    font-size: 11.5px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Rectangle {
+                                    width: 36px;
+                                    height: 19px;
+                                    border-radius: 9.5px;
+                                    background: root.remember-login ? HageTheme.accent : HageTheme.border-strong;
+                                    animate background { duration: 140ms; }
+                                    Rectangle {
+                                        x: root.remember-login ? 19px : 2px;
+                                        y: 2.5px;
+                                        width: 14px;
+                                        height: 14px;
+                                        border-radius: 7px;
+                                        background: white;
+                                        animate x { duration: 140ms; }
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.remember-login = !root.remember-login;
+                                            root.set-remember-login(root.remember-login);
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                // Optional collapsible 6-digit bind code tools
-                if root.bind-tools-open: Rectangle {
-                    border-radius: 10px;
-                    background: #f8fafc;
-                    border-width: 1px;
-                    border-color: #e6ebf2;
+                    // Collapsible 6-digit bind code tools
+                    if root.bind-tools-open: Rectangle {
+                        border-radius: 11px;
+                        background: HageTheme.surface;
+                        border-width: 1px;
+                        border-color: HageTheme.border;
 
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 8px;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 8px;
 
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                height: 30px;
-                                border-radius: 7px;
-                                background: gen-b.has-hover ? #dbeafe : #eff6ff;
-                                Text {
-                                    text: "生成 6 位绑定码";
-                                    color: #1d4ed8;
-                                    font-size: 11.5px;
-                                    font-weight: 600;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 30px;
+                                    border-radius: 7px;
+                                    background: gen-b.has-hover ? HageTheme.accent-soft-hover : HageTheme.accent-soft;
+                                    Text {
+                                        text: "生成 6 位绑定码";
+                                        color: HageTheme.accent-text;
+                                        font-size: 11.5px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    gen-b := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.generate-bind-code(); }
+                                    }
                                 }
-                                gen-b := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.generate-bind-code(); }
+                            }
+
+                            if root.generated-bind-code != "": Text {
+                                text: "绑定码: " + root.generated-bind-code + "（5 分钟有效，已复制）";
+                                color: HageTheme.online-text;
+                                font-size: 11.5px;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    height: 30px;
+                                    placeholder-text: "输入他人绑定码";
+                                    text <=> root.bind-code-draft;
+                                }
+                                Rectangle {
+                                    width: 66px;
+                                    height: 30px;
+                                    border-radius: 7px;
+                                    background: bind-b.has-hover ? HageTheme.accent-hover : HageTheme.accent;
+                                    Text {
+                                        text: "绑定本机";
+                                        color: white;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    bind-b := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.bind-this-device(root.bind-code-draft); }
+                                    }
                                 }
                             }
                         }
+                    }
 
-                        if root.generated-bind-code != "": Text {
-                            text: "绑定码: " + root.generated-bind-code + "（5分钟有效，已复制）";
-                            color: #15803d;
-                            font-size: 11.5px;
-                            font-weight: 600;
-                            wrap: word-wrap;
-                        }
-
-                        HorizontalLayout {
-                            spacing: 6px;
-                            LineEdit {
-                                horizontal-stretch: 1;
-                                height: 30px;
-                                placeholder-text: "输入他人绑定码";
-                                text <=> root.bind-code-draft;
-                            }
-                            Rectangle {
-                                width: 64px;
-                                height: 30px;
-                                border-radius: 7px;
-                                background: bind-b.has-hover ? #15803d : #16a34a;
-                                Text {
-                                    text: "绑定本机";
-                                    color: white;
-                                    font-size: 11px;
-                                    font-weight: 600;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                                bind-b := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.bind-this-device(root.bind-code-draft); }
-                                }
-                            }
-                        }
+                    if root.feedback != "": Text {
+                        text: root.feedback;
+                        color: root.feedback-is-error ? HageTheme.danger : HageTheme.online-text;
+                        font-size: 11.5px;
+                        wrap: word-wrap;
                     }
                 }
 
-                if root.feedback != "": Text {
-                    text: root.feedback;
-                    color: root.feedback-is-error ? #dc2626 : #16a34a;
-                    font-size: 11.5px;
-                    wrap: word-wrap;
-                }
-            }
+                Rectangle { height: 1px; background: HageTheme.divider; }
 
-            Rectangle { height: 1px; background: #edf1f7; }
-
-            // Bottom quick action link row (UU Remote style)
-            Rectangle {
-                height: 40px;
-                background: #fafbfd;
-
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 0px;
-
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        background: ref-dev-t.has-hover ? #eff6ff : transparent;
-                        Text {
-                            text: "刷新设备";
-                            color: #2563eb;
-                            font-size: 12px;
-                            font-weight: 500;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        ref-dev-t := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.refresh-devices(); }
-                        }
-                    }
-
-                    Rectangle { width: 1px; y: 12px; height: 16px; background: #e2e8f0; }
-
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        background: tog-bind-t.has-hover ? #eff6ff : transparent;
-                        Text {
-                            text: root.bind-tools-open ? "收起绑定" : "绑定码";
-                            color: #334155;
-                            font-size: 12px;
-                            font-weight: 500;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        tog-bind-t := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.bind-tools-open = !root.bind-tools-open; }
-                        }
-                    }
-
-                    Rectangle { width: 1px; y: 12px; height: 16px; background: #e2e8f0; }
-
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        background: out-btn-t.has-hover ? #fef2f2 : transparent;
-                        Text {
-                            text: "退出登录";
-                            color: #dc2626;
-                            font-size: 12px;
-                            font-weight: 500;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        out-btn-t := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.hub-logout(); }
-                        }
-                    }
-                }
-            }
-        }
-
-        // ==================== LOGGED-OUT STATE (INDEPENDENT LOGIN / REGISTER CARD) ====================
-        if !root.is-logged-in: VerticalLayout {
-            spacing: 0px;
-
-            VerticalLayout {
-                padding: 18px;
-                spacing: 12px;
-
-                // Card Title Row
-                HorizontalLayout {
-                    spacing: 8px;
-                    Rectangle {
-                        width: 28px;
-                        height: 28px;
-                        border-radius: 14px;
-                        background: #eff6ff;
-                        Text {
-                            text: FontAwesomeIcons.user;
-                            font-family: "Font Awesome 6 Free";
-                            font-weight: 900;
-                            font-size: 12px;
-                            color: #2563eb;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-                    Text {
-                        text: root.register-tab ? "注册 HageDesk 账号" : "登录 HageDesk 账号";
-                        color: #0f172a;
-                        font-size: 14.5px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    Rectangle {
-                        width: 24px;
-                        height: 24px;
-                        border-radius: 12px;
-                        background: close-auth-t.has-hover ? #e2e8f0 : #f1f5f9;
-                        Text {
-                            text: FontAwesomeIcons.xmark;
-                            font-family: "Font Awesome 6 Free";
-                            font-weight: 900;
-                            font-size: 11px;
-                            color: #475569;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        close-auth-t := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.close-requested(); }
-                        }
-                    }
-                }
-
-                // Segmented Mode Switcher: 登录 | 注册
+                // Footer quick actions
                 Rectangle {
-                    height: 32px;
-                    border-radius: 8px;
-                    background: #f1f5f9;
+                    height: 42px;
+                    background: HageTheme.surface;
 
                     HorizontalLayout {
-                        padding: 3px;
-                        spacing: 3px;
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 0px;
 
                         Rectangle {
                             horizontal-stretch: 1;
-                            border-radius: 6px;
-                            background: !root.register-tab ? white : transparent;
+                            background: ref-dev-t.has-hover ? HageTheme.accent-soft : transparent;
                             Text {
-                                text: "账号登录";
-                                color: !root.register-tab ? #0f172a : #64748b;
+                                text: "刷新设备";
+                                color: HageTheme.accent-text;
                                 font-size: 12px;
-                                font-weight: !root.register-tab ? 600 : 400;
+                                font-weight: 500;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-                            TouchArea {
+                            ref-dev-t := TouchArea {
                                 mouse-cursor: pointer;
-                                clicked => {
-                                    root.register-tab = false;
-                                    root.clear-feedback();
-                                }
+                                clicked => { root.refresh-devices(); }
                             }
                         }
+
+                        Rectangle { width: 1px; y: 12px; height: 18px; background: HageTheme.divider; }
 
                         Rectangle {
                             horizontal-stretch: 1;
-                            border-radius: 6px;
-                            background: root.register-tab ? white : transparent;
+                            background: tog-bind-t.has-hover ? HageTheme.accent-soft : transparent;
                             Text {
-                                text: "注册账号";
-                                color: root.register-tab ? #0f172a : #64748b;
+                                text: root.bind-tools-open ? "收起绑定" : "绑定码";
+                                color: HageTheme.text-secondary;
                                 font-size: 12px;
-                                font-weight: root.register-tab ? 600 : 400;
+                                font-weight: 500;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-                            TouchArea {
+                            tog-bind-t := TouchArea {
                                 mouse-cursor: pointer;
-                                clicked => {
-                                    root.register-tab = true;
-                                    root.clear-feedback();
-                                }
+                                clicked => { root.bind-tools-open = !root.bind-tools-open; }
+                            }
+                        }
+
+                        Rectangle { width: 1px; y: 12px; height: 18px; background: HageTheme.divider; }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: out-btn-t.has-hover ? HageTheme.danger-soft : transparent;
+                            Text {
+                                text: "退出登录";
+                                color: HageTheme.danger;
+                                font-size: 12px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            out-btn-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.hub-logout(); }
                             }
                         }
                     }
                 }
+            }
 
-                // Account & Password Fields
-                LineEdit {
-                    height: 36px;
-                    enabled: !root.auth-busy;
-                    placeholder-text: "请输入账号 / 用户名";
-                    text <=> root.login-user-draft;
-                }
+            // ==================== LOGGED-OUT LOGIN / REGISTER CARD ====================
+            if !root.is-logged-in: VerticalLayout {
+                spacing: 0px;
 
-                LineEdit {
-                    height: 36px;
-                    enabled: !root.auth-busy;
-                    placeholder-text: root.register-tab ? "设置密码（至少 6 位）" : "请输入密码";
-                    input-type: password;
-                    text <=> root.login-pass-draft;
-                    accepted => {
-                        if !root.auth-busy && !root.register-tab {
-                            root.hub-login(root.login-user-draft, root.login-pass-draft, root.remember-login);
-                        }
-                    }
-                }
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
 
-                if root.register-tab: LineEdit {
-                    height: 36px;
-                    enabled: !root.auth-busy;
-                    placeholder-text: "邀请码（如服务端需要邀请码）";
-                    text <=> root.login-invite-draft;
-                    accepted => {
-                        if !root.auth-busy {
-                            root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft, root.remember-login);
-                        }
-                    }
-                }
-
-                // Remember credentials & auto-login checkbox (persists across upgrades)
-                Rectangle {
-                    height: 24px;
-                    background: transparent;
+                    // Header Row
                     HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
+                        spacing: 9px;
                         Rectangle {
-                            y: 4px;
-                            width: 16px;
-                            height: 16px;
-                            border-radius: 4px;
-                            background: root.remember-login ? #2563eb : white;
-                            border-width: 1.5px;
-                            border-color: root.remember-login ? #2563eb : #94a3b8;
-                            if root.remember-login: Text {
-                                text: FontAwesomeIcons.check;
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 9px;
+                            background: HageTheme.brand-gradient;
+                            Text {
+                                text: FontAwesomeIcons.user;
                                 font-family: "Font Awesome 6 Free";
                                 font-weight: 900;
-                                font-size: 10px;
+                                font-size: 12px;
                                 color: white;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
                         }
                         Text {
-                            text: "保存登录信息并自动登录（升级重启免登录）";
-                            color: #475569;
-                            font-size: 11.5px;
+                            text: root.register-tab ? "注册 HageDesk 账号" : "登录 HageDesk 账号";
+                            color: HageTheme.text-primary;
+                            font-size: 14.5px;
+                            font-weight: 700;
                             vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Rectangle {
+                            width: 24px;
+                            height: 24px;
+                            border-radius: 12px;
+                            background: close-auth-t.has-hover ? HageTheme.surface-hover : HageTheme.surface;
+                            Text {
+                                text: FontAwesomeIcons.xmark;
+                                font-family: "Font Awesome 6 Free";
+                                font-weight: 900;
+                                font-size: 11px;
+                                color: HageTheme.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            close-auth-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.close-requested(); }
+                            }
                         }
                     }
-                    TouchArea {
-                        enabled: !root.auth-busy;
-                        mouse-cursor: root.auth-busy ? MouseCursor.default : MouseCursor.pointer;
-                        clicked => {
-                            root.remember-login = !root.remember-login;
-                            root.set-remember-login(root.remember-login);
-                        }
-                    }
-                }
 
-                // Primary Submit Button
-                Rectangle {
-                    height: 38px;
-                    border-radius: 8px;
-                    background: root.auth-busy ? #93c5fd
-                              : submit-t.pressed ? #1e40af
-                              : submit-t.has-hover ? #1d4ed8 : #2563eb;
-                    Text {
-                        text: root.register-tab
-                            ? (root.auth-busy ? "注册中..." : "注册并登录")
-                            : (root.auth-busy ? "登录中..." : "登录");
-                        color: white;
-                        font-size: 13.5px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    // Segmented Tab Switcher
+                    Rectangle {
+                        height: 34px;
+                        border-radius: 9px;
+                        background: HageTheme.surface;
+                        border-width: 1px;
+                        border-color: HageTheme.border;
+
+                        HorizontalLayout {
+                            padding: 3px;
+                            spacing: 3px;
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 6px;
+                                background: !root.register-tab ? HageTheme.surface-elevated : transparent;
+                                border-width: !root.register-tab ? 1px : 0px;
+                                border-color: HageTheme.border;
+                                Text {
+                                    text: "账号登录";
+                                    color: !root.register-tab ? HageTheme.accent-text : HageTheme.text-muted;
+                                    font-size: 12px;
+                                    font-weight: !root.register-tab ? 600 : 400;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.register-tab = false;
+                                        root.clear-feedback();
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 6px;
+                                background: root.register-tab ? HageTheme.surface-elevated : transparent;
+                                border-width: root.register-tab ? 1px : 0px;
+                                border-color: HageTheme.border;
+                                Text {
+                                    text: "注册账号";
+                                    color: root.register-tab ? HageTheme.accent-text : HageTheme.text-muted;
+                                    font-size: 12px;
+                                    font-weight: root.register-tab ? 600 : 400;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.register-tab = true;
+                                        root.clear-feedback();
+                                    }
+                                }
+                            }
+                        }
                     }
-                    submit-t := TouchArea {
+
+                    // Credentials
+                    LineEdit {
+                        height: 36px;
                         enabled: !root.auth-busy;
-                        mouse-cursor: root.auth-busy ? MouseCursor.default : MouseCursor.pointer;
-                        clicked => {
-                            if root.register-tab {
-                                root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft, root.remember-login);
-                            } else {
+                        placeholder-text: "请输入账号 / 用户名";
+                        text <=> root.login-user-draft;
+                    }
+
+                    LineEdit {
+                        height: 36px;
+                        enabled: !root.auth-busy;
+                        placeholder-text: root.register-tab ? "设置密码（至少 6 位）" : "请输入密码";
+                        input-type: password;
+                        text <=> root.login-pass-draft;
+                        accepted => {
+                            if !root.auth-busy && !root.register-tab {
                                 root.hub-login(root.login-user-draft, root.login-pass-draft, root.remember-login);
                             }
                         }
                     }
-                }
 
-                if root.feedback != "": Text {
-                    text: root.feedback;
-                    color: root.feedback-is-error ? #dc2626 : #16a34a;
-                    font-size: 11.5px;
-                    wrap: word-wrap;
-                }
-            }
-
-            Rectangle { height: 1px; background: #edf1f7; }
-
-            // Footer: permanent machine ID strip
-            Rectangle {
-                height: 36px;
-                background: #f8fafc;
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 12px;
-                    spacing: 6px;
-                    Text {
-                        text: "本机识别码: " + (root.local-machine-id != "" ? root.local-machine-id : "计算中...");
-                        color: #64748b;
-                        font-size: 11px;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
+                    if root.register-tab: LineEdit {
+                        height: 36px;
+                        enabled: !root.auth-busy;
+                        placeholder-text: "邀请码（如服务端需要邀请码）";
+                        text <=> root.login-invite-draft;
+                        accepted => {
+                            if !root.auth-busy {
+                                root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft, root.remember-login);
+                            }
+                        }
                     }
+
+                    // Remember & Auto-Login Checkbox
                     Rectangle {
-                        y: 7px;
-                        width: 40px;
-                        height: 22px;
-                        border-radius: 5px;
-                        background: cp-mid-out.has-hover ? #dbeafe : #eff6ff;
+                        height: 24px;
+                        background: transparent;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Rectangle {
+                                y: 4px;
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 5px;
+                                background: root.remember-login ? HageTheme.accent : transparent;
+                                border-width: 1.5px;
+                                border-color: root.remember-login ? HageTheme.accent : HageTheme.border-strong;
+                                if root.remember-login: Text {
+                                    text: FontAwesomeIcons.check;
+                                    font-family: "Font Awesome 6 Free";
+                                    font-weight: 900;
+                                    font-size: 10px;
+                                    color: white;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: "保存登录信息并自动登录（升级重启免登录）";
+                                color: HageTheme.text-secondary;
+                                font-size: 11.5px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea {
+                            enabled: !root.auth-busy;
+                            mouse-cursor: root.auth-busy ? MouseCursor.default : MouseCursor.pointer;
+                            clicked => {
+                                root.remember-login = !root.remember-login;
+                                root.set-remember-login(root.remember-login);
+                            }
+                        }
+                    }
+
+                    // Primary Gradient Submit CTA
+                    Rectangle {
+                        height: 38px;
+                        border-radius: 9px;
+                        background: root.auth-busy ? HageTheme.accent-soft
+                                  : submit-t.pressed ? HageTheme.accent-pressed
+                                  : submit-t.has-hover ? HageTheme.brand-gradient-hover
+                                  : HageTheme.brand-gradient;
                         Text {
-                            text: "复制";
-                            color: #2563eb;
-                            font-size: 11px;
+                            text: root.register-tab
+                                ? (root.auth-busy ? "注册中..." : "注册并登录")
+                                : (root.auth-busy ? "登录中..." : "登录");
+                            color: white;
+                            font-size: 13.5px;
+                            font-weight: 600;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
-                        cp-mid-out := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.copy-machine-id(); }
+                        submit-t := TouchArea {
+                            enabled: !root.auth-busy;
+                            mouse-cursor: root.auth-busy ? MouseCursor.default : MouseCursor.pointer;
+                            clicked => {
+                                if root.register-tab {
+                                    root.hub-register(root.login-user-draft, root.login-pass-draft, root.login-invite-draft, root.remember-login);
+                                } else {
+                                    root.hub-login(root.login-user-draft, root.login-pass-draft, root.remember-login);
+                                }
+                            }
+                        }
+                    }
+
+                    if root.feedback != "": Text {
+                        text: root.feedback;
+                        color: root.feedback-is-error ? HageTheme.danger : HageTheme.online-text;
+                        font-size: 11.5px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Rectangle { height: 1px; background: HageTheme.divider; }
+
+                // Machine identity footer
+                Rectangle {
+                    height: 38px;
+                    background: HageTheme.surface;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 12px;
+                        spacing: 6px;
+                        Text {
+                            text: "本机识别码: " + (root.local-machine-id != "" ? root.local-machine-id : "计算中...");
+                            color: HageTheme.text-muted;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        Rectangle {
+                            y: 8px;
+                            width: 42px;
+                            height: 22px;
+                            border-radius: 6px;
+                            background: cp-mid-out.has-hover ? HageTheme.accent-soft-hover : HageTheme.accent-soft;
+                            Text {
+                                text: "复制";
+                                color: HageTheme.accent-text;
+                                font-size: 11px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            cp-mid-out := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.copy-machine-id(); }
+                            }
                         }
                     }
                 }
             }
         }
-    }
     }
 }

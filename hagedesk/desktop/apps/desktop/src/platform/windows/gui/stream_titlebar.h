@@ -16,6 +16,7 @@ class StreamWindow;
 }
 
 bool ConfigureWindowsStreamTitlebar(const slint::ComponentHandle<ui::StreamWindow>& stream);
+void RefreshWindowsStreamTitlebarTheme(const slint::ComponentHandle<ui::StreamWindow>& stream);
 
 }  // namespace crossdesk
 

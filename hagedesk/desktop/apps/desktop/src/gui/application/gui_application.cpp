@@ -73,6 +73,7 @@
 #include "runtime/privacy_control_state.h"
 #if _WIN32
 #include <windows.h>
+#include <dwmapi.h>
 
 #include "platform/windows/gui/folder_dialog.h"
 #include "platform/windows/gui/slint_backend.h"
@@ -174,6 +175,21 @@ bool SupportsControlHandCursor([[maybe_unused]] const slint::Window& window) {
   return true;
 #endif
 }
+
+#if _WIN32
+void ApplyWindowsMainWindowTheme(HWND window, bool dark) {
+  if (!window) return;
+  const BOOL use_dark = dark ? TRUE : FALSE;
+  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &use_dark,
+                        sizeof(use_dark));
+  const COLORREF caption = dark ? RGB(15, 18, 29) : RGB(245, 247, 252);
+  DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
+#ifdef DWMWA_TEXT_COLOR
+  const COLORREF text = dark ? RGB(241, 245, 255) : RGB(20, 23, 43);
+  DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &text, sizeof(text));
+#endif
+}
+#endif
 
 std::optional<std::string> GenerateRandomPassword(std::string_view current) {
   constexpr std::string_view alphabet =
@@ -2056,6 +2072,8 @@ void GuiApplication::InitializeUi() {
   hub_remember_login_ =
       hagedesk::LoadRememberLoginPreference(local_machine_id_);
   ui_->main->set_hage_remember_login(hub_remember_login_);
+  hage_dark_theme_ = hagedesk::LoadDarkThemePreference(local_machine_id_);
+  ui_->main->global<ui::HageTheme>().set_dark(hage_dark_theme_);
   BindHageDeskCallbacks();
   RestoreHubSessionAsync();
   InitializeSystemTray();
@@ -2072,6 +2090,8 @@ void GuiApplication::PresentInitialMainWindow() {
   ui_->main->show();
 #if _WIN32
   ConfigureWindowsWindowIcons(ui_->main->window().win32_hwnd());
+  ApplyWindowsMainWindowTheme(ui_->main->window().win32_hwnd(),
+                              hage_dark_theme_);
 #elif defined(__APPLE__)
   ConfigureMainWindowChrome(ui_->main->window().appkit_view());
   PrepareNativeFileDialog();
@@ -2091,6 +2111,7 @@ void GuiApplication::ShowMainWindow(const std::string& activation_token) {
 #if _WIN32
   const HWND window = ui_->main->window().win32_hwnd();
   ConfigureWindowsWindowIcons(window);
+  ApplyWindowsMainWindowTheme(window, hage_dark_theme_);
   ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(window);
 #endif
@@ -5225,6 +5246,7 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
   stream->window().set_xdg_app_id("crossdesk-remote-control");
   stream->set_custom_titlebar(use_xwayland_gui_);
 #endif
+  stream->global<ui::HageTheme>().set_dark(hage_dark_theme_);
 #if defined(_WIN32)
   stream->set_windows_titlebar(true);
   stream->set_fullscreen_shortcut_label("Ctrl+Alt+F");
@@ -6071,7 +6093,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   }
   stream->set_stats_connection_latency(UiText(connection_latency));
 
-  // Populate UU-style compact network diagnostics card fields.
+  // Populate compact network diagnostics card fields.
   auto strip_endpoint_port = [](const std::string& ep) -> std::string {
     if (ep.empty()) return "—";
     std::string s = ep;
@@ -11206,6 +11228,27 @@ void GuiApplication::BindHageDeskCallbacks() {
     if (!ui_) return;
     ui_->main->set_hage_hub_feedback("");
     ui_->main->set_hage_hub_feedback_error(false);
+  });
+
+  main->on_hage_toggle_theme([this]() {
+    hage_dark_theme_ = !hage_dark_theme_;
+    if (!local_machine_id_.empty()) {
+      hagedesk::SaveDarkThemePreference(local_machine_id_, hage_dark_theme_);
+    }
+    if (!ui_) return;
+    ui_->main->global<ui::HageTheme>().set_dark(hage_dark_theme_);
+#if _WIN32
+    ApplyWindowsMainWindowTheme(ui_->main->window().win32_hwnd(),
+                                hage_dark_theme_);
+#endif
+    for (auto& [_, view] : ui_->streams) {
+      view.window->global<ui::HageTheme>().set_dark(hage_dark_theme_);
+#if _WIN32
+      RefreshWindowsStreamTitlebarTheme(view.window);
+#endif
+    }
+    ShowHageToast(hage_dark_theme_ ? "已切换为深邃星夜主题"
+                                   : "已切换为清澄浅色主题");
   });
 
   main->on_hage_gen_bind([this]() {

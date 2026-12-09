@@ -464,6 +464,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool hub_device_register_inflight_ = false;
   bool hub_session_restore_attempted_ = false;
   bool hub_remember_login_ = true;
+  bool hage_dark_theme_ = false;
   int hub_session_restore_retries_ = 0;
   std::chrono::steady_clock::time_point hub_next_device_refresh_{};
   std::vector<std::string> hub_presence_ids_;

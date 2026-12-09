@@ -112,12 +112,18 @@ int main() {
   assert(!std::filesystem::exists(copied_to_b / "trusted-devices" / "identity.json"));
   assert(!std::filesystem::exists(copied_to_b / "secure_cache_v3.enc"));
 
-  // 5. Machine-persistent remember-login preference survives portable upgrades
+  // 5. Machine-persistent remember-login & UI theme preferences survive upgrades
   assert(LoadRememberLoginPreference(fake_machine_a) == true);
   assert(SaveRememberLoginPreference(fake_machine_a, false));
   assert(LoadRememberLoginPreference(fake_machine_a) == false);
   assert(SaveRememberLoginPreference(fake_machine_a, true));
   assert(LoadRememberLoginPreference(fake_machine_a) == true);
+
+  assert(LoadDarkThemePreference(fake_machine_a) == false);
+  assert(SaveDarkThemePreference(fake_machine_a, true));
+  assert(LoadDarkThemePreference(fake_machine_a) == true);
+  assert(SaveDarkThemePreference(fake_machine_a, false));
+  assert(LoadDarkThemePreference(fake_machine_a) == false);
 
   // Cleanup temp & backup test dirs
   std::error_code ec;
