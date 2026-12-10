@@ -1,17 +1,17 @@
 {
   "zh-CN": [
-    "【修复高刷屏 WGC 采集死锁】修复 120Hz/144Hz 高刷新率屏幕下 WGC 采集因 FrameArrived 回调与采样线程互锁及缺少 D3D11 多线程保护导致的冻帧与退出卡死问题，并验证 DXGI/WGC/GDI 三后端稳定零拷贝运行。",
-    "【修复远程终端与端口映射关键缺陷】修复 Windows 远程终端 ConPTY 继承错误句柄导致无输出的问题，以及 TCP 端口映射异步建连期间早到数据包丢失触发的 64 KB 流控窗口永久死锁，确保终端交互、重连回放与大流量转发稳定可靠。",
-    "【三机异构全场景实测验证】完成三台公网异构显卡主机（RTX 2060 / GTX 1060 / RTX 3060 + 虚拟屏）双向互控与 8 维度全量审计（4K/非标分辨率、全编码矩阵、60fps 滚屏耐久、强制 TURN 限速、文件传输边缘用例、反向麦克风与权限隔离）全项通过。"
+    "【清爽浅色桌面端 UI 重构】整体升级为白底+极浅灰侧边栏+线性简约图标风格；版本号标签移至 HageDesk 右侧，顶部标题栏移除更新胶囊、账号区扁平化并新增「≡」下拉菜单（收纳检查更新、深浅主题切换、刷新列表与系统设置）。",
+    "【侧边栏可折叠分组与快捷入口】取消原三栏 Tab，改为左右并排的「设备墙」与「IP直连」快捷按钮；下方升级为「我的设备」与「远程协助（开始协助 / 收藏设备）」可折叠分组，选中态采用浅蓝灰底 + 左侧蓝色竖条指示器，底部精简为服务器状态与设置入口。",
+    "【预览与工具栏一体化大卡片】桌面预览图与「文件传输 / 观看模式 / 远程终端 / 端口映射」4 项功能整合为同一张大圆角卡片（底部白字叠加「进入桌面 →」+ 紧贴底部的 4 等分水平工具栏）；快速启动区右侧常驻「应用管理」并改用圆形浅灰底「+ 添加」按钮。"
   ],
   "zh-Hant": [
-    "【修復高刷螢幕 WGC 擷取死鎖】修復 120Hz/144Hz 高更新率螢幕下 WGC 擷取因 FrameArrived 回呼與取樣執行緒互鎖及缺少 D3D11 多執行緒保護導致的凍幀與退出卡死問題，並驗證 DXGI/WGC/GDI 三後端穩定零拷貝運行。",
-    "【修復遠端終端與連接埠映射關鍵缺陷】修復 Windows 遠端終端 ConPTY 繼承錯誤控制代碼導致無輸出的問題，以及 TCP 連接埠映射非同步連線期間早到封包遺失觸發的 64 KB 流控視窗永久死鎖，確保終端互動、重連回放與大流量轉發穩定可靠。",
-    "【三機異構全場景實測驗證】完成三台公網異構顯卡主機（RTX 2060 / GTX 1060 / RTX 3060 + 虛擬螢幕）雙向互控與 8 維度全量稽核（4K/非標解析度、全編碼矩陣、60fps 捲動耐久、強制 TURN 限速、檔案傳輸邊緣用例、反向麥克風與權限隔離）全項通過。"
+    "【清爽淺色桌面端 UI 重構】整體升級為白底+極淺灰側邊欄+線性簡約圖示風格；版本號標籤移至 HageDesk 右側，頂部標題列移除更新膠囊、帳號區扁平化並新增「≡」下拉選單（收納檢查更新、深淺主題切換、重新整理清單與系統設定）。",
+    "【側邊欄可折疊分組與快捷入口】取消原三欄 Tab，改為左右並排的「裝置牆」與「IP直連」快捷按鈕；下方升級為「我的裝置」與「遠端協助（開始協助 / 收藏裝置）」可折疊分組，選中態採用淺藍灰底 + 左側藍色豎條指示器，底部精簡為伺服器狀態與設定入口。",
+    "【預覽與工具列一體化大卡片】桌面預覽圖與「檔案傳輸 / 觀看模式 / 遠端終端 / 連接埠映射」4 項功能整合為同一張大圓角卡片（底部白字疊加「進入桌面 →」+ 緊貼底部的 4 等分水平工具列）；快速啟動區右側常駐「應用程式管理」並改用圓形淺灰底「+ 新增」按鈕。"
   ],
   "en-US": [
-    "[Fixed High-Refresh WGC Capture Deadlock] Fixed an AB-BA deadlock and missing ID3D11Multithread protection in WgcSessionImpl that froze capture after 2-5 frames and deadlocked Stop() on 120Hz/144Hz displays; verified DXGI, WGC, and GDI capture backends cleanly.",
-    "[Fixed Remote Terminal & Port Forwarding Bugs] Fixed Windows ConPTY child processes inheriting redirected parent pipes (zero terminal output) and fixed an async-connect race in TCP port forwarding that dropped early data frames and stalled the 64 KB flow-control window.",
-    "[3-PC Cross-WAN & 8-Dimension Full Verification] Passed bidirectional cross-WAN verification across three heterogeneous GPU hosts (RTX 2060 / GTX 1060 / RTX 3060 + virtual displays) plus a new 10-suite audit covering 4K/odd resolutions, full codec matrix, 60fps endurance, TURN cap, file edge cases, reverse mic, and permissions."
+    "[Clean Modern Light Desktop UI Redesign] Upgraded to a crisp white canvas with an ultra-light cool-gray sidebar and minimalist linear SVG icons; moved the version badge next to HageDesk, flattened the account trigger with a dropdown chevron, and added a top-bar hamburger menu for updates, theme switching, refresh, and settings.",
+    "[Collapsible Sidebar Groups & Quick Entries] Replaced the 3-column tab bar with side-by-side Device Wall and IP Direct buttons, plus collapsible My Devices and Remote Assist (Start Assist / Favorites) groups with flat blue-bar selection indicators and a streamlined footer.",
+    "[Unified Preview & Action Toolbar Card] Merged the desktop preview and 4 action buttons (File Transfer, View-Only, Remote Terminal, Port Forwarding) into one rounded card with bottom-overlaid white CTA text and a 4-column horizontal toolbar; added App Management and a circular '+' add button in Quick Launch."
   ]
 }

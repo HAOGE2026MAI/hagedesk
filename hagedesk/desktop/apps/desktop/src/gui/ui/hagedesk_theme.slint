@@ -20,38 +20,43 @@ export global HageTheme {
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    // ==================== 1. CANVAS & FROSTED SURFACES ("静底") ====================
-    // Soft cool mist gray-white canvas with subtle pearl-blue ambient gradient
+    // ==================== 1. CANVAS & SURFACES (Clean Modern Desktop Light / Dark) ====================
+    // Pure crisp white right canvas in light mode; ultra-light cool gray sidebar
     out property <brush> canvas-gradient: root.dark
-        ? @linear-gradient(135deg, #0d1220 0%, #111827 100%)
-        : @linear-gradient(135deg, #f4f7fb 0%, #edf2f8 100%);
-    out property <color> shell-bg: root.dark ? #0f1524 : #f4f7fb;
-    out property <color> stage-bg: root.dark ? #131a2c : #f0f4fa;
-    // Translucent sidebar: rgba(255, 255, 255, 0.85) with 1px rgba(15,23,42,0.06) edge
-    out property <color> sidebar-bg: root.dark ? #141c2fe6 : #ffffffd9;
-    out property <color> sidebar-divider: root.dark ? #ffffff12 : #0f172a0f;
-    // Standard frosted glass container: rgba(255, 255, 255, 0.72) + crisp white rim
-    out property <color> frosted-bg: root.dark ? #1a2338cc : #ffffffb8;
-    out property <color> frosted-border: root.dark ? #ffffff1f : #ffffffd9;
-    // Quiet pure-white subtle-shadow card (non-selected device card / settings group)
-    out property <color> quiet-card-bg: root.dark ? #182136eb : #fffffff2;
-    out property <color> quiet-card-hover: root.dark ? #1f2a44f2 : #fffffffa;
-    out property <color> quiet-card-border: root.dark ? #ffffff17 : #e2e8f0bf;
-    // Ultra-light cool gray tray (3-column nav segmented container)
-    out property <color> nav-tray-bg: root.dark ? #0b101d99 : #e2e8f070;
-    out property <color> nav-tray-border: root.dark ? #ffffff12 : #ffffffb8;
+        ? #0f1626
+        : #ffffff;
+    out property <color> shell-bg: root.dark ? #0f1626 : #ffffff;
+    out property <color> stage-bg: root.dark ? #0f1626 : #ffffff;
+    // Ultra-light cool gray sidebar with hairline right divider
+    out property <color> sidebar-bg: root.dark ? #131b2c : #f6f8fb;
+    out property <color> sidebar-divider: root.dark ? #ffffff14 : #ebeff5;
+    // Clean flat card & container surfaces
+    out property <color> frosted-bg: root.dark ? #162033 : #f8fafd;
+    out property <color> frosted-border: root.dark ? #ffffff18 : #e6ebf2;
+    // Quiet pure-white card (merged hero card, settings groups, popovers)
+    out property <color> quiet-card-bg: root.dark ? #162033 : #ffffff;
+    out property <color> quiet-card-hover: root.dark ? #1d2940 : #f8fafc;
+    out property <color> quiet-card-border: root.dark ? #ffffff18 : #e6ebf2;
+    // Soft neutral chip / quick-action button / circular add button
+    out property <color> soft-tile-bg: root.dark ? #1c263b : #edf1f7;
+    out property <color> soft-tile-hover: root.dark ? #24314b : #e3e9f3;
+    out property <color> version-tag-bg: root.dark ? #1e293b : #eceff5;
+    out property <color> nav-selected-bg: root.dark ? #1b2e4b : #eaf1fb;
+    out property <color> nav-selected-indicator: root.dark ? #3b82f6 : #2563eb;
+    out property <color> nav-tray-bg: root.dark ? #131b2c : #edf1f7;
+    out property <color> nav-tray-border: root.dark ? #ffffff12 : #e6ebf2;
 
     // Backward-compatible surface aliases
-    out property <color> surface: root.dark ? #182136 : #f8fafd;
-    out property <color> surface-hover: root.dark ? #202c46 : #f0f6fc;
-    out property <color> surface-elevated: root.dark ? #1b253d : #fffffff0;
-    out property <color> pill-bg: root.dark ? #1c263f : #e2e8f078;
-    out property <color> pill-hover: root.dark ? #253354 : #dbeafe99;
+    out property <color> surface: root.dark ? #162033 : #f8fafd;
+    out property <color> surface-hover: root.dark ? #1e2b42 : #f1f5f9;
+    out property <color> surface-elevated: root.dark ? #19243a : #ffffff;
+    out property <color> pill-bg: root.dark ? #1c263b : #eef2f7;
+    out property <color> pill-hover: root.dark ? #24314b : #e6edf7;
 
     // ==================== 2. HAIRLINES & BORDERS ====================
-    out property <color> border: root.dark ? #ffffff18 : #e2e8f0d4;
-    out property <color> border-strong: root.dark ? #ffffff2e : #cbd5e1;
-    out property <color> divider: root.dark ? #ffffff12 : #0f172a10;
+    out property <color> border: root.dark ? #ffffff18 : #e6ebf2;
+    out property <color> border-strong: root.dark ? #ffffff2c : #cbd5e1;
+    out property <color> divider: root.dark ? #ffffff14 : #eef1f6;
     out property <color> dashed-border: root.dark ? #475569 : #cbd5e1;
 
     // ==================== 3. TYPOGRAPHY INK HIERARCHY ====================
@@ -99,72 +104,57 @@ export global HageTheme {
     out property <color> modal-scrim: root.dark ? #02061780 : #0f172a29;
     out property <color> scrim: root.dark ? #02061780 : #0f172a29;
 
-    // ==================== 5. LIQUID GLASS RECIPES ("动液") ====================
-    // .liquid-glass (4 feature capsules, account capsule, modal buttons — 3D pillowed glass)
-    out property <brush> glass-bg: root.dark
-        ? @linear-gradient(180deg, #273756eb 0%, #19243ce0 58%, #141d31eb 100%)
-        : @linear-gradient(180deg, #fffffff5 0%, #f8fbffe8 54%, #e6f0f9eb 100%);
-    out property <brush> glass-hover-bg: root.dark
-        ? @linear-gradient(180deg, #32466bf2 0%, #202e4de8 58%, #1a2640f0 100%)
-        : @linear-gradient(180deg, #ffffffff 0%, #f0f9fff2 54%, #dcf0fef0 100%);
-    out property <brush> glass-pressed-bg: root.dark
-        ? @linear-gradient(180deg, #1d2942e0 0%, #131c30d9 100%)
-        : @linear-gradient(180deg, #eef8ffe8 0%, #d8eefee0 100%);
-    out property <color> glass-border: root.dark ? #ffffff38 : #ffffffff;
-    out property <color> glass-outer-rim: root.dark ? #00000040 : #94a3b842;
-    out property <color> glass-hover-border: root.dark ? #38bdf880 : #fffffffa;
-    out property <color> glass-top-specular: root.dark ? #ffffff4a : #ffffffff;
+    // ==================== 5. RESTRAINED ELEVATION & CLEAN CONTROL TOKENS ====================
+    out property <brush> glass-bg: root.dark ? #1c273d : #ffffff;
+    out property <brush> glass-hover-bg: root.dark ? #243350 : #f8fafc;
+    out property <brush> glass-pressed-bg: root.dark ? #172136 : #eef2f7;
+    out property <color> glass-border: root.dark ? #ffffff1c : #e2e8f0;
+    out property <color> glass-outer-rim: root.dark ? #00000030 : #e2e8f0;
+    out property <color> glass-hover-border: root.dark ? #38bdf866 : #cbd5e1;
+    out property <color> glass-top-specular: root.dark ? #ffffff1c : #ffffff80;
     out property <brush> glass-dome-sheen: root.dark
-        ? @linear-gradient(180deg, #ffffff28 0%, #ffffff08 65%, #ffffff00 100%)
-        : @linear-gradient(180deg, #ffffffd8 0%, #ffffff52 62%, #ffffff00 100%);
-    out property <color> glass-bottom-bounce: root.dark ? #38bdf833 : #0ea5e92e;
-    out property <color> glass-bottom-bounce-hover: root.dark ? #38bdf852 : #0ea5e947;
-    out property <color> glass-shadow: root.dark ? #0000006e : #0f172a24;
-    out property <color> glass-contact-shadow: root.dark ? #00000050 : #0f172a17;
-    out property <color> glass-hover-shadow: root.dark ? #0000008c : #0f172a33;
-    out property <color> quiet-card-shadow: root.dark ? #00000045 : #0f172a18;
+        ? @linear-gradient(180deg, #ffffff0a 0%, #ffffff00 100%)
+        : @linear-gradient(180deg, #ffffff40 0%, #ffffff00 100%);
+    out property <color> glass-bottom-bounce: transparent;
+    out property <color> glass-bottom-bounce-hover: transparent;
+    out property <color> glass-shadow: root.dark ? #00000048 : #0f172a0f;
+    out property <color> glass-contact-shadow: root.dark ? #00000030 : #0f172a08;
+    out property <color> glass-hover-shadow: root.dark ? #00000066 : #0f172a18;
+    out property <color> quiet-card-shadow: root.dark ? #00000038 : #0f172a0c;
 
-    // Optical translucent water-drop glass (Hero "进入桌面 →" floating over 3D ribbon)
+    // Translucent overlay action pill (only for connected overlay)
     out property <brush> hero-glass-bg: root.dark
-        ? @linear-gradient(180deg, #ffffff38 0%, #1e293b88 48%, #0f172a7a 78%, #38bdf838 100%)
-        : @linear-gradient(180deg, #ffffffcc 0%, #ffffff68 46%, #e0f2fe5e 76%, #ffffffa6 100%);
+        ? #0f172acc
+        : #ffffffcc;
     out property <brush> hero-glass-hover-bg: root.dark
-        ? @linear-gradient(180deg, #ffffff4d 0%, #1e293b9e 48%, #0f172a8f 78%, #38bdf852 100%)
-        : @linear-gradient(180deg, #ffffffe6 0%, #ffffff85 46%, #e0f2fe78 76%, #ffffffc7 100%);
-    out property <color> hero-glass-border: root.dark ? #ffffff66 : #fffffff5;
-    out property <color> hero-glass-inner-rim: root.dark ? #38bdf844 : #ffffff94;
-    out property <color> hero-glass-shadow: root.dark ? #0000008c : #1e293b47;
-    out property <color> hero-ambient-shadow: root.dark ? #00000080 : #4f6bc838;
+        ? #1e293be6
+        : #ffffffeb;
+    out property <color> hero-glass-border: root.dark ? #ffffff40 : #ffffffe6;
+    out property <color> hero-glass-inner-rim: transparent;
+    out property <color> hero-glass-shadow: root.dark ? #00000066 : #0f172a26;
+    out property <color> hero-ambient-shadow: root.dark ? #0000004d : #0f172a0e;
 
-    // .liquid-glass-active (Selected device card, active 3-col nav tab — glowing aqua crystal)
-    out property <brush> glass-active-bg: root.dark
-        ? @linear-gradient(165deg, #214063f0 0%, #172e4ce6 52%, #132540eb 100%)
-        : @linear-gradient(165deg, #fffffff5 0%, #e5f5feed 52%, #bce8fde6 100%);
-    out property <color> glass-active-border: root.dark ? #38bdf8a6 : #38bdf8bf;
-    out property <color> glass-active-inner-rim: root.dark ? #ffffff30 : #ffffffde;
-    out property <color> glass-active-shadow: root.dark ? #0ea5e947 : #0ea5e94a;
-    out property <brush> glass-active-bottom-glow: root.dark
-        ? @linear-gradient(180deg, #38bdf800 0%, #38bdf830 100%)
-        : @linear-gradient(180deg, #38bdf800 0%, #38bdf838 100%);
-    out property <brush> nav-tray-gradient: root.dark
-        ? @linear-gradient(180deg, #090e1ab8 0%, #0e162999 100%)
-        : @linear-gradient(180deg, #d7e2efb8 0%, #e8eff89e 100%);
+    // Active card surface (restrained cool-blue tint)
+    out property <brush> glass-active-bg: root.dark ? #1b2e4b : #edf4fc;
+    out property <color> glass-active-border: root.dark ? #3b82f680 : #93c5fd;
+    out property <color> glass-active-inner-rim: transparent;
+    out property <color> glass-active-shadow: root.dark ? #00000033 : #2563eb14;
+    out property <brush> glass-active-bottom-glow: transparent;
+    out property <brush> nav-tray-gradient: root.dark ? #131b2c : #edf1f7;
 
-    // Modal floating glass panel (high-translucency white liquid glass)
-    out property <brush> modal-glass-bg: root.dark
-        ? @linear-gradient(180deg, #1e2940f5 0%, #151e32f0 100%)
-        : @linear-gradient(180deg, #fffffff2 0%, #f8fafce6 100%);
-    out property <color> modal-glass-border: root.dark ? #ffffff29 : #ffffffff;
+    // Modal floating panel (clean crisp desktop white / dark slate)
+    out property <brush> modal-glass-bg: root.dark ? #162033 : #ffffff;
+    out property <color> modal-glass-border: root.dark ? #ffffff1f : #e2e8f0;
 
     // Thin semi-transparent scrollbar
-    out property <color> scrollbar-thumb: root.dark ? #94a3b840 : #64748b38;
-    out property <color> scrollbar-thumb-hover: root.dark ? #94a3b880 : #64748b70;
+    out property <color> scrollbar-thumb: root.dark ? #94a3b840 : #94a3b845;
+    out property <color> scrollbar-thumb-hover: root.dark ? #94a3b880 : #64748b78;
 
     // Sidebar & Caption Helpers (backward-compatible)
-    out property <color> nav-active-bg: root.dark ? #1c314d : #e0f2fe99;
-    out property <color> nav-active-border: root.dark ? #38bdf873 : #38bdf873;
-    out property <color> nav-hover-bg: root.dark ? #ffffff0d : #0f172a08;
-    out property <color> search-bg: root.dark ? #182136e6 : #ffffffeb;
+    out property <color> nav-active-bg: root.dark ? #1b2e4b : #eaf1fb;
+    out property <color> nav-active-border: root.dark ? #3b82f680 : #93c5fd;
+    out property <color> nav-hover-bg: root.dark ? #ffffff0a : #edf2f8;
+    out property <color> search-bg: root.dark ? #162033 : #ffffff;
     out property <color> caption-hover: root.dark ? #ffffff18 : #0f172a0e;
     out property <color> caption-pressed: root.dark ? #ffffff26 : #0f172a18;
     out property <color> caption-close-hover: #ef4444;

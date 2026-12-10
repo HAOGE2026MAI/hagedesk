@@ -33,155 +33,77 @@ export component LiquidGlassPill inherits Rectangle {
     width: content-row.preferred-width;
     background: transparent;
 
-    // Outer non-clipped ambient shadow shell (implements translateY(-1.5px) on hover)
+    // Restrained clean shadow shell
     Rectangle {
         x: 0px;
-        y: (root.lift-on-hover && root.enabled && root.is-hovered && !pill-touch.pressed) ? -1.5px : 0px;
+        y: (root.lift-on-hover && root.enabled && root.is-hovered && !pill-touch.pressed) ? -1px : 0px;
         width: parent.width;
         height: parent.height;
         border-radius: self.height / 2;
         background: transparent;
-        drop-shadow-blur: root.optical
-            ? (root.is-hovered ? 32px : 26px)
-            : (root.is-hovered ? 24px : (root.emphasized ? 20px : 16px));
-        drop-shadow-offset-y: root.optical
-            ? (root.is-hovered ? 12px : 9px)
-            : (root.is-hovered ? 8px : (root.emphasized ? 6px : 5px));
+        drop-shadow-blur: root.optical ? 14px : (root.is-hovered ? 10px : 6px);
+        drop-shadow-offset-y: root.optical ? 4px : (root.is-hovered ? 2px : 1px);
         drop-shadow-color: root.optical ? HageTheme.hero-glass-shadow
                          : (root.is-hovered ? HageTheme.glass-hover-shadow : HageTheme.glass-shadow);
 
-        animate y { duration: 180ms; easing: ease-out; }
-        animate drop-shadow-blur { duration: 180ms; easing: ease-out; }
-        animate drop-shadow-offset-y { duration: 180ms; easing: ease-out; }
+        animate y { duration: 150ms; easing: ease-out; }
+        animate drop-shadow-blur { duration: 150ms; easing: ease-out; }
+        animate drop-shadow-offset-y { duration: 150ms; easing: ease-out; }
 
-        // Tight physical contact-shadow + outer crisp glass hairline
         Rectangle {
             width: parent.width;
             height: parent.height;
             border-radius: self.height / 2;
-            background: transparent;
-            border-width: root.optical ? 0px : 1px;
-            border-color: HageTheme.glass-outer-rim;
-            drop-shadow-blur: root.optical ? 8px : 5px;
-            drop-shadow-offset-y: root.optical ? 3px : 2px;
-            drop-shadow-color: HageTheme.glass-contact-shadow;
+            background: !root.enabled ? HageTheme.frosted-bg
+                      : pill-touch.pressed ? HageTheme.glass-pressed-bg
+                      : root.optical
+                          ? (root.is-hovered ? HageTheme.hero-glass-hover-bg : HageTheme.hero-glass-bg)
+                          : (root.is-hovered ? HageTheme.glass-hover-bg : HageTheme.glass-bg);
+            border-width: 1px;
+            border-color: root.optical ? HageTheme.hero-glass-border
+                        : (root.is-hovered ? HageTheme.glass-hover-border : HageTheme.glass-border);
+            clip: true;
 
-            // Clipped 3D sculpted liquid glass body
-            Rectangle {
-                x: root.optical ? 0px : 0.5px;
-                y: root.optical ? 0px : 0.5px;
-                width: root.optical ? parent.width : max(0px, parent.width - 1px);
-                height: root.optical ? parent.height : max(0px, parent.height - 1px);
-                border-radius: self.height / 2;
-                background: !root.enabled ? HageTheme.frosted-bg
-                          : pill-touch.pressed ? HageTheme.glass-pressed-bg
-                          : root.optical
-                              ? (root.is-hovered ? HageTheme.hero-glass-hover-bg : HageTheme.hero-glass-bg)
-                              : (root.is-hovered ? HageTheme.glass-hover-bg : HageTheme.glass-bg);
-                border-width: root.optical ? 1.5px : 1px;
-                border-color: root.optical ? HageTheme.hero-glass-border
-                            : (root.is-hovered ? HageTheme.glass-hover-border : HageTheme.glass-border);
-                clip: true;
+            animate border-color { duration: 150ms; easing: ease-out; }
 
-                animate border-color { duration: 180ms; easing: ease-out; }
+            content-row := HorizontalLayout {
+                padding-left: root.pad-x;
+                padding-right: root.pad-x;
+                spacing: root.item-spacing;
+                alignment: center;
 
-                // Curved upper 3D convex dome sheen (water-drop lens refraction)
-                Rectangle {
-                    x: 4px;
-                    y: 1.5px;
-                    width: max(0px, parent.width - 8px);
-                    height: parent.height * 0.44;
-                    border-radius: self.height / 2;
-                    background: HageTheme.glass-dome-sheen;
-                }
-
-                // Optical thick-wall inner crystal bevel ring (Hero CTA)
-                if root.optical: Rectangle {
-                    x: 2px;
-                    y: 2px;
-                    width: max(0px, parent.width - 4px);
-                    height: max(0px, parent.height - 4px);
-                    border-radius: self.height / 2;
-                    background: transparent;
-                    border-width: 1px;
-                    border-color: HageTheme.hero-glass-inner-rim;
-                }
-
-                // Inner top crystalline specular ridge
-                Rectangle {
-                    x: parent.height * 0.24;
-                    y: 1px;
-                    width: max(0px, parent.width - parent.height * 0.48);
-                    height: 1.5px;
-                    border-radius: 1px;
-                    background: @linear-gradient(90deg, transparent 0%, HageTheme.glass-top-specular 18%, HageTheme.glass-top-specular 82%, transparent 100%);
-                }
-
-                // Inner bottom ambient meniscus bounce
-                Rectangle {
-                    x: parent.height * 0.22;
-                    y: parent.height - 2.5px;
-                    width: max(0px, parent.width - parent.height * 0.44);
-                    height: 1.5px;
-                    border-radius: 1px;
-                    background: root.optical
-                        ? @linear-gradient(90deg, transparent 0%, #ffffffc4 22%, #7dd3fc99 50%, #ffffffc4 78%, transparent 100%)
-                        : (root.is-hovered
-                            ? @linear-gradient(90deg, transparent 0%, HageTheme.glass-bottom-bounce-hover 25%, HageTheme.glass-bottom-bounce-hover 75%, transparent 100%)
-                            : @linear-gradient(90deg, transparent 0%, HageTheme.glass-bottom-bounce 25%, HageTheme.glass-bottom-bounce 75%, transparent 100%));
-                }
-
-                content-row := HorizontalLayout {
-                    padding-left: root.pad-x;
-                    padding-right: root.pad-x;
-                    spacing: root.item-spacing;
-                    alignment: center;
-
-                    if root.icon != "" && root.icon-badge: Rectangle {
-                        y: (parent.height - 21px) / 2;
-                        width: 21px;
-                        height: 21px;
-                        border-radius: 6px;
-                        background: root.icon-badge-bg;
-                        border-width: 1px;
-                        border-color: #ffffff80;
-                        clip: true;
-
-                        Rectangle {
-                            x: 1px;
-                            y: 1px;
-                            width: parent.width - 2px;
-                            height: 9px;
-                            border-radius: 4px;
-                            background: @linear-gradient(180deg, #ffffff66 0%, #ffffff00 100%);
-                        }
-                        Text {
-                            text: root.icon;
-                            font-family: "Font Awesome 6 Free";
-                            font-weight: 900;
-                            color: root.enabled ? root.icon-color : HageTheme.text-disabled;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-                    if root.icon != "" && !root.icon-badge: Text {
+                if root.icon != "" && root.icon-badge: Rectangle {
+                    y: (parent.height - 20px) / 2;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 5px;
+                    background: root.icon-badge-bg;
+                    Text {
                         text: root.icon;
                         font-family: "Font Awesome 6 Free";
                         font-weight: 900;
                         color: root.enabled ? root.icon-color : HageTheme.text-disabled;
-                        font-size: root.icon-size;
+                        font-size: 10.5px;
+                        horizontal-alignment: center;
                         vertical-alignment: center;
                     }
-                    if root.text != "": Text {
-                        text: root.text;
-                        color: root.enabled ? root.text-color : HageTheme.text-disabled;
-                        font-size: root.font-size;
-                        font-weight: root.font-weight;
-                        vertical-alignment: center;
-                    }
-                    @children
                 }
+                if root.icon != "" && !root.icon-badge: Text {
+                    text: root.icon;
+                    font-family: "Font Awesome 6 Free";
+                    font-weight: 900;
+                    color: root.enabled ? root.icon-color : HageTheme.text-disabled;
+                    font-size: root.icon-size;
+                    vertical-alignment: center;
+                }
+                if root.text != "": Text {
+                    text: root.text;
+                    color: root.enabled ? root.text-color : HageTheme.text-disabled;
+                    font-size: root.font-size;
+                    font-weight: root.font-weight;
+                    vertical-alignment: center;
+                }
+                @children
             }
         }
     }
@@ -284,22 +206,24 @@ export component LiquidGlassCard inherits Rectangle {
 export component GlassSurface inherits Rectangle {
     in property <length> radius: HageRadius.card;
     border-radius: root.radius;
-    background: HageTheme.frosted-bg;
+    background: HageTheme.quiet-card-bg;
     border-width: 1px;
-    border-color: HageTheme.frosted-border;
-    drop-shadow-blur: 14px;
-    drop-shadow-offset-y: 3px;
+    border-color: HageTheme.border;
+    drop-shadow-blur: 8px;
+    drop-shadow-offset-y: 2px;
     drop-shadow-color: HageTheme.glass-shadow;
     clip: true;
 
     @children
 }
 
-// ==================== 4. GLASS INPUT / SEARCH (3px Sky Focus Halo) ====================
+// ==================== 4. CLEAN INPUT / SEARCH (Soft Sky Focus Halo + Optional Linear SVG Icon) ====================
 export component GlassInput inherits Rectangle {
     in-out property <string> text: "";
     in property <string> placeholder: "";
     in property <string> leading-icon: "";
+    in property <image> leading-svg;
+    in property <bool> has-leading-svg: false;
     in property <bool> pill: true;
     in property <bool> password: false;
     in property <bool> enabled: true;
@@ -320,7 +244,7 @@ export component GlassInput inherits Rectangle {
         height: parent.height + 6px;
         border-radius: root.pill ? (self.height / 2) : (HageRadius.input + 3px);
         background: inp.has-focus ? HageTheme.focus-ring : transparent;
-        animate background { duration: 160ms; easing: ease-out; }
+        animate background { duration: 150ms; easing: ease-out; }
     }
 
     Rectangle {
@@ -330,17 +254,22 @@ export component GlassInput inherits Rectangle {
         background: HageTheme.search-bg;
         border-width: 1px;
         border-color: inp.has-focus ? HageTheme.accent : HageTheme.border;
-        drop-shadow-blur: 6px;
-        drop-shadow-offset-y: 1px;
-        drop-shadow-color: HageTheme.glass-shadow;
-        animate border-color { duration: 150ms; easing: ease-out; }
+        animate border-color { duration: 140ms; easing: ease-out; }
 
         HorizontalLayout {
             padding-left: root.pill ? 13px : 11px;
             padding-right: 10px;
             spacing: 8px;
 
-            if root.leading-icon != "": Text {
+            if root.has-leading-svg: Image {
+                y: (parent.height - 14px) / 2;
+                width: 14px;
+                height: 14px;
+                source: root.leading-svg;
+                colorize: inp.has-focus ? HageTheme.accent : HageTheme.text-disabled;
+                image-fit: contain;
+            }
+            if !root.has-leading-svg && root.leading-icon != "": Text {
                 text: root.leading-icon;
                 font-family: "Font Awesome 6 Free";
                 font-weight: 900;
