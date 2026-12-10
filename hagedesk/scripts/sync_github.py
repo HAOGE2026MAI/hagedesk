@@ -63,6 +63,7 @@ FORBIDDEN_PATH_PARTS = {
     "dist",
     "keys",
     "logs",
+    "ops",
     "release",
 }
 
@@ -96,8 +97,9 @@ BINARY_EXTENSIONS = {
     ".ttf", ".wav", ".webp", ".woff", ".woff2", ".zip",
 }
 
-GITIGNORE_CONTENT = """# Private keys, credentials, and environment secrets
+GITIGNORE_CONTENT = """# Private keys, credentials, local ops fleet data, and environment secrets
 hagedesk/keys/
+hagedesk/ops/
 *.key
 *.env
 .env

@@ -1,5 +1,6 @@
-# Private keys, credentials, and environment secrets
+# Private keys, credentials, local ops fleet data, and environment secrets
 hagedesk/keys/
+hagedesk/ops/
 *.key
 *.env
 .env
