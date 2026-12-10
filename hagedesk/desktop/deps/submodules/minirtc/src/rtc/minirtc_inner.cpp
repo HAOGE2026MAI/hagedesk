@@ -299,6 +299,22 @@ int MiniRtcUpdateVideoSettings(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
       std::string(remote_id, remote_id_size), quality, frame_rate, preference);
 }
 
+int MiniRtcSetVideoColor444(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
+                            size_t remote_id_size, bool enabled) {
+  if (!peer_ptr || !peer_ptr->peer_connection || !remote_id || !remote_id_size)
+    return -1;
+  return peer_ptr->peer_connection->SetVideoColor444(
+      std::string(remote_id, remote_id_size), enabled);
+}
+
+bool MiniRtcSupportsHevc444Encode() {
+  return minirtc::VideoEncoderFactory::CheckIsHevc444EncodeSupported();
+}
+
+bool MiniRtcSupportsHevc444Decode() {
+  return minirtc::VideoDecoderFactory::CheckIsHevc444DecodeSupported();
+}
+
 int MiniRtcUpdateVideoBitrateLimit(MiniRtcPeerPtr* peer_ptr,
                                    const char* remote_id, size_t remote_id_size,
                                    int max_bitrate_bps) {

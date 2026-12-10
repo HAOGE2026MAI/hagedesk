@@ -33,7 +33,15 @@ class ScopedCudaContext {
 
 bool IsCudaFrame(const MiniRtcNativeVideoFrame* frame) {
   return frame && GetOpenGlNativeFrame(*frame) &&
-         frame->type == MiniRtcNativeVideoFrameCudaNv12;
+         (frame->type == MiniRtcNativeVideoFrameCudaNv12 ||
+          frame->type == MiniRtcNativeVideoFrameCudaYuv444);
+}
+
+void* CudaFrameContext(const MiniRtcNativeVideoFrame* frame) {
+  if (!frame) return nullptr;
+  return frame->type == MiniRtcNativeVideoFrameCudaYuv444
+             ? frame->payload.cuda_yuv444.context
+             : frame->payload.cuda_nv12.context;
 }
 
 }  // namespace
@@ -67,7 +75,7 @@ CudaOpenGlVideoBuffer* CreateCudaOpenGlVideoBuffer(
   if (!buffer) return nullptr;
   buffer->driver = driver;
   const auto& cuda = *driver;
-  buffer->context = static_cast<CUcontext>(frame->payload.cuda_nv12.context);
+  buffer->context = static_cast<CUcontext>(CudaFrameContext(frame));
   buffer->source_frame = NativeVideoFrameRef(frame);
   ScopedCudaContext context(cuda, buffer->context);
   if (!context ||
@@ -87,7 +95,7 @@ CudaOpenGlVideoBuffer* CreateCudaOpenGlVideoBuffer(
 int UploadCudaFrameToOpenGlBuffer(
     CudaOpenGlVideoBuffer* buffer, const MiniRtcNativeVideoFrame* frame) {
   if (!buffer || buffer->failed || !IsCudaFrame(frame) ||
-      frame->payload.cuda_nv12.context != buffer->context) {
+      CudaFrameContext(frame) != buffer->context) {
     return -1;
   }
   const auto& cuda = *buffer->driver;
@@ -110,30 +118,54 @@ int UploadCudaFrameToOpenGlBuffer(
     result = cuda.mapped_pointer(
         &destination, &mapped_size, buffer->resource);
   }
+  const bool is_yuv444 = frame->type == MiniRtcNativeVideoFrameCudaYuv444;
   const size_t y_size = static_cast<size_t>(frame->width) * frame->height;
-  if (result == CUDA_SUCCESS && mapped_size < y_size + y_size / 2) {
+  const size_t required_size = is_yuv444 ? y_size * 3U : y_size + y_size / 2U;
+  if (result == CUDA_SUCCESS && mapped_size < required_size) {
     operation = "validate mapped buffer size";
     result = CUDA_ERROR_INVALID_VALUE;
   }
   if (result == CUDA_SUCCESS) {
     CUDA_MEMCPY2D copy{};
     copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
-    copy.srcDevice = frame->payload.cuda_nv12.y_device_pointer;
-    copy.srcPitch = frame->payload.cuda_nv12.y_stride;
     copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
-    copy.dstDevice = destination;
     copy.dstPitch = frame->width;
     copy.WidthInBytes = frame->width;
     copy.Height = frame->height;
-    operation = "cuMemcpy2DAsync (Y plane)";
-    result = cuda.memcpy_2d_async(&copy, buffer->stream);
-    if (result == CUDA_SUCCESS) {
-      copy.srcDevice = frame->payload.cuda_nv12.uv_device_pointer;
-      copy.srcPitch = frame->payload.cuda_nv12.uv_stride;
-      copy.dstDevice = destination + y_size;
-      copy.Height = frame->height / 2;
-      operation = "cuMemcpy2DAsync (UV plane)";
+    if (is_yuv444) {
+      copy.srcDevice = frame->payload.cuda_yuv444.y_device_pointer;
+      copy.srcPitch = frame->payload.cuda_yuv444.y_stride;
+      copy.dstDevice = destination;
+      operation = "cuMemcpy2DAsync (Y plane 444)";
       result = cuda.memcpy_2d_async(&copy, buffer->stream);
+      if (result == CUDA_SUCCESS) {
+        copy.srcDevice = frame->payload.cuda_yuv444.u_device_pointer;
+        copy.srcPitch = frame->payload.cuda_yuv444.u_stride;
+        copy.dstDevice = destination + y_size;
+        operation = "cuMemcpy2DAsync (U plane 444)";
+        result = cuda.memcpy_2d_async(&copy, buffer->stream);
+      }
+      if (result == CUDA_SUCCESS) {
+        copy.srcDevice = frame->payload.cuda_yuv444.v_device_pointer;
+        copy.srcPitch = frame->payload.cuda_yuv444.v_stride;
+        copy.dstDevice = destination + y_size * 2U;
+        operation = "cuMemcpy2DAsync (V plane 444)";
+        result = cuda.memcpy_2d_async(&copy, buffer->stream);
+      }
+    } else {
+      copy.srcDevice = frame->payload.cuda_nv12.y_device_pointer;
+      copy.srcPitch = frame->payload.cuda_nv12.y_stride;
+      copy.dstDevice = destination;
+      operation = "cuMemcpy2DAsync (Y plane)";
+      result = cuda.memcpy_2d_async(&copy, buffer->stream);
+      if (result == CUDA_SUCCESS) {
+        copy.srcDevice = frame->payload.cuda_nv12.uv_device_pointer;
+        copy.srcPitch = frame->payload.cuda_nv12.uv_stride;
+        copy.dstDevice = destination + y_size;
+        copy.Height = frame->height / 2;
+        operation = "cuMemcpy2DAsync (UV plane)";
+        result = cuda.memcpy_2d_async(&copy, buffer->stream);
+      }
     }
   }
   if (buffer->mapped) {

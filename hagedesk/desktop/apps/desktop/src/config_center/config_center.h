@@ -121,6 +121,8 @@ class ConfigCenter {
   int SetTlsSpkiPinSha256(const std::string& pin);
   int SetServerProfileId(const std::string& profile_id);
   int SetControllerVideoPreference(int quality, int fps, int degradation_preference);
+  int SetControllerColor444(bool enabled);
+  int SetVideoSharpeningLevel(int level);
 
   // read config
 
@@ -190,6 +192,8 @@ class ConfigCenter {
   int GetControllerVideoDegradationPreference() const {
     return controller_video_degradation_preference_.load();
   }
+  bool IsControllerColor444Enabled() const { return controller_color_444_.load(); }
+  int GetVideoSharpeningLevel() const { return video_sharpening_level_.load(); }
 
   int Load(LoadMode mode = LoadMode::RepairFile);
   int Save();
@@ -215,7 +219,7 @@ class ConfigCenter {
   CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
   bool enable_ip_direct_ = true;
   std::atomic<bool> ip_direct_only_{false};
-  std::atomic<bool> desktop_realtime_rate_control_{true};
+  std::atomic<bool> desktop_realtime_rate_control_{false};
   VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H265;
   TURN_MODE turn_mode_ = TURN_MODE::AUTO_UDP_TCP;
   static constexpr int kLegacyDefaultDirectStartBitrateBps = 2'500'000;
@@ -240,6 +244,8 @@ class ConfigCenter {
   std::atomic<int> controller_video_quality_{2};
   std::atomic<int> controller_video_frame_rate_{60};
   std::atomic<int> controller_video_degradation_preference_{2};
+  std::atomic<bool> controller_color_444_{false};
+  std::atomic<int> video_sharpening_level_{1};
   bool enable_self_hosted_ = false;
   bool enable_autostart_ = false;
   bool enable_daemon_ = false;

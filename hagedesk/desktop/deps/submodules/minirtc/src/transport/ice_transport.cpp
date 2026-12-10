@@ -1907,6 +1907,12 @@ int IceTransport::UpdateVideoSettings(MiniRtcVideoQuality quality, int frame_rat
              : -1;
 }
 
+int IceTransport::SetVideoColor444(bool enabled) {
+  return ice_transport_controller_
+             ? ice_transport_controller_->SetVideoColor444(enabled)
+             : -1;
+}
+
 int IceTransport::RequestAllVideoKeyFrames() {
   if (!ice_transport_controller_) {
     return -1;

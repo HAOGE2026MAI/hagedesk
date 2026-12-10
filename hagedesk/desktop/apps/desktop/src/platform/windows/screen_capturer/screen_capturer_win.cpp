@@ -516,6 +516,16 @@ void ScreenCapturerWin::SetCaptureFrameRate(int fps) {
   LOG_INFO("Windows capturer: target frame rate {} fps", fps);
 }
 
+void ScreenCapturerWin::SetPreferBgraNative(bool enabled) {
+  const bool changed =
+      prefer_bgra_native_.exchange(enabled, std::memory_order_relaxed) != enabled;
+  std::lock_guard<std::mutex> lock(impl_mutex_);
+  if (impl_) impl_->SetPreferBgraNative(enabled);
+  if (changed) {
+    LOG_INFO("Windows capturer: prefer native BGRA 4:4:4 = {}", enabled);
+  }
+}
+
 int ScreenCapturerWin::Init(const int fps, cb_desktop_data cb) {
   ResolveVirtualDisplayMode();  // Remember the attached mode before a later unplug/reboot.
   NotifyPrivacyCapture(false);
@@ -657,6 +667,7 @@ int ScreenCapturerWin::Init(const int fps, cb_desktop_data cb) {
              CaptureBackendName(candidate.get()), ret);
   }
   if (impl_) {
+    impl_->SetPreferBgraNative(prefer_bgra_native_.load(std::memory_order_relaxed));
     LOG_INFO("Windows capturer: using {}{}", CaptureBackendName(impl_.get()),
              headless ? " (headless desktop)" : "");
     BuildCanonicalFromImpl(impl_->GetDisplayInfoList());
@@ -841,6 +852,8 @@ bool ScreenCapturerWin::PrepareBackend(std::unique_ptr<ScreenCapturer> candidate
     LOG_WARN("Windows capturer: WGC plugin unavailable");
     return false;
   }
+  candidate->SetPreferBgraNative(
+      prefer_bgra_native_.load(std::memory_order_relaxed));
   const char* name = CaptureBackendName(candidate.get());
   const bool show_cursor = show_cursor_.load(std::memory_order_relaxed);
   // A candidate may deliver immediately from Start(). Publish frames only

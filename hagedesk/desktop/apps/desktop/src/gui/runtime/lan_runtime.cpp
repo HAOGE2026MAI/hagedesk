@@ -180,6 +180,15 @@ void GuiRuntime::ConnectLan(const std::string& address, unsigned port,
   }
   try {
     auto props = std::make_shared<RemoteSession>();
+    {
+      std::lock_guard settings_lock(props->video_settings_mutex_);
+      props->video_settings_.quality = config_center_->GetControllerVideoQuality();
+      props->video_settings_.frame_rate = config_center_->GetControllerVideoFrameRate();
+      props->video_settings_.preference =
+          config_center_->GetControllerVideoDegradationPreference();
+      props->video_settings_.color_444 =
+          config_center_->IsControllerColor444Enabled();
+    }
     props->wall_managed_ = background;
     props->stream_window_open_ = !background;
     props->control_mouse_ = !background;

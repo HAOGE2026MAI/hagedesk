@@ -20,8 +20,8 @@ Self-hosted remote desktop suite (Windows Desktop client + MiniRTC media stack +
 
 ## Synced Local Commits
 
-- `hagedesk/desktop` (`hagedesk`): `5cae83a (2026-12-10) feat(v1.2.4): enable Direct NVENC/NVDEC H.265 pipeline and refine sidebar, update pill, and Settings About tab`
-- `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `74d923d (2026-12-10) fix(video): add NVENC BT.601 VUI, CBR-safe maxQP policy, and clean IDR on relay-to-P2P upgrade`
+- `hagedesk/desktop` (`hagedesk`): `6c895d6 (2026-12-10) feat(v1.2.5): overhaul 4:2:0 sharpness (P3 AQ + FidelityFX CAS) and add end-to-end HEVC 4:4:4 mode`
+- `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `0c6ed77 (2026-12-10) feat(nvcodec): add HEVC 4:4:4 live toggle, P3 two-pass AQ, static-settle IDR, and NVDEC display-rect pool fix`
 
 ## Excluded From GitHub Mirror
 

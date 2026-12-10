@@ -366,6 +366,17 @@ inline int ApplyStreamWindowStrings(
       Text(localization::video_priority_quality[language]));
   strings.set_priority_balanced(
       Text(localization::video_priority_balanced[language]));
+  const bool zh_ui = (language == 0 || language == 3);
+  strings.set_color_mode(Text(zh_ui ? "色彩模式" : "Color format"));
+  strings.set_color_mode_420(Text(zh_ui ? "标准 4:2:0" : "Standard 4:2:0"));
+  strings.set_color_mode_444(Text(zh_ui ? "无损 4:4:4" : "Lossless 4:4:4"));
+  strings.set_color_mode_444_hint(Text(
+      zh_ui ? "需要两端均支持 H.265 4:4:4 硬件编解码"
+            : "Requires H.265 4:4:4 hardware codec on both sides"));
+  strings.set_video_sharpening(Text(zh_ui ? "画面锐化" : "Text sharpening"));
+  strings.set_sharpening_off(Text(zh_ui ? "关闭" : "Off"));
+  strings.set_sharpening_medium(Text(zh_ui ? "适中" : "Balanced"));
+  strings.set_sharpening_strong(Text(zh_ui ? "锐利" : "Sharp"));
   strings.set_audio(Text(localization::audio_capture[language]));
   strings.set_clipboard_enable(Text(localization::clipboard_enable[language]));
   strings.set_clipboard_disable(Text(localization::clipboard_disable[language]));

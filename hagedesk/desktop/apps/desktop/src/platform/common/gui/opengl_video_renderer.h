@@ -63,6 +63,8 @@ public:
                       std::vector<unsigned char> *output, int *width,
                       int *height) const override;
 
+  void SetSharpeningLevel(int level) override;
+
 private:
   SubmitResult SubmitNv12Internal(std::string_view remote_id,
                                   const uint8_t *data, size_t size, int width,

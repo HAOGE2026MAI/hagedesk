@@ -3,13 +3,14 @@
 
 #include <dxgi1_2.h>
 
+#include "libyuv.h"
 #include "log.h"
 
 namespace minirtc {
 using Microsoft::WRL::ComPtr;
 
-std::unique_ptr<NvEncoderD3D11> NvEncoderD3D11::Create(uint32_t width,
-                                                       uint32_t height) {
+std::unique_ptr<NvEncoderD3D11> NvEncoderD3D11::Create(
+    uint32_t width, uint32_t height, NV_ENC_BUFFER_FORMAT buffer_format) {
   ComPtr<IDXGIFactory1> factory;
   if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return {};
   ComPtr<IDXGIAdapter1> adapter;
@@ -26,15 +27,17 @@ std::unique_ptr<NvEncoderD3D11> NvEncoderD3D11::Create(uint32_t width,
                                     nullptr, 0, D3D11_SDK_VERSION, &device,
                                     nullptr, nullptr)))
       return std::unique_ptr<NvEncoderD3D11>(
-          new NvEncoderD3D11(device.Get(), width, height));
+          new NvEncoderD3D11(device.Get(), width, height, buffer_format));
   }
   return {};
 }
 
 NvEncoderD3D11::NvEncoderD3D11(ID3D11Device* device, uint32_t width,
-                               uint32_t height)
+                               uint32_t height,
+                               NV_ENC_BUFFER_FORMAT buffer_format)
     : NvEncoder(NV_ENC_DEVICE_TYPE_DIRECTX, device, width, height,
-                NV_ENC_BUFFER_FORMAT_NV12, 0, false),
+                buffer_format, 0, false),
+      buffer_format_(buffer_format),
       device_(device) {
   device_->GetImmediateContext(&context_);
 }
@@ -65,8 +68,12 @@ void NvEncoderD3D11::ReleaseInputBuffers() {
 
 NvEncoderD3D11::Input* NvEncoderD3D11::OpenShared(
     const MiniRtcNativeVideoFrame& frame) {
-  auto* source =
-      static_cast<ID3D11Texture2D*>(frame.payload.d3d11_nv12.texture);
+  const bool is_bgra = frame.type == MiniRtcNativeVideoFrameD3D11Bgra;
+  auto* source = static_cast<ID3D11Texture2D*>(
+      is_bgra ? frame.payload.d3d11_bgra.texture
+              : frame.payload.d3d11_nv12.texture);
+  HANDLE shared_handle = is_bgra ? frame.payload.d3d11_bgra.shared_handle
+                                 : frame.payload.d3d11_nv12.shared_handle;
   for (auto& input : shared_) {
     if (input.source.Get() == source)
       return input.registered ? &input : nullptr;
@@ -75,19 +82,19 @@ NvEncoderD3D11::Input* NvEncoderD3D11::OpenShared(
   next_ = (next_ + 1) % shared_.size();
   Clear(input);
   input.source = source;
-  if (FAILED(device_->OpenSharedResource(frame.payload.d3d11_nv12.shared_handle,
+  if (FAILED(device_->OpenSharedResource(shared_handle,
                                          IID_PPV_ARGS(&input.texture))) ||
       FAILED(input.texture.As(&input.mutex)))
     return nullptr;
   D3D11_TEXTURE2D_DESC desc{};
   input.texture->GetDesc(&desc);
-  if (desc.Format != DXGI_FORMAT_NV12 || desc.Width != frame.width ||
+  if (desc.Format != ExpectedDxgiFormat() || desc.Width != frame.width ||
       desc.Height != frame.height || desc.ArraySize != 1 || desc.MipLevels != 1)
     return nullptr;
   try {
     input.registered = RegisterResource(
         input.texture.Get(), NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX, desc.Width,
-        desc.Height, 0, NV_ENC_BUFFER_FORMAT_NV12);
+        desc.Height, 0, buffer_format_);
   } catch (const NVENCException& e) {
     LOG_WARN("NVENC shared texture registration failed: {}", e.what());
     return nullptr;
@@ -97,7 +104,11 @@ NvEncoderD3D11::Input* NvEncoderD3D11::OpenShared(
 
 bool NvEncoderD3D11::Prepare(const RawFrame& frame) {
   const auto* native = frame.NativeFrame();
-  if (native && native->type == MiniRtcNativeVideoFrameD3D11Nv12) {
+  const MiniRtcNativeVideoFrameType expected_type =
+      buffer_format_ == NV_ENC_BUFFER_FORMAT_ARGB
+          ? MiniRtcNativeVideoFrameD3D11Bgra
+          : MiniRtcNativeVideoFrameD3D11Nv12;
+  if (native && native->type == expected_type) {
     auto* input = OpenShared(*native);
     if (input) {
       const HRESULT acquired = input->mutex->AcquireSync(0, 100);
@@ -109,7 +120,8 @@ bool NvEncoderD3D11::Prepare(const RawFrame& frame) {
       acquired_ = input->mutex;
       m_vRegisteredResources[0] = input->registered;
       if (!shared_logged_) {
-        LOG_INFO("NVENC consuming shared DXGI NV12 textures directly ({}x{})",
+        LOG_INFO("NVENC consuming shared DXGI {} textures directly ({}x{})",
+                 buffer_format_ == NV_ENC_BUFFER_FORMAT_ARGB ? "BGRA" : "NV12",
                  frame.Width(), frame.Height());
         shared_logged_ = true;
       }
@@ -117,8 +129,9 @@ bool NvEncoderD3D11::Prepare(const RawFrame& frame) {
     }
   }
   if (shared_logged_) {
-    LOG_INFO("NVENC switching to CPU NV12 input ({}x{})", frame.Width(),
-             frame.Height());
+    LOG_INFO("NVENC switching to CPU {} input ({}x{})",
+             buffer_format_ == NV_ENC_BUFFER_FORMAT_ARGB ? "BGRA" : "NV12",
+             frame.Width(), frame.Height());
     shared_logged_ = false;
   }
   return Upload(frame);
@@ -126,20 +139,22 @@ bool NvEncoderD3D11::Prepare(const RawFrame& frame) {
 
 bool NvEncoderD3D11::Upload(const RawFrame& frame) {
   const auto w = frame.Width(), h = frame.Height();
+  const DXGI_FORMAT expected_format = ExpectedDxgiFormat();
   D3D11_TEXTURE2D_DESC desc{};
   if (upload_.texture) upload_.texture->GetDesc(&desc);
-  if (!upload_.registered || w != desc.Width || h != desc.Height) {
+  if (!upload_.registered || desc.Format != expected_format || w != desc.Width ||
+      h != desc.Height) {
     Clear(upload_);
     desc = {};
     desc.Width = w;
     desc.Height = h;
-    desc.Format = DXGI_FORMAT_NV12;
+    desc.Format = expected_format;
     desc.ArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
     if (FAILED(device_->CreateTexture2D(&desc, nullptr, &upload_.texture)))
       NVENC_THROW_ERROR("NVENC upload texture allocation failed", NV_ENC_ERR_OUT_OF_MEMORY);
     upload_.registered = RegisterResource(upload_.texture.Get(),
                                           NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX, w,
-                                          h, 0, NV_ENC_BUFFER_FORMAT_NV12);
+                                          h, 0, buffer_format_);
   }
   const uint8_t* pixels = frame.Buffer();
   const auto* native = frame.NativeFrame();
@@ -157,7 +172,21 @@ bool NvEncoderD3D11::Upload(const RawFrame& frame) {
     }
   }
   if (!pixels) return false;
-  context_->UpdateSubresource(upload_.texture.Get(), 0, nullptr, pixels, w, 0);
+  if (buffer_format_ == NV_ENC_BUFFER_FORMAT_ARGB) {
+    argb_scratch_.resize(size_t(w) * h * 4);
+    const uint8_t* src_y = pixels;
+    const uint8_t* src_uv = pixels + size_t(w) * h;
+    if (libyuv::NV12ToARGB(src_y, static_cast<int>(w), src_uv,
+                           static_cast<int>(w), argb_scratch_.data(),
+                           static_cast<int>(w * 4), static_cast<int>(w),
+                           static_cast<int>(h)) != 0) {
+      return false;
+    }
+    context_->UpdateSubresource(upload_.texture.Get(), 0, nullptr,
+                                argb_scratch_.data(), w * 4, 0);
+  } else {
+    context_->UpdateSubresource(upload_.texture.Get(), 0, nullptr, pixels, w, 0);
+  }
   m_vRegisteredResources[0] = upload_.registered;
   return true;
 }

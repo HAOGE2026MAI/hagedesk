@@ -30,6 +30,7 @@
 namespace crossdesk {
 
 class CursorFrameCompositor;
+class DxgiBgraFrames;
 class DxgiNv12Frames;
 class HdrToneMapper;
 class WmfCaptureDemand;
@@ -47,6 +48,9 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   void SetPointerRefresh(bool enabled) { refresh_pointer_.store(enabled); }
   void SetCursorCapture(bool enabled) {
     show_cursor_.store(enabled, std::memory_order_relaxed);
+  }
+  void SetPreferBgraNative(bool enabled) override {
+    prefer_bgra_native_.store(enabled, std::memory_order_relaxed);
   }
 
   int Pause(int monitor_index) override;
@@ -105,6 +109,8 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   unsigned read_slot_ = 0;
   unsigned pending_readbacks_ = 0;
   std::unique_ptr<DxgiNv12Frames> gpu_frames_;
+  std::unique_ptr<DxgiBgraFrames> bgra_frames_;
+  std::atomic<bool> prefer_bgra_native_{false};
   std::unique_ptr<HdrToneMapper> hdr_tone_mapper_;
   float hdr_white_scale_ = 0;
   std::atomic<ScreenCaptureMethod> requested_fallback_{ScreenCaptureMethod::Auto};

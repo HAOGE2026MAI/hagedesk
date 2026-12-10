@@ -362,6 +362,8 @@ bool ScreenCapturerDxgi::CreateDuplicationForMonitor(int monitor_index) {
   if (rotation_ == DXGI_MODE_ROTATION_IDENTITY || rotation_ == DXGI_MODE_ROTATION_UNSPECIFIED) {
     gpu_frames_ = DxgiNv12Frames::CreateForCapture(
         d3d_device_.Get(), adapter_desc.VendorId, wmf_demand_);
+    bgra_frames_ = DxgiBgraFrames::CreateForCapture(
+        d3d_device_.Get(), adapter_desc.VendorId);
   }
   DXGI_OUTPUT_DESC output_desc{};
   const bool has_output_desc =
@@ -395,6 +397,7 @@ void ScreenCapturerDxgi::ReleaseDuplication() {
   if (duplication_) SharedDxgiCursorState().Reset();
   ++duplication_generation_;
   gpu_frames_.reset();
+  bgra_frames_.reset();
   hdr_tone_mapper_.reset();
   hdr_white_scale_ = 0;
   display_refresh_hz_.store(0, std::memory_order_relaxed);
@@ -537,17 +540,19 @@ void ScreenCapturerDxgi::CaptureLoop() {
   bool cached_cursor_embedded = false;
   FrameCursor cached_cursor;
   Microsoft::WRL::ComPtr<DxgiNv12Frame> cached_gpu;
+  Microsoft::WRL::ComPtr<DxgiBgraFrame> cached_bgra;
   auto cpu_pool = CapturedNv12FramePool::Create();
   const auto release_cpu = [](CapturedNv12Frame* frame) { frame->Release(); };
   std::unique_ptr<CapturedNv12Frame, decltype(release_cpu)> cached_cpu(nullptr, release_cpu);
   const auto deliver = [&](const std::string& stream_id, bool embedded) {
     CapturedFrameScope frame_scope({embedded});
-    if (!cached_gpu && !cached_cpu) {
+    if (!cached_bgra && !cached_gpu && !cached_cpu) {
       const size_t bytes = static_cast<size_t>(nv12_width_) * nv12_height_ * 3 / 2;
       cached_cpu.reset(cpu_pool->CopyFrom(nv12_frame_, bytes, nv12_width_, nv12_height_));
     }
-    const auto* frame = cached_gpu ? cached_gpu->Descriptor()
-                                   : cached_cpu ? cached_cpu->Descriptor() : nullptr;
+    const auto* frame = cached_bgra ? cached_bgra->Descriptor()
+                                    : (cached_gpu ? cached_gpu->Descriptor()
+                                                  : (cached_cpu ? cached_cpu->Descriptor() : nullptr));
     if (frame) {
       callback_(nullptr, frame->width * frame->height * 3 / 2, frame->width,
                 frame->height, stream_id.c_str(), frame);
@@ -567,6 +572,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
   auto cursor_revision = SharedDxgiCursorState().CursorVisibilityRevision();
   while (running_) {
     if (paused_) {
+      cached_bgra.Reset();
       cached_gpu.Reset();
       cached_cpu.reset();
       cached_frame_valid = false;
@@ -606,6 +612,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
     if (cached_generation != duplication_generation_) {
       // A switched or lost output may never deliver another present.
       cached_generation = duplication_generation_;
+      cached_bgra.Reset();
       cached_gpu.Reset();
       cached_cpu.reset();
       cached_frame_valid = false;
@@ -720,10 +727,15 @@ void ScreenCapturerDxgi::CaptureLoop() {
       }
       if (!cached_frame_valid || cached_monitor != frame_monitor || !callback_) return false;
       const auto& last_read = readback_[1 - read_slot_];
+      const bool has_gpu_cache = cached_bgra != nullptr || cached_gpu != nullptr;
+      const bool want_bgra =
+          prefer_bgra_native_.load(std::memory_order_relaxed) && bgra_frames_ != nullptr;
+      const bool format_switch =
+          has_gpu_cache && (want_bgra != (cached_bgra != nullptr));
       // Pointer-only updates can change the hardware plane while these desktop
       // pixels stay unchanged. Keep the embedding of the source texture.
-      const auto cursor = read_cursor(cached_gpu ? cached_cursor.already_embedded
-                                                : last_read.cursor_embedded);
+      const auto cursor = read_cursor(has_gpu_cache ? cached_cursor.already_embedded
+                                                    : last_read.cursor_embedded);
       const bool redraw = !cursor.SameImageAs(cached_cursor) ||
                           (cursor.draw && pointer_shape_changed);
       const bool refresh_pointer = refresh_pointer_.load(std::memory_order_relaxed) &&
@@ -732,17 +744,46 @@ void ScreenCapturerDxgi::CaptureLoop() {
       // A throttled viewer may have missed the last present. Offer it once
       // after a 15 fps preview period, then use the idle cadence.
       const auto interval = final_refresh_pending ? kFinalFrameRefreshDelay : kIdleRefreshInterval;
-      if (!redraw && !refresh_pointer && !need_cpu && std::chrono::steady_clock::now() - last_delivery < interval)
+      if (!redraw && !refresh_pointer && !need_cpu && !format_switch &&
+          std::chrono::steady_clock::now() - last_delivery < interval)
         return false;
-      if (cached_gpu && ((redraw && cursor.draw) || need_cpu)) {
-        if (!QueueReadback(gpu_frames_->CleanDesktop(), cached_cursor.already_embedded,
-                           redraw || refresh_pointer)) return false;
+      if (format_switch && !cursor.draw) {
+        ID3D11Texture2D* clean = cached_bgra
+                                     ? (bgra_frames_ ? bgra_frames_->CleanDesktop() : nullptr)
+                                     : (gpu_frames_ ? gpu_frames_->CleanDesktop() : nullptr);
+        if (clean) {
+          if (want_bgra) {
+            auto next = bgra_frames_->Convert(clean);
+            if (next) {
+              cached_bgra = std::move(next);
+              cached_gpu.Reset();
+              publish(cursor, cached_cursor.already_embedded, true);
+              return true;
+            }
+          } else if (gpu_frames_) {
+            auto next = gpu_frames_->Convert(clean);
+            if (next) {
+              cached_gpu = std::move(next);
+              cached_bgra.Reset();
+              publish(cursor, cached_cursor.already_embedded, true);
+              return true;
+            }
+          }
+        }
+      }
+      if (has_gpu_cache && ((redraw && cursor.draw) || need_cpu)) {
+        ID3D11Texture2D* clean = cached_bgra
+                                     ? (bgra_frames_ ? bgra_frames_->CleanDesktop() : nullptr)
+                                     : (gpu_frames_ ? gpu_frames_->CleanDesktop() : nullptr);
+        if (!clean || !QueueReadback(clean, cached_cursor.already_embedded,
+                                     redraw || refresh_pointer)) return false;
+        cached_bgra.Reset();
         cached_gpu.Reset();
         cached_frame_valid = false;
         return drain_readback();
       }
       bool embedded = cached_cursor_embedded;
-      if (!cached_gpu && (redraw || (cursor.draw && !embedded))) {
+      if (!has_gpu_cache && (redraw || (cursor.draw && !embedded))) {
         const HRESULT hr = ConvertFrame(last_read.texture.Get(), frame_monitor,
                                         cursor, &embedded, cursor_compositor);
         if (FAILED(hr)) {
@@ -768,10 +809,18 @@ void ScreenCapturerDxgi::CaptureLoop() {
         callback_(nullptr, ScreenCapturer::kBackendReset, 0, 0, "", nullptr);
     };
     const auto submit_desktop = [&](ID3D11Texture2D* texture, const FrameCursor& cursor) -> bool {
+      cached_bgra.Reset();
       cached_gpu.Reset();
-      if (!cursor.draw && gpu_frames_ && (!wmf_demand_ || wmf_demand_->TryNative()))
+      const bool want_bgra =
+          prefer_bgra_native_.load(std::memory_order_relaxed) && bgra_frames_ != nullptr;
+      if (!cursor.draw && want_bgra) {
+        cached_bgra = bgra_frames_->Convert(texture);
+      }
+      if (!cursor.draw && !cached_bgra && gpu_frames_ &&
+          (!wmf_demand_ || wmf_demand_->TryNative()))
         cached_gpu = gpu_frames_->Convert(texture);
-      const bool submitted = cached_gpu || QueueReadback(texture, cursor.already_embedded);
+      const bool submitted =
+          cached_bgra || cached_gpu || QueueReadback(texture, cursor.already_embedded);
       acquired_tex.Reset();
       desktop_resource.Reset();
       // All GPU reads of the acquired surface have been submitted. Release it
@@ -786,7 +835,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
         cached_frame_valid = false;
         return false;
       }
-      if (cached_gpu) {
+      if (cached_bgra || cached_gpu) {
         pending_readbacks_ = 0;  // This newer native frame supersedes queued CPU frames.
         cached_cpu.reset();
         publish(cursor, cursor.already_embedded, true);

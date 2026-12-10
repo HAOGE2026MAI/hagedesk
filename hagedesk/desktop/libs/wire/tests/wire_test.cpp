@@ -203,12 +203,65 @@ int main() {
                                                    "1.5.3-20260928");
   advertised.i.supports_cursor_image = true;
   advertised.i.uses_wayland_pointer = true;
-  ok &= Expect(parsed_host.from_json(advertised.to_json()) &&
+  advertised.i.supports_color_444 = true;
+  const auto advertised_json = advertised.to_json();
+  ok &= Expect(advertised_json.find("\"supports_color_444\":true") !=
+                   std::string::npos,
+               "host information should advertise supports_color_444 when enabled");
+  ok &= Expect(parsed_host.from_json(advertised_json) &&
                    std::string(parsed_host.i.app_version) == "1.5.3-20260928" &&
-                   parsed_host.i.supports_cursor_image && parsed_host.i.uses_wayland_pointer,
-               "host information should advertise both cursor images and the Wayland pointer");
+                   parsed_host.i.supports_cursor_image &&
+                   parsed_host.i.uses_wayland_pointer &&
+                   parsed_host.i.supports_color_444,
+               "host information should advertise cursor images, Wayland pointer, and 4:4:4 color");
   crossdesk::FreeRemoteAction(parsed_host);
   crossdesk::FreeRemoteAction(advertised);
+
+  // VideoSettings optional color_444 field: omitted when false, round-tripped when true,
+  // and safely defaulted to false for legacy peers.
+  {
+    crossdesk::RemoteAction vs_420{};
+    vs_420.type = crossdesk::ControlType::video_settings;
+    vs_420.vs = {2, 60, 2, 7, false, false};
+    const auto json_420 = vs_420.to_json();
+    ok &= Expect(json_420.find("color_444") == std::string::npos,
+                 "video_settings must omit color_444 when false for legacy compatibility");
+    crossdesk::RemoteAction parsed_vs{};
+    ok &= Expect(parsed_vs.from_json(json_420) &&
+                     parsed_vs.type == crossdesk::ControlType::video_settings &&
+                     parsed_vs.vs.quality == 2 &&
+                     parsed_vs.vs.frame_rate == 60 &&
+                     parsed_vs.vs.preference == 2 &&
+                     parsed_vs.vs.request_id == 7 &&
+                     !parsed_vs.vs.color_444,
+                 "video_settings 4:2:0 round trip failed");
+
+    crossdesk::RemoteAction vs_444{};
+    vs_444.type = crossdesk::ControlType::video_settings;
+    vs_444.vs = {2, 60, 1, 8, false, true};
+    const auto json_444 = vs_444.to_json();
+    ok &= Expect(json_444.find("\"color_444\":true") != std::string::npos,
+                 "video_settings must serialize color_444 when true");
+    ok &= Expect(parsed_vs.from_json(json_444) &&
+                     parsed_vs.vs.request_id == 8 &&
+                     parsed_vs.vs.color_444,
+                 "video_settings 4:4:4 round trip failed");
+
+    crossdesk::RemoteAction status_444{};
+    status_444.type = crossdesk::ControlType::video_settings_status;
+    status_444.vs = {2, 60, 1, 8, true, true};
+    const auto status_json = status_444.to_json();
+    ok &= Expect(parsed_vs.from_json(status_json) &&
+                     parsed_vs.type == crossdesk::ControlType::video_settings_status &&
+                     parsed_vs.vs.accepted &&
+                     parsed_vs.vs.color_444,
+                 "video_settings_status 4:4:4 round trip failed");
+
+    ok &= Expect(parsed_vs.from_json(
+                     R"({"type":12,"video_settings":{"quality":2,"frame_rate":60,"preference":2,"request_id":9,"accepted":true}})") &&
+                     parsed_vs.vs.accepted && !parsed_vs.vs.color_444,
+                 "legacy video_settings_status without color_444 must default to false");
+  }
 
   // A display model is optional: advertised only when known, so peers that
   // predate the field still read exactly the message they always did.

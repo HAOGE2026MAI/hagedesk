@@ -122,6 +122,7 @@ class ConnectionInterface {
                                   MiniRtcVideoDegradationPreference) {
     return -1;
   }
+  virtual int SetVideoColor444(bool) { return -1; }
   virtual int SendAudioFrame(const MiniRtcAudioFrame* audio_frame,
                              const char* stream_id) = 0;
   virtual int SendDataFrame(const char* data, size_t size,

@@ -310,4 +310,137 @@ ComPtr<DxgiNv12Frame> DxgiNv12Frames::Convert(ID3D11Texture2D* texture,
   return {};
 }
 
+ULONG DxgiBgraFrame::Release() {
+  const ULONG refs = --refs_;
+  if (!refs) delete this;
+  return refs;
+}
+
+bool DxgiBgraFrame::Init(ID3D11Device* device, UINT width, UINT height) {
+  D3D11_TEXTURE2D_DESC desc{};
+  desc.Width = width;
+  desc.Height = height;
+  desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  desc.ArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
+  desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+  desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+  ComPtr<IDXGIResource> dxgi;
+  HANDLE handle = nullptr;
+  if (FAILED(device->CreateTexture2D(&desc, nullptr, &texture_)) ||
+      FAILED(texture_.As(&key_)) || FAILED(texture_.As(&dxgi)) ||
+      FAILED(dxgi->GetSharedHandle(&handle)) || !handle)
+    return false;
+  frame_.struct_size = sizeof(frame_);
+  frame_.type = MiniRtcNativeVideoFrameD3D11Bgra;
+  frame_.width = width;
+  frame_.height = height;
+  frame_.payload.d3d11_bgra = {texture_.Get(), handle, nullptr};
+  frame_.owner = this;
+  frame_.retain = [](void* p) { static_cast<DxgiBgraFrame*>(p)->AddRef(); };
+  frame_.release = [](void* p) { static_cast<DxgiBgraFrame*>(p)->Release(); };
+  frame_.copy_to_nv12 = &Readback;
+  return true;
+}
+
+int DxgiBgraFrame::Readback(void* owner, uint8_t* destination, size_t size) {
+  auto& slot = *static_cast<DxgiBgraFrame*>(owner);
+  const UINT w = slot.frame_.width, h = slot.frame_.height;
+  const size_t pixels = static_cast<size_t>(w) * h;
+  if (!destination || size < pixels + pixels / 2) return -1;
+  std::lock_guard lock(slot.readback_mutex_);
+  ComPtr<ID3D11Device> device;
+  ComPtr<ID3D11DeviceContext> context;
+  slot.texture_->GetDevice(&device);
+  device->GetImmediateContext(&context);
+  if (!slot.staging_) {
+    D3D11_TEXTURE2D_DESC desc{};
+    slot.texture_->GetDesc(&desc);
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.BindFlags = desc.MiscFlags = 0;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (FAILED(device->CreateTexture2D(&desc, nullptr, &slot.staging_)))
+      return -1;
+  }
+  if (slot.key_->AcquireSync(0, 100) != S_OK) return -1;
+  context->CopyResource(slot.staging_.Get(), slot.texture_.Get());
+  if (FAILED(slot.key_->ReleaseSync(0))) return -1;
+  D3D11_MAPPED_SUBRESOURCE map{};
+  if (FAILED(context->Map(slot.staging_.Get(), 0, D3D11_MAP_READ, 0, &map)))
+    return -1;
+  const auto* bgra = static_cast<const uint8_t*>(map.pData);
+  const int result = libyuv::ARGBToNV12(
+      bgra, static_cast<int>(map.RowPitch), destination, static_cast<int>(w),
+      destination + pixels, static_cast<int>(w), static_cast<int>(w),
+      static_cast<int>(h));
+  context->Unmap(slot.staging_.Get(), 0);
+  return result;
+}
+
+std::unique_ptr<DxgiBgraFrames> DxgiBgraFrames::CreateForCapture(
+    ID3D11Device* device, UINT vendor_id) {
+#if USE_CUDA
+  if (vendor_id == 0x10DE && device)
+    return std::make_unique<DxgiBgraFrames>(device);
+#else
+  (void)device;
+  (void)vendor_id;
+#endif
+  return nullptr;
+}
+
+bool DxgiBgraFrames::Init(const D3D11_TEXTURE2D_DESC& desc) {
+  device_->GetImmediateContext(&context_);
+  ComPtr<ID3D10Multithread> multithread;
+  if (FAILED(context_.As(&multithread))) return false;
+  multithread->SetMultithreadProtected(TRUE);
+  auto source_desc = desc;
+  source_desc.Usage = D3D11_USAGE_DEFAULT;
+  source_desc.CPUAccessFlags = source_desc.MiscFlags = 0;
+  source_desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+  if (FAILED(device_->CreateTexture2D(&source_desc, nullptr, &source_)))
+    return false;
+  source_width_ = desc.Width;
+  source_height_ = desc.Height;
+  return true;
+}
+
+ComPtr<DxgiBgraFrame> DxgiBgraFrames::Convert(ID3D11Texture2D* desktop) {
+  if (disabled_ || !desktop) return {};
+  D3D11_TEXTURE2D_DESC desc{};
+  desktop->GetDesc(&desc);
+  if (desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM ||
+      ((desc.Width | desc.Height) & 1))
+    return {};
+  if (source_ &&
+      (source_width_ != desc.Width || source_height_ != desc.Height))
+    *this = DxgiBgraFrames(device_.Get());
+  if (!source_ && !Init(desc)) {
+    disabled_ = true;
+    LOG_WARN("DXGI: shared BGRA output init failed; falling back to NV12");
+    return {};
+  }
+  for (auto& slot : slots_) {
+    if (!slot) {
+      slot.Attach(new DxgiBgraFrame);
+      if (!slot->Init(device_.Get(), desc.Width, desc.Height)) {
+        disabled_ = true;
+        LOG_WARN("DXGI: shared BGRA slot unavailable; falling back to NV12");
+        return {};
+      }
+    }
+    if (slot->refs_.load() != 1 || slot->key_->AcquireSync(0, 0) != S_OK)
+      continue;
+    if (desktop != source_.Get()) {
+      context_->CopyResource(source_.Get(), desktop);
+    }
+    context_->CopyResource(slot->texture_.Get(), source_.Get());
+    if (FAILED(slot->key_->ReleaseSync(0))) {
+      disabled_ = true;
+      return {};
+    }
+    return slot;
+  }
+  return {};
+}
+
 }  // namespace crossdesk

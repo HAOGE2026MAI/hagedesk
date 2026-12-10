@@ -614,19 +614,49 @@ void PeerEventHandler::OnReceiveDataBuffer(
         !runtime->IsAuthorizedController(remote_id))
       return;
     const auto& settings = remote_action.vs;
-    remote_action.vs.accepted =
+    const bool base_accepted =
         (settings.frame_rate <= 60 || ScreenCapturer::kSupportsHighFrameRate) &&
         MiniRtcUpdateVideoSettings(
             bound_peer, wire_id.data(), wire_id.size(),
             static_cast<MiniRtcVideoQuality>(settings.quality), settings.frame_rate,
             static_cast<MiniRtcVideoDegradationPreference>(settings.preference)) == 0;
-    if (remote_action.vs.accepted)
+    bool actual_color_444 = false;
+    bool color_444_ok = true;
+    if (base_accepted) {
       runtime->preview_subscriptions_.SetVideoFrameRate(remote_id, settings.frame_rate);
+      bool prev_color_444 = false;
+      {
+        std::unique_lock lock(runtime->connection_status_mutex_);
+        prev_color_444 = runtime->color_444_controllers_.count(remote_id) > 0;
+        if (settings.color_444) {
+          runtime->color_444_controllers_.insert(remote_id);
+        } else {
+          runtime->color_444_controllers_.erase(remote_id);
+        }
+        runtime->devices_.SetPreferBgraNative(
+            !runtime->color_444_controllers_.empty());
+      }
+      if (settings.color_444 || prev_color_444) {
+        if (MiniRtcSetVideoColor444(bound_peer, wire_id.data(), wire_id.size(),
+                                    settings.color_444) == 0) {
+          actual_color_444 = settings.color_444;
+        } else if (settings.color_444) {
+          color_444_ok = false;
+          actual_color_444 = false;
+          std::unique_lock lock(runtime->connection_status_mutex_);
+          runtime->color_444_controllers_.erase(remote_id);
+          runtime->devices_.SetPreferBgraNative(
+              !runtime->color_444_controllers_.empty());
+        }
+      }
+    }
+    remote_action.vs.color_444 = actual_color_444;
+    remote_action.vs.accepted = base_accepted && color_444_ok;
     LOG_INFO(
         "Video settings: source={} request={} quality={} fps={} preference={} "
-        "accepted={}",
+        "color_444={} accepted={}",
         source_id, settings.request_id, settings.quality, settings.frame_rate,
-        settings.preference, remote_action.vs.accepted);
+        settings.preference, remote_action.vs.color_444, remote_action.vs.accepted);
     remote_action.type = ControlType::video_settings_status;
     const auto message = remote_action.to_json();
     PeerSendReliableDataFrameToPeer(bound_peer, message.data(), message.size(),
@@ -824,6 +854,16 @@ void PeerEventHandler::OnReceiveDataBuffer(
         props->preview_bandwidth_supported_ = remote_action.i.supports_deskhub_bandwidth;
         props->video_settings_supported_ =
             remote_action.i.supports_video_settings;
+        const bool hevc_preferred =
+            runtime->config_center_->GetVideoEncodeFormat() ==
+            ConfigCenter::VIDEO_ENCODE_FORMAT::H265;
+        props->color_444_supported_ =
+            remote_action.i.supports_color_444 &&
+            MiniRtcSupportsHevc444Decode() && hevc_preferred;
+        if (!props->color_444_supported_) {
+          props->video_settings_.color_444 = false;
+          props->applied_video_settings_.color_444 = false;
+        }
         if (first_advertisement && props->video_settings_supported_) {
           RemoteAction settings{};
           settings.type = ControlType::video_settings;

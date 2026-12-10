@@ -190,6 +190,37 @@ bool CheckIsCudaEncodeSupported(VideoCodecType codec) {
   return false;
 }
 
+bool CheckIsCudaHevc444EncodeSupported() {
+  static const bool supported = []() {
+    if (!CheckIsCudaEncodeSupported()) return false;
+    CUdevice device;
+    CUcontext context;
+    if (cuDeviceGet_ld(&device, 0) != CUDA_SUCCESS ||
+        cuCtxCreate_ld(&context, 0, device) != CUDA_SUCCESS) {
+      return false;
+    }
+    bool available = false;
+    try {
+      NvEncoderCuda encoder(context, 1920, 1080, NV_ENC_BUFFER_FORMAT_ARGB, 0);
+      available =
+          encoder.SupportsCodec(NV_ENC_CODEC_HEVC_GUID,
+                                NV_ENC_BUFFER_FORMAT_ARGB) &&
+          encoder.GetCapabilityValue(NV_ENC_CODEC_HEVC_GUID,
+                                     NV_ENC_CAPS_SUPPORT_YUV444_ENCODE) != 0 &&
+          encoder.GetCapabilityValue(NV_ENC_CODEC_HEVC_GUID,
+                                     NV_ENC_CAPS_WIDTH_MAX) >= 1920 &&
+          encoder.GetCapabilityValue(NV_ENC_CODEC_HEVC_GUID,
+                                     NV_ENC_CAPS_HEIGHT_MAX) >= 1080;
+    } catch (const std::exception& error) {
+      LOG_WARN("NVENC HEVC 4:4:4 capability query failed: {}", error.what());
+    }
+    cuCtxDestroy_ld(context);
+    LOG_INFO("NVENC HEVC 4:4:4 encode support: {}", available ? "yes" : "no");
+    return available;
+  }();
+  return supported;
+}
+
 bool CheckIsCudaDecodeSupported(cudaVideoCodec codec) {
   if (codec != cudaVideoCodec_H264 && codec != cudaVideoCodec_HEVC &&
       codec != cudaVideoCodec_AV1) return false;
@@ -247,6 +278,55 @@ bool CheckIsCudaDecodeSupported(cudaVideoCodec codec) {
                   (codec != cudaVideoCodec_AV1 ||
                    (caps.nOutputFormatMask & (1U << cudaVideoSurfaceFormat_NV12))) &&
                   pop_result == CUDA_SUCCESS && destroy_result == CUDA_SUCCESS;
+  return cached_result.value();
+}
+
+bool CheckIsCudaHevc444DecodeSupported() {
+  static std::optional<bool> cached_result;
+  static std::mutex mtx_decoder_444;
+
+  std::lock_guard<std::mutex> lock(mtx_decoder_444);
+  if (cached_result.has_value()) {
+    return cached_result.value();
+  }
+
+  if (LoadNvDecodeApi() != 0 || !CudaInitializer::Init()) {
+    cached_result = false;
+    return false;
+  }
+
+  int deviceCount = 0;
+  if (cuDeviceGetCount_ld(&deviceCount) != CUDA_SUCCESS || deviceCount == 0) {
+    cached_result = false;
+    return false;
+  }
+
+  CUdevice cuDevice;
+  if (cuDeviceGet_ld(&cuDevice, 0) != CUDA_SUCCESS) {
+    cached_result = false;
+    return false;
+  }
+
+  CUcontext context = nullptr;
+  if (cuCtxCreate_ld(&context, 0, cuDevice) != CUDA_SUCCESS) {
+    cached_result = false;
+    return false;
+  }
+
+  CUVIDDECODECAPS caps{};
+  caps.eCodecType = cudaVideoCodec_HEVC;
+  caps.eChromaFormat = cudaVideoChromaFormat_444;
+  caps.nBitDepthMinus8 = 0;
+  const CUresult capability_result = cuvidGetDecoderCaps_ld(&caps);
+  CUcontext popped = nullptr;
+  const CUresult pop_result = cuCtxPopCurrent_ld(&popped);
+  const CUresult destroy_result = cuCtxDestroy_ld(context);
+  cached_result =
+      capability_result == CUDA_SUCCESS && caps.bIsSupported &&
+      (caps.nOutputFormatMask & (1U << cudaVideoSurfaceFormat_YUV444)) != 0 &&
+      pop_result == CUDA_SUCCESS && destroy_result == CUDA_SUCCESS;
+  LOG_INFO("NVDEC HEVC 4:4:4 decode support: {}",
+           cached_result.value() ? "yes" : "no");
   return cached_result.value();
 }
 }  // namespace minirtc

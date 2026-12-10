@@ -94,5 +94,41 @@ class DxgiNv12Frames {
   bool disabled_ = false;
 };
 
+class DxgiBgraFrame {
+ public:
+  ULONG AddRef() { return ++refs_; }
+  ULONG Release();
+  const MiniRtcNativeVideoFrame* Descriptor() const { return &frame_; }
+
+ private:
+  friend class DxgiBgraFrames;
+  bool Init(ID3D11Device* device, UINT width, UINT height);
+  static int Readback(void* owner, uint8_t* destination, size_t size);
+
+  std::atomic<ULONG> refs_{1};
+  MiniRtcNativeVideoFrame frame_{};
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> texture_, staging_;
+  Microsoft::WRL::ComPtr<IDXGIKeyedMutex> key_;
+  std::mutex readback_mutex_;
+};
+
+class DxgiBgraFrames {
+ public:
+  explicit DxgiBgraFrames(ID3D11Device* device) : device_(device) {}
+  static std::unique_ptr<DxgiBgraFrames> CreateForCapture(
+      ID3D11Device* device, UINT vendor_id);
+  Microsoft::WRL::ComPtr<DxgiBgraFrame> Convert(ID3D11Texture2D* desktop);
+  ID3D11Texture2D* CleanDesktop() const { return source_.Get(); }
+
+ private:
+  bool Init(const D3D11_TEXTURE2D_DESC& desc);
+  UINT source_width_ = 0, source_height_ = 0;
+  Microsoft::WRL::ComPtr<ID3D11Device> device_;
+  Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> source_;
+  std::array<Microsoft::WRL::ComPtr<DxgiBgraFrame>, 3> slots_;
+  bool disabled_ = false;
+};
+
 }  // namespace crossdesk
 #endif

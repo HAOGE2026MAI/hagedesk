@@ -144,6 +144,7 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_file_clipboard = false;
   info.file_clipboard_version = 0;
   info.supports_cursor_image = false;
+  info.supports_color_444 = false;
 }
 
 void CopyHostName(HostInfo& info, const std::string& host_name) {
@@ -406,6 +407,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
                                   {"preference", action.vs.preference},
                                   {"request_id", action.vs.request_id},
                                   {"accepted", action.vs.accepted}};
+      if (action.vs.color_444) object["video_settings"]["color_444"] = true;
       break;
     case ControlType::audio_capture:
       object["audio_capture"] = action.a;
@@ -489,6 +491,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_cursor_image", action.i.supports_cursor_image}};
       if (action.i.uses_wayland_pointer) object["host_info"]["uses_wayland_pointer"] = true;
       if (action.i.wayland_share_ended) object["host_info"]["wayland_share_ended"] = true;
+      if (action.i.supports_color_444) object["host_info"]["supports_color_444"] = true;
       if (!action.display_resolutions.empty())
         object["host_info"]["display_resolutions"] =
             DisplayResolutionsJson(action.display_resolutions);
@@ -720,6 +723,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
           return false;
         output.vs.request_id = request_id.get<uint32_t>();
         output.vs.accepted = settings.value("accepted", false);
+        output.vs.color_444 = settings.value("color_444", false);
         break;
       }
       case ControlType::audio_capture:
@@ -866,6 +870,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
             host_info_object.value("supports_file_clipboard", false);
         output.i.file_clipboard_version = host_info_object.value("file_clipboard_version", 0);
         output.i.supports_cursor_image = host_info_object.value("supports_cursor_image", false);
+        output.i.supports_color_444 = host_info_object.value("supports_color_444", false);
         const std::string host_name =
             host_info_object.at("host_name").get<std::string>();
         CopyHostName(output.i, host_name);

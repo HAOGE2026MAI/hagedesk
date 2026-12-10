@@ -47,6 +47,7 @@ class VideoEncoderFactory {
 #endif
 
   static bool CheckIsHardwareAccelerationSupported(VideoCodecType codec_type);
+  static bool CheckIsHevc444EncodeSupported();
 
  private:
 #ifdef _WIN32

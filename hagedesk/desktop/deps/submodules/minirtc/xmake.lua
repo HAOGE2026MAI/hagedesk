@@ -496,4 +496,4 @@ target("direct_bwe_recovery_test")
               "src/common/api/units/data_size.cc",
               "src/common/api/units/time_delta.cc",
               "src/common/api/units/timestamp.cc")
-    add_includedirs("src/common", "src/qos", "src/api")
+    add_includedirs("src/common", "src/qos", "src/api", "src/media/resolution_adapter")

@@ -7,6 +7,23 @@
 
 ---
 
+## [v1.2.5] - 2026-12-10
+
+### 彻底修复普通 4:2:0 模式画面发糊 + 新增「无损色彩 4:4:4」端到端 GPU 零拷贝模式与 FidelityFX CAS 锐化
+- **彻底解决普通 4:2:0 模式下文字发糊的四大根本原因（编码器、动态残影、缩放与解码后处理全链路升级）**：
+  - **升级桌面默认编码管线至 NVENC 两遍码率控制 + 空间/时间自适应量化 + Preset P3**：`ConfigCenter` 将桌面实时单遍模式（`desktop_realtime_rate_control`）默认值改为 `false`（附带一次性平滑迁移 `desktop_hq_rc_migrated_v1`，保留用户手动修改），使 `NvidiaVideoEncoder` 在 ≤1600p 桌面默认启用 **`NV_ENC_PRESET_P3` + `NV_ENC_TWO_PASS_QUARTER_RESOLUTION` + Spatial AQ（强度 8）+ Temporal AQ + `minQP=10/12/14`**；RTX 2060 实测将 1440p 高密文本静态收敛后 PSNR 提升 `+1.7 dB` 且动态突发体积收敛 ~30%。
+  - **静止画面自动画质精修（Static-Settle Quality Refinement IDR）**：在 `VideoAdaptationPolicy` 与 `IceTransportController` 新增直连 P2P 静止精修机制——当窗口滚动、切换或突发动态留下高 QP（≥28）模糊参考块、画面恢复静止并持续 `450 ms` 且直连链路健康（≥3 Mbps、Pacer 队列 ≤20 ms、3s 冷却）时自动触发一帧干净 IDR 消除残留糊块（严格隔离 TURN 中继不增额外突发）。
+  - **新增 AMD FidelityFX CAS（对比度自适应锐化）5 抽头 GPU 着色器与「画面锐化」实时三档切换**：在 `OpenGlVideoRenderer` 最终 RGB 显示阶段内建 5-tap CAS（避免非锐化掩模的文字白边/振铃伪影），按 1:1 像素对齐 / 跨屏下采样及 4:2:0 / 4:4:4 智能自适应强度，并在远控画质设置菜单提供 **`画面锐化`（`关闭` | `适中`（默认）| `锐利`）** 即时生效并持久化。
+- **新增「无损色彩 4:4:4」端到端全硬件零拷贝模式（支持会话中热切换与无感回退）**：
+  - **被控端全零拷贝 BGRA 采集**：新增 `DxgiBgraFrames` 3 槽 DXGI 共享键控互斥环缓冲，直接向 MiniRTC 输出 `MiniRtcNativeVideoFrameD3D11Bgra`（无需降采样 NV12）；在静止桌面下切换 `4:2:0 ↔ 4:4:4` 时可即时从缓存表面转换输出，不黑屏不等待桌面重绘。
+  - **MiniRTC 全硬件 H.265 4:4:4 编解码与热切换**：`NvEncoderD3D11` 扩展支持 `NV_ENC_BUFFER_FORMAT_ARGB` + `NV_ENC_HEVC_PROFILE_FREXT_GUID`（`chromaFormatIDC=3` + BT.601 Limited VUI）；`NvDecoder` 支持 `cudaVideoChromaFormat_444` 解码输出 `MiniRtcNativeVideoFrameCudaYuv444`（3 平面全分辨率 Y/U/V）及色度格式变更时动态重建硬件解码器；新增 `MiniRtcSetVideoColor444`、`MiniRtcSupportsHevc444Encode`、`MiniRtcSupportsHevc444Decode` API。
+  - **控制端 3 平面 CUDA-OpenGL 零拷贝渲染**：`CudaOpenGlInterop` 与 `OpenGlVideoRenderer` 支持 3 平面全分辨率 YUV 4:4:4 异步上传、同分辨率 `GL_R8/GL_RG8` 动态重建及 Lanczos-2 下采样；RTX 2060 实测 1440p ClearType 彩色小字在 10 Mbps 下 PSNR 达 **`40.17 dB`（较 4:2:0 提升 `+15.5 dB`）**、彩色细字彩边降至 **`0.00%`**，会话中 `4:2:0 ↔ 4:4:4` 热切换仅 ~240 ms 且 0% 丢包。
+  - **向下兼容协议与远控设置 UI**：`HostInfo::supports_color_444` 与 `VideoSettings::color_444` 仅在开启时序列化（100% 兼容旧版客户端）；远控工具栏画质设置新增 **`色彩模式`（`标准 4:2:0` | `无损 4:4:4`）**，两端均支持 H.265 4:4:4 硬编硬解时可用，否则自动灰显并安全回退 `4:2:0`；同步修复画质设置弹窗在暗色主题下未选中按钮的文字对比度。
+- **修复 NVDEC 显示区域微调导致的潜在堆越界（`0xc0000374`）**：
+  - 修复 `NvDecoder::ReconfigureDecoder` 在编码宏块网格不变但显示裁剪区域微增（例如自适应分辨率从 `640×358` 升至 `640×360`，二者均位于 `640×368` 宏块内）时未回收旧尺寸输出缓冲池导致 `HandlePictureDisplay` 写越界的问题。
+
+---
+
 ## [v1.2.4] - 2026-12-10
 
 ### 根治远程画面模糊与「一块青一块红」色块（启用 Direct NVENC/NVDEC H.265、BT.601 VUI、中继转直连刷 IDR 与 H.264 MaxQP 保护）+ 主界面侧边栏与检查更新/关于布局优化

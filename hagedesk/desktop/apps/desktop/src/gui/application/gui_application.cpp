@@ -3277,13 +3277,14 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     RemoteAction action{};
     action.type = ControlType::video_settings;
     if (frame_rate_index < 0 || frame_rate_index >= int(kVideoFrameRates.size())) return;
-    action.vs = {quality, kVideoFrameRates[frame_rate_index], preference};
+    action.vs = {quality, kVideoFrameRates[frame_rate_index], preference, 0, false, false};
     if (!ValidVideoSettings(action.vs) ||
         (action.vs.frame_rate > 60 && !props->high_frame_rate_supported_))
       return;
     {
       std::lock_guard lock(props->video_settings_mutex_);
       if (!props->video_settings_supported_) return;
+      action.vs.color_444 = props->video_settings_.color_444;
       action.vs.request_id = props->video_settings_.request_id + 1;
       const auto message = action.to_json();
       if (MiniRtcSendReliableDataFrame(props->peer_, message.data(), message.size(),
@@ -3296,6 +3297,46 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     }
     config_center_->SetControllerVideoPreference(
         action.vs.quality, action.vs.frame_rate, action.vs.preference);
+  });
+  stream->on_change_color_444([this, &view](bool enabled) {
+    const auto& props = view.session;
+    if (!props->peer_ ||
+        props->connection_status_.load() != MiniRtcConnectionStatus::MiniRtcConnectionConnected)
+      return;
+    RemoteAction action{};
+    action.type = ControlType::video_settings;
+    {
+      std::lock_guard lock(props->video_settings_mutex_);
+      if (!props->video_settings_supported_) return;
+      if (enabled && !props->color_444_supported_) return;
+      action.vs = props->video_settings_;
+      action.vs.color_444 = enabled;
+      action.vs.accepted = false;
+      action.vs.request_id = props->video_settings_.request_id + 1;
+      const auto message = action.to_json();
+      if (MiniRtcSendReliableDataFrame(props->peer_, message.data(), message.size(),
+                                       props->control_data_label_.c_str()) != 0)
+        return;
+      props->video_settings_ = action.vs;
+      props->video_settings_pending_ = true;
+      props->video_settings_failed_ = false;
+      props->video_settings_request_tick_ = SDL_GetTicks();
+    }
+    config_center_->SetControllerColor444(enabled);
+  });
+  stream->on_change_video_sharpening([this, &view](int level) {
+    const int clamped = std::clamp(level, 0, 2);
+    config_center_->SetVideoSharpeningLevel(clamped);
+    if (ui_) {
+      for (auto& [_, sv] : ui_->streams) {
+        if (sv.renderer) sv.renderer->SetSharpeningLevel(clamped);
+        sv.window->set_video_sharpening_index(clamped);
+        sv.window->window().request_redraw();
+      }
+    }
+    if (view.renderer) view.renderer->SetSharpeningLevel(clamped);
+    view.window->set_video_sharpening_index(clamped);
+    view.window->window().request_redraw();
   });
   stream->on_change_remote_resolution([this, &view](int index) {
     const auto& props = view.session;
@@ -5285,6 +5326,9 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
     NotifyVideoFrameReady(*view.session);
   });
   view.session->SetVideoRenderer(view.renderer);
+  if (view.renderer) {
+    view.renderer->SetSharpeningLevel(config_center_->GetVideoSharpeningLevel());
+  }
   if (stream->get_custom_titlebar()) view.normal_size.height += kWaylandTitlebarLogicalHeight;
   if (auto saved = config_center_->GetStreamWindowSize(view.session->device_preference_key_))
     view.normal_size = *saved;
@@ -5973,6 +6017,9 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     stream->set_frame_rate_index(int(std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(),
         props->video_settings_.frame_rate) - kVideoFrameRates.begin()));
     stream->set_adaptation_policy_index(props->video_settings_.preference);
+    stream->set_color_444_supported(props->color_444_supported_);
+    stream->set_color_mode_index(props->video_settings_.color_444 ? 1 : 0);
+    stream->set_video_sharpening_index(config_center_->GetVideoSharpeningLevel());
   }
   view.ObserveWindowState();
   stream->set_stats_visible(props->net_traffic_stats_button_pressed_);

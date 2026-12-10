@@ -251,13 +251,21 @@ int NvDecoder::HandleVideoSequence(CUVIDEOFORMAT *pVideoFormat) {
   if (m_hDecoder) {
     const bool isH264OrHevc = pVideoFormat->codec == cudaVideoCodec_H264 ||
                               pVideoFormat->codec == cudaVideoCodec_HEVC;
-    if (!isH264OrHevc || (pVideoFormat->coded_width <= m_nMaxWidth &&
-                          pVideoFormat->coded_height <= m_nMaxHeight))
+    const bool sameFormat =
+        pVideoFormat->chroma_format == m_videoFormat.chroma_format &&
+        pVideoFormat->bit_depth_luma_minus8 ==
+            m_videoFormat.bit_depth_luma_minus8 &&
+        pVideoFormat->bit_depth_chroma_minus8 ==
+            m_videoFormat.bit_depth_chroma_minus8;
+    if (!isH264OrHevc ||
+        (sameFormat && pVideoFormat->coded_width <= m_nMaxWidth &&
+         pVideoFormat->coded_height <= m_nMaxHeight))
       return ReconfigureDecoder(pVideoFormat);
 
-    // The sequence fits this GPU but exceeds the session's allocation.
-    // Keep the parser on this keyframe and retire the old output pool;
-    // retained native frames are freed by UnlockFrame on their last release.
+    // The sequence fits this GPU but exceeds the session's allocation or
+    // changed chroma format (e.g. 4:2:0 <-> 4:4:4). Keep the parser on this
+    // keyframe and retire the old output pool; retained native frames are freed
+    // by UnlockFrame on their last release.
     setReconfigParams(nullptr, nullptr);
     m_bReconfigExternal = false;
     CUDA_DRVAPI_CALL(cuCtxPushCurrent_ld(m_cuContext));
@@ -265,8 +273,10 @@ int NvDecoder::HandleVideoSequence(CUVIDEOFORMAT *pVideoFormat) {
     CUDA_DRVAPI_CALL(cuCtxPopCurrent_ld(nullptr));
     NVDEC_API_CALL(destroyResult);
     m_hDecoder = nullptr;
-    m_nMaxWidth = pVideoFormat->coded_width;
-    m_nMaxHeight = pVideoFormat->coded_height;
+    if (pVideoFormat->coded_width > m_nMaxWidth)
+      m_nMaxWidth = pVideoFormat->coded_width;
+    if (pVideoFormat->coded_height > m_nMaxHeight)
+      m_nMaxHeight = pVideoFormat->coded_height;
   }
 
   // eCodec has been set in the constructor (for parser). Here it's set again
@@ -278,7 +288,7 @@ int NvDecoder::HandleVideoSequence(CUVIDEOFORMAT *pVideoFormat) {
 
   // Set the output surface format same as chroma format
   if (m_eChromaFormat == cudaVideoChromaFormat_420 ||
-      cudaVideoChromaFormat_Monochrome)
+      m_eChromaFormat == cudaVideoChromaFormat_Monochrome)
     m_eOutputFormat = pVideoFormat->bit_depth_luma_minus8
                           ? cudaVideoSurfaceFormat_P016
                           : cudaVideoSurfaceFormat_NV12;
@@ -452,6 +462,13 @@ int NvDecoder::ReconfigureDecoder(CUVIDEOFORMAT *pVideoFormat) {
     // changed, then need to update width/height for correct output without
     // cropping. Example : 1920x1080 vs 1920x1088
     if (bDisplayRectChange) {
+      // Output pool buffers are sized to m_nWidth x (m_nLumaHeight + chroma).
+      // Retire them before changing the display aperture (e.g. 640x358 -> 640x360
+      // inside the same 640x368 coded macroblock grid) so HandlePictureDisplay
+      // never writes past the allocated buffer end.
+      setReconfigParams(nullptr, nullptr);
+      m_bReconfigExternal = false;
+      m_videoFormat = *pVideoFormat;
       m_nWidth =
           pVideoFormat->display_area.right - pVideoFormat->display_area.left;
       m_nLumaHeight =
@@ -459,6 +476,10 @@ int NvDecoder::ReconfigureDecoder(CUVIDEOFORMAT *pVideoFormat) {
       m_nChromaHeight =
           (int)ceil(m_nLumaHeight * GetChromaHeightFactor(m_eOutputFormat));
       m_nNumChromaPlanes = GetChromaPlaneCount(m_eOutputFormat);
+      m_displayRect.l = pVideoFormat->display_area.left;
+      m_displayRect.t = pVideoFormat->display_area.top;
+      m_displayRect.r = pVideoFormat->display_area.right;
+      m_displayRect.b = pVideoFormat->display_area.bottom;
     }
 
     // no need for reconfigureDecoder(). Just return

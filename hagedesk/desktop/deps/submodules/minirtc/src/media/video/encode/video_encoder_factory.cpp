@@ -179,6 +179,14 @@ std::pair<std::shared_ptr<MediaCodec>, bool> VideoEncoderFactory::CreateWindowsC
 
 std::unique_ptr<MediaCodec> VideoEncoderFactory::CreateWindowsDefaultEncoder(
     std::shared_ptr<SystemClock> clock, const MediaCodecConfig& config, VideoCodecType codec_type) {
+  if (config.color_444) {
+#if MINIRTC_HAS_CUDA_ENCODER
+    if (codec_type == VideoCodecType::H265 && CheckIsCudaHevc444EncodeSupported()) {
+      return TryInitEncoder(std::make_unique<NvidiaVideoEncoder>(clock, codec_type), config);
+    }
+#endif
+    return nullptr;
+  }
 #if MINIRTC_HAS_CUDA_ENCODER
   if (CheckIsCudaEncodeSupported(codec_type)) {
     if (auto encoder = TryInitEncoder(std::make_unique<NvidiaVideoEncoder>(clock, codec_type), config))
@@ -250,6 +258,14 @@ bool VideoEncoderFactory::CheckIsHardwareAccelerationSupported(
   return false;
 #endif
 #endif
+#endif
+}
+
+bool VideoEncoderFactory::CheckIsHevc444EncodeSupported() {
+#if MINIRTC_HAS_CUDA_ENCODER
+  return CheckIsCudaHevc444EncodeSupported();
+#else
+  return false;
 #endif
 }
 }  // namespace minirtc

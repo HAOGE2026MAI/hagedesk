@@ -272,6 +272,9 @@ void GuiRuntime::HandleServerControllerDisconnected(
     controller_connection_epochs_.erase(remote_id);
     controller_display_windows_.erase(remote_id);
     cursor_image_controllers_.erase(remote_id);
+    if (color_444_controllers_.erase(remote_id) > 0) {
+      devices_.SetPreferBgraNative(!color_444_controllers_.empty());
+    }
     incoming_controllers_changed_ = true;
     preview_subscriptions_.Remove(remote_id);
     const bool unexpected_drop =
@@ -848,6 +851,8 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
           props->video_settings_.frame_rate = config_center_->GetControllerVideoFrameRate();
           props->video_settings_.preference =
               config_center_->GetControllerVideoDegradationPreference();
+          props->video_settings_.color_444 =
+              config_center_->IsControllerColor444Enabled();
         }
         props->device_preference_key_ = nlohmann::json::array({"signal",
             config_center_->GetSignalServerHost(), config_center_->GetSignalServerPort(),

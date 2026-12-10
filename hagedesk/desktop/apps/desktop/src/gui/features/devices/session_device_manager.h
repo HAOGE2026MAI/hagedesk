@@ -132,6 +132,9 @@ public:
   void RequestVideoRefresh() {
     capture_restart_pending_.store(true, std::memory_order_relaxed);
   }
+  void SetPreferBgraNative(bool enabled) {
+    prefer_bgra_native_.store(enabled, std::memory_order_relaxed);
+  }
   InputOutcome ResetToInitialDisplay();
 
   // Snapshot of the capture displays. The UI thread refreshes the list every
@@ -211,6 +214,7 @@ private:
   std::atomic<bool> capture_restart_pending_{true};
   bool last_frame_from_secure_desktop_ = false;
   std::atomic<int> capture_frame_rate_{60};
+  std::atomic<bool> prefer_bgra_native_{false};
   std::chrono::steady_clock::time_point next_frame_deadline_{};
   std::chrono::steady_clock::time_point next_capture_start_retry_{};
   std::mutex capture_metrics_mutex_;

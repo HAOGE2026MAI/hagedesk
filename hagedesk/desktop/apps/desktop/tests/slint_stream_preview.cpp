@@ -142,6 +142,41 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
   stream->set_title_stats_open(true);
   screen.Settle();
   WritePpm(screen, prefix + "-6-network-popup.ppm");
+
+  // Render Video Settings popup with 4:4:4 Lossless Color & FidelityFX CAS sharpening.
+  stream->set_title_stats_open(false);
+  auto& ss = stream->global<crossdesk::ui::StreamStrings>();
+  ss.set_video_quality("画质");
+  ss.set_quality_low("低");
+  ss.set_quality_medium("中");
+  ss.set_quality_high("高");
+  ss.set_frame_rate("帧率");
+  ss.set_adaptation_policy("适应策略");
+  ss.set_priority_frame_rate("流畅优先");
+  ss.set_priority_quality("画质优先");
+  ss.set_priority_balanced("均衡");
+  ss.set_color_mode("色彩模式");
+  ss.set_color_mode_420("标准 4:2:0");
+  ss.set_color_mode_444("无损 4:4:4");
+  ss.set_color_mode_444_hint("需要两端均支持 H.265 4:4:4 硬件编解码");
+  ss.set_video_sharpening("画面锐化");
+  ss.set_sharpening_off("关闭");
+  ss.set_sharpening_medium("适中");
+  ss.set_sharpening_strong("锐利");
+  ss.set_mouse_sensitivity("鼠标灵敏度");
+  ss.set_wheel_sensitivity("滚轮灵敏度");
+  stream->set_video_settings_enabled(true);
+  stream->set_color_444_supported(true);
+  stream->set_color_mode_index(1);
+  stream->set_video_sharpening_index(1);
+  stream->set_video_quality_index(2);
+  stream->set_frame_rate_index(2);
+  stream->set_adaptation_policy_index(2);
+  screen.Click(19, top + 19);
+  screen.Settle();
+  stream->set_video_menu_open(true);
+  screen.Settle();
+  WritePpm(screen, prefix + "-7-video-settings.ppm");
 }
 
 void RenderMainWorkspace(RenderTestPlatform& platform,

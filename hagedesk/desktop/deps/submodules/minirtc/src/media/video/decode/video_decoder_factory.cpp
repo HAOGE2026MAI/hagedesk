@@ -230,4 +230,12 @@ bool VideoDecoderFactory::CheckIsHardwareAccelerationSupported(
 #endif
 }
 
+bool VideoDecoderFactory::CheckIsHevc444DecodeSupported() {
+#if MINIRTC_HAS_CUDA_DECODER
+  return CheckIsCudaHevc444DecodeSupported();
+#else
+  return false;
+#endif
+}
+
 }  // namespace minirtc

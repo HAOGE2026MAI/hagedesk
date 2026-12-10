@@ -180,6 +180,8 @@ int SessionDeviceManager::InitializeScreenCapturer() {
         static_cast<ScreenCapturer *>(screen_capturer_factory_->Create());
   }
   screen_capturer_->SetPrivacyController(&owner_.privacy_);
+  screen_capturer_->SetPreferBgraNative(
+      prefer_bgra_native_.load(std::memory_order_relaxed));
 #ifdef _WIN32
   if (auto windows = dynamic_cast<ScreenCapturerWin*>(screen_capturer_)) {
     windows->EnableWebCursorFrames();
@@ -891,6 +893,12 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
   if (screen_capturer_ && capture_needed) {
     capture_frame_rate_.store(capture_rate, std::memory_order_relaxed);
     screen_capturer_->SetCaptureFrameRate(capture_rate);
+    screen_capturer_->SetPreferBgraNative(
+        prefer_bgra_native_.load(std::memory_order_relaxed));
+  }
+  const bool want_bgra = prefer_bgra_native_.load(std::memory_order_relaxed);
+  for (auto& [slot, capture] : display_captures_) {
+    if (capture.capturer) capture.capturer->SetPreferBgraNative(want_bgra);
   }
   if (capture_needed && allow_capture_start && !owner_.screen_capturer_is_started_) {
     const auto now = std::chrono::steady_clock::now();

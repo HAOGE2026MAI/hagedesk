@@ -226,6 +226,10 @@ enum MiniRtcNativeVideoFrameType : uint32_t {
   MiniRtcNativeVideoFrameD3D11Nv12 = 5,
   /// Decoded NV12 texture on the decoder device (Windows output).
   MiniRtcNativeVideoFrameD3D11DecodedNv12 = 6,
+  /// Immutable D3D11 BGRA texture with a DXGI shared handle (Windows 4:4:4 input).
+  MiniRtcNativeVideoFrameD3D11Bgra = 7,
+  /// CUDA device-memory planar 8-bit YUV 4:4:4 planes (CUDA output).
+  MiniRtcNativeVideoFrameCudaYuv444 = 8,
 };
 
 /// NV12 planes in CPU memory. Strides are bytes per row, including padding.
@@ -254,6 +258,24 @@ typedef struct {
   void* context;
 } MiniRtcCudaNv12Frame;
 
+/// Planar 8-bit YUV 4:4:4 in CUDA memory; device addresses must not be dereferenced on the CPU.
+typedef struct {
+  /// CUdeviceptr-compatible luma address.
+  uint64_t y_device_pointer;
+  /// CUdeviceptr-compatible full-resolution U chroma address.
+  uint64_t u_device_pointer;
+  /// CUdeviceptr-compatible full-resolution V chroma address.
+  uint64_t v_device_pointer;
+  /// Device luma pitch in bytes, at least width.
+  uint32_t y_stride;
+  /// Device U chroma pitch in bytes, at least width.
+  uint32_t u_stride;
+  /// Device V chroma pitch in bytes, at least width.
+  uint32_t v_stride;
+  /// Owning CUcontext; borrowed with the frame.
+  void* context;
+} MiniRtcCudaYuv444Frame;
+
 /// Output-only MediaCodec buffer. render(owner, ANativeWindow*) consumes the
 /// buffer once; null detaches its codec from the previous window. Return 0 on
 /// success, negative on failure. release(owner) discards unrendered buffers.
@@ -268,6 +290,7 @@ typedef union {
   MiniRtcCpuNv12Frame cpu_nv12;
   MiniRtcAndroidMediaCodecFrame android_media_codec;
   MiniRtcCudaNv12Frame cuda_nv12;
+  MiniRtcCudaYuv444Frame cuda_yuv444;
   /// ID3D11Texture2D and its borrowed IDXGIResource::GetSharedHandle value.
   /// Readers acquire and release keyed mutex key 0 while accessing the pixels.
   struct {
@@ -277,6 +300,14 @@ typedef union {
     /// Release it through the returned descriptor, including on validation failure.
     const MiniRtcNativeVideoFrame* (*scale)(void* owner, uint32_t width, uint32_t height);
   } d3d11_nv12;
+  /// Immutable DXGI_FORMAT_B8G8R8A8_UNORM ID3D11Texture2D and its borrowed
+  /// IDXGIResource::GetSharedHandle value for zero-copy 4:4:4 NVENC input.
+  /// Readers acquire and release keyed mutex key 0 while accessing the pixels.
+  struct {
+    void* texture;
+    void* shared_handle;
+    const MiniRtcNativeVideoFrame* (*scale)(void* owner, uint32_t width, uint32_t height);
+  } d3d11_bgra;
   /// Immutable ID3D11Texture2D, subresource 0. Use its owning device.
   /// width/height describe the visible aperture. copy_to_nv12 crops and
   /// converts to the API's standard BT.601 limited range.
@@ -960,6 +991,20 @@ MINIRTC_API int MiniRtcSendVideoFrameToPeer(MiniRtcPeerPtr* peer_ptr,
 MINIRTC_API int MiniRtcUpdateVideoSettings(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
     size_t remote_id_size, MiniRtcVideoQuality quality, int frame_rate,
     MiniRtcVideoDegradationPreference preference);
+
+/** Toggle live HEVC YUV 4:4:4 lossless chroma encoding for one connected peer
+ * without reconnecting. Requires hardware HEVC 4:4:4 support and an active
+ * H.265 session. Returns 0 when applied, -1 if unsupported or failed (leaving
+ * the current encoder untouched). Safe to call from received-data callbacks.
+ */
+MINIRTC_API int MiniRtcSetVideoColor444(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
+    size_t remote_id_size, bool enabled);
+
+/// Query whether this machine's hardware supports HEVC YUV 4:4:4 encoding.
+MINIRTC_API bool MiniRtcSupportsHevc444Encode();
+
+/// Query whether this machine's hardware supports HEVC YUV 4:4:4 decoding.
+MINIRTC_API bool MiniRtcSupportsHevc444Decode();
 
 /** Set the combined video bandwidth budget for one peer, including FEC/RTX.
  * 0 removes the limit; otherwise accepts [1, 100000000] bits per second.

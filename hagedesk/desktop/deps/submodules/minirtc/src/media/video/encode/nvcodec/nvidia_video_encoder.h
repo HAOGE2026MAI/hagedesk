@@ -45,10 +45,16 @@ class NvidiaVideoEncoder : public MediaCodec {
 
   bool SupportsNativeFrameInput(
       MiniRtcNativeVideoFrameType frame_type) const override {
+    const bool is_444 = color_444_active_.load(std::memory_order_acquire);
 #ifdef _WIN32
+    if (is_444) {
+      return frame_type == MiniRtcNativeVideoFrameD3D11Bgra &&
+             directx_ != nullptr;
+    }
     if (frame_type == MiniRtcNativeVideoFrameD3D11Nv12) return directx_ != nullptr;
 #endif
-    return encoder_ && frame_type == MiniRtcNativeVideoFrameCpuNv12;
+    return encoder_ && !is_444 &&
+           frame_type == MiniRtcNativeVideoFrameCpuNv12;
   }
 
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
@@ -89,8 +95,12 @@ class NvidiaVideoEncoder : public MediaCodec {
   std::string GetEncoderName() const override {
     if (auto fallback = std::atomic_load(&fallback_)) return fallback->GetEncoderName();
     if (codec_ == VideoCodecType::AV1) return "NVENC (AV1)";
-    return codec_guid_ == NV_ENC_CODEC_HEVC_GUID ? "NVENC (H.265)"
-                                                 : "NVENC (H.264)";
+    if (codec_guid_ == NV_ENC_CODEC_HEVC_GUID) {
+      return color_444_active_.load(std::memory_order_acquire)
+                 ? "NVENC (H.265 4:4:4)"
+                 : "NVENC (H.265)";
+    }
+    return "NVENC (H.264)";
   }
 
  private:
@@ -143,6 +153,8 @@ class NvidiaVideoEncoder : public MediaCodec {
   NvEncoderD3D11* directx_ = nullptr;  // Owned by encoder_.
 #endif
   CUcontext cuda_context_ = nullptr;
+  std::atomic<bool> color_444_active_{false};
+  std::vector<uint8_t> argb_scratch_;
   std::vector<std::vector<uint8_t>> encoded_packets_;
   std::vector<uint32_t> encoded_packet_qps_;
   unsigned char* encoded_image_ = nullptr;

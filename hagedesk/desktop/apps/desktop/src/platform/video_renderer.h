@@ -72,6 +72,9 @@ public:
   virtual bool CopyLatestNv12(std::string_view remote_id,
                               std::vector<unsigned char>* output, int* width,
                               int* height) const = 0;
+
+  // Post-scale Contrast Adaptive Sharpening (0=off, 1=medium, 2=strong).
+  virtual void SetSharpeningLevel(int level) { (void)level; }
 };
 
 // Exactly one factory implementation is linked for the target platform.

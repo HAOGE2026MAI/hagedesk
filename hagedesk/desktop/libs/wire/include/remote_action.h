@@ -220,6 +220,7 @@ struct HostInfo {
   int file_clipboard_version;
   // A controller advertises this after its cursor receiver is ready.
   bool supports_cursor_image;
+  bool supports_color_444;
   bool wayland_share_ended;  // The host needs a new portal session to resume capture.
 };
 
@@ -256,7 +257,8 @@ struct VideoSettings {
   int frame_rate;  // One of kVideoFrameRates.
   int preference;  // 0: frame rate, 1: quality, 2: balanced
   uint32_t request_id;
-  bool accepted;  // Only meaningful in video_settings_status.
+  bool accepted;   // Only meaningful in video_settings_status.
+  bool color_444;  // Optional; request or confirm HEVC YUV 4:4:4 mode.
 };
 
 struct VideoCodecStatus {

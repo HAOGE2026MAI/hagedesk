@@ -4,8 +4,10 @@
 #include "sdr_color.h"
 
 #include <atomic>
+#include <cstring>
 #include <new>
 #include <utility>
+#include <vector>
 
 #include "log.h"
 #include "minirtc.h"
@@ -131,6 +133,173 @@ class NvidiaNativeNv12Frame final {
     CUcontext popped_context = nullptr;
     const CUresult pop_result = cuCtxPopCurrent_ld(&popped_context);
     return result == CUDA_SUCCESS && pop_result == CUDA_SUCCESS ? 0 : -1;
+  }
+
+  std::atomic<uint32_t> references_{1};
+  std::shared_ptr<NvidiaVideoDecoderState> state_;
+  uint8_t* frame_ = nullptr;
+  MiniRtcNativeVideoFrame descriptor_{};
+};
+
+void DownsamplePlanarYuv444ToNv12(const uint8_t* y_plane, uint32_t y_stride,
+                                  const uint8_t* u_plane, uint32_t u_stride,
+                                  const uint8_t* v_plane, uint32_t v_stride,
+                                  uint32_t width, uint32_t height,
+                                  uint8_t* destination) {
+  for (uint32_t row = 0; row < height; ++row) {
+    std::memcpy(destination + static_cast<size_t>(row) * width,
+                y_plane + static_cast<size_t>(row) * y_stride, width);
+  }
+  uint8_t* dst_uv = destination + static_cast<size_t>(width) * height;
+  for (uint32_t row = 0; row < height; row += 2) {
+    const uint8_t* u0 = u_plane + static_cast<size_t>(row) * u_stride;
+    const uint8_t* u1 = u0 + u_stride;
+    const uint8_t* v0 = v_plane + static_cast<size_t>(row) * v_stride;
+    const uint8_t* v1 = v0 + v_stride;
+    uint8_t* dst_row = dst_uv + static_cast<size_t>(row / 2) * width;
+    for (uint32_t x = 0; x < width; x += 2) {
+      dst_row[x] = static_cast<uint8_t>(
+          (static_cast<unsigned>(u0[x]) + u0[x + 1] + u1[x] + u1[x + 1] + 2U) >>
+          2U);
+      dst_row[x + 1] = static_cast<uint8_t>(
+          (static_cast<unsigned>(v0[x]) + v0[x + 1] + v1[x] + v1[x + 1] + 2U) >>
+          2U);
+    }
+  }
+}
+
+class NvidiaNativeYuv444Frame final {
+ public:
+  static NvidiaNativeYuv444Frame* Create(
+      std::shared_ptr<NvidiaVideoDecoderState> state, uint8_t* frame,
+      uint32_t width, uint32_t height, uint32_t pitch) {
+    if (!state || !state->decoder || !frame || width == 0 || height == 0 ||
+        pitch < width) {
+      return nullptr;
+    }
+    return new (std::nothrow) NvidiaNativeYuv444Frame(
+        std::move(state), frame, width, height, pitch);
+  }
+
+  MiniRtcNativeVideoFrame* Descriptor() { return &descriptor_; }
+
+  void AddRef() { references_.fetch_add(1, std::memory_order_relaxed); }
+
+  void Release() {
+    if (references_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+      delete this;
+    }
+  }
+
+ private:
+  NvidiaNativeYuv444Frame(std::shared_ptr<NvidiaVideoDecoderState> state,
+                          uint8_t* frame, uint32_t width, uint32_t height,
+                          uint32_t pitch)
+      : state_(std::move(state)), frame_(frame) {
+    const uint64_t plane_bytes = static_cast<uint64_t>(pitch) * height;
+    descriptor_.struct_size = sizeof(descriptor_);
+    descriptor_.type = MiniRtcNativeVideoFrameCudaYuv444;
+    descriptor_.width = width;
+    descriptor_.height = height;
+    descriptor_.payload.cuda_yuv444 = {
+        reinterpret_cast<uint64_t>(frame_),
+        reinterpret_cast<uint64_t>(frame_) + plane_bytes,
+        reinterpret_cast<uint64_t>(frame_) + plane_bytes * 2ULL,
+        pitch,
+        pitch,
+        pitch,
+        state_->cuda_context};
+    descriptor_.owner = this;
+    descriptor_.retain = &RetainOwner;
+    descriptor_.release = &ReleaseOwner;
+    descriptor_.copy_to_nv12 = &CopyToNv12;
+  }
+
+  ~NvidiaNativeYuv444Frame() {
+    if (state_ && state_->decoder && frame_) {
+      state_->decoder->UnlockFrame(&frame_);
+    }
+  }
+
+  static void RetainOwner(void* owner) {
+    static_cast<NvidiaNativeYuv444Frame*>(owner)->AddRef();
+  }
+
+  static void ReleaseOwner(void* owner) {
+    static_cast<NvidiaNativeYuv444Frame*>(owner)->Release();
+  }
+
+  static int CopyToNv12(void* owner, uint8_t* destination,
+                        size_t destination_size) {
+    auto* native = static_cast<NvidiaNativeYuv444Frame*>(owner);
+    const uint32_t w = native ? native->descriptor_.width : 0;
+    const uint32_t h = native ? native->descriptor_.height : 0;
+    if (!native || !destination ||
+        destination_size < static_cast<size_t>(w) * h * 3U / 2U ||
+        !native->state_ || !native->state_->cuda_context || !native->frame_) {
+      return -1;
+    }
+
+    if (cuCtxPushCurrent_ld(native->state_->cuda_context) != CUDA_SUCCESS) {
+      return -1;
+    }
+
+    std::vector<uint8_t> u_host(static_cast<size_t>(w) * h);
+    std::vector<uint8_t> v_host(static_cast<size_t>(w) * h);
+
+    CUDA_MEMCPY2D copy{};
+    copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+    copy.dstMemoryType = CU_MEMORYTYPE_HOST;
+    copy.dstPitch = w;
+    copy.WidthInBytes = w;
+    copy.Height = h;
+
+    copy.srcDevice = static_cast<CUdeviceptr>(
+        native->descriptor_.payload.cuda_yuv444.y_device_pointer);
+    copy.srcPitch = native->descriptor_.payload.cuda_yuv444.y_stride;
+    copy.dstHost = destination;
+    CUresult result = cuMemcpy2D_ld(&copy);
+
+    if (result == CUDA_SUCCESS) {
+      copy.srcDevice = static_cast<CUdeviceptr>(
+          native->descriptor_.payload.cuda_yuv444.u_device_pointer);
+      copy.srcPitch = native->descriptor_.payload.cuda_yuv444.u_stride;
+      copy.dstHost = u_host.data();
+      result = cuMemcpy2D_ld(&copy);
+    }
+    if (result == CUDA_SUCCESS) {
+      copy.srcDevice = static_cast<CUdeviceptr>(
+          native->descriptor_.payload.cuda_yuv444.v_device_pointer);
+      copy.srcPitch = native->descriptor_.payload.cuda_yuv444.v_stride;
+      copy.dstHost = v_host.data();
+      result = cuMemcpy2D_ld(&copy);
+    }
+
+    CUcontext popped_context = nullptr;
+    const CUresult pop_result = cuCtxPopCurrent_ld(&popped_context);
+    if (result != CUDA_SUCCESS || pop_result != CUDA_SUCCESS) {
+      return -1;
+    }
+
+    uint8_t* dst_uv = destination + static_cast<size_t>(w) * h;
+    for (uint32_t row = 0; row < h; row += 2) {
+      const uint8_t* u0 = u_host.data() + static_cast<size_t>(row) * w;
+      const uint8_t* u1 = u0 + w;
+      const uint8_t* v0 = v_host.data() + static_cast<size_t>(row) * w;
+      const uint8_t* v1 = v0 + w;
+      uint8_t* dst_row = dst_uv + static_cast<size_t>(row / 2) * w;
+      for (uint32_t x = 0; x < w; x += 2) {
+        dst_row[x] = static_cast<uint8_t>(
+            (static_cast<unsigned>(u0[x]) + u0[x + 1] + u1[x] + u1[x + 1] +
+             2U) >>
+            2U);
+        dst_row[x + 1] = static_cast<uint8_t>(
+            (static_cast<unsigned>(v0[x]) + v0[x + 1] + v1[x] + v1[x + 1] +
+             2U) >>
+            2U);
+      }
+    }
+    return 0;
   }
 
   std::atomic<uint32_t> references_{1};
@@ -272,11 +441,16 @@ int NvidiaVideoDecoder::Decode(
   }
   for (size_t i = 0; i < num_frame_returned; ++i) {
     cudaVideoSurfaceFormat format = state_->decoder->GetOutputFormat();
-    if (codec_ != VideoCodecType::H264 && format != cudaVideoSurfaceFormat_NV12) {
-      LOG_ERROR("NVDEC stream does not use 8-bit NV12");
+    const bool is_nv12 = format == cudaVideoSurfaceFormat_NV12;
+    const bool is_yuv444 = format == cudaVideoSurfaceFormat_YUV444 &&
+                           codec_ == VideoCodecType::H265;
+    if (codec_ != VideoCodecType::H264 && !is_nv12 && !is_yuv444) {
+      LOG_ERROR("NVDEC stream uses unsupported surface format {}",
+                static_cast<int>(format));
       return -1;
     }
-    if (format == cudaVideoSurfaceFormat_NV12) {
+    color_444_active_.store(is_yuv444, std::memory_order_release);
+    if (is_nv12 || is_yuv444) {
       NvDecoder::FrameTiming timing;
       uint8_t* decoded_frame_buffer =
           native_video_output_ ? state_->decoder->GetLockedFrame(nullptr, &timing)
@@ -287,7 +461,48 @@ int NvidiaVideoDecoder::Decode(
       const SdrColor color{signal.video_full_range_flag != 0, signal.matrix_coefficients == 1};
       if (decoded_frame_buffer) {
         if (on_receive_decoded_frame) {
+          const size_t nv12_size =
+              static_cast<size_t>(frame_width_) * frame_height_ * 3U / 2U;
           if (native_video_output_) {
+            if (is_yuv444) {
+              auto* native_frame = NvidiaNativeYuv444Frame::Create(
+                  state_, decoded_frame_buffer, frame_width_, frame_height_,
+                  state_->decoder->GetDeviceFramePitch());
+              if (!native_frame) {
+                state_->decoder->UnlockFrame(&decoded_frame_buffer);
+                LOG_ERROR("Failed to wrap native NVIDIA YUV444 frame");
+                return -1;
+              }
+              const auto release = [](NvidiaNativeYuv444Frame* frame) {
+                frame->Release();
+              };
+              std::unique_ptr<NvidiaNativeYuv444Frame, decltype(release)> owner(
+                  native_frame, release);
+              DecodedFrame native_decoded_frame =
+                  color.NeedsConversion()
+                      ? DecodedFrame(nv12_size, frame_width_, frame_height_)
+                      : DecodedFrame{};
+              const auto* descriptor = native_frame->Descriptor();
+              if (color.NeedsConversion()) {
+                auto* pixels = native_decoded_frame.MutableBuffer();
+                if (descriptor->copy_to_nv12(descriptor->owner, pixels,
+                                             nv12_size) != 0)
+                  return -1;
+                color.Normalize(pixels, frame_width_, frame_height_);
+              } else {
+                native_decoded_frame.SetNativeFrame(descriptor);
+              }
+              native_decoded_frame.SetSize(nv12_size);
+              native_decoded_frame.SetWidth(frame_width_);
+              native_decoded_frame.SetHeight(frame_height_);
+              native_decoded_frame.SetDecodedWidth(frame_width_);
+              native_decoded_frame.SetDecodedHeight(frame_height_);
+              native_decoded_frame.SetReceivedTimestamp(timing.received_us);
+              native_decoded_frame.SetCapturedTimestamp(timing.captured_us);
+              native_decoded_frame.SetDecodedTimestamp(clock_->CurrentTime());
+              on_receive_decoded_frame(&native_decoded_frame);
+              continue;
+            }
             auto* native_frame = NvidiaNativeNv12Frame::Create(
                 state_, decoded_frame_buffer, frame_width_, frame_height_,
                 state_->decoder->GetDeviceFramePitch());
@@ -299,18 +514,17 @@ int NvidiaVideoDecoder::Decode(
 
             const auto release = [](NvidiaNativeNv12Frame* frame) { frame->Release(); };
             std::unique_ptr<NvidiaNativeNv12Frame, decltype(release)> owner(native_frame, release);
-            const size_t size = static_cast<size_t>(frame_width_) * frame_height_ * 3U / 2U;
             DecodedFrame native_decoded_frame = color.NeedsConversion()
-                ? DecodedFrame(size, frame_width_, frame_height_) : DecodedFrame{};
+                ? DecodedFrame(nv12_size, frame_width_, frame_height_) : DecodedFrame{};
             const auto* descriptor = native_frame->Descriptor();
             if (color.NeedsConversion()) {
               auto* pixels = native_decoded_frame.MutableBuffer();
-              if (descriptor->copy_to_nv12(descriptor->owner, pixels, size) != 0) return -1;
+              if (descriptor->copy_to_nv12(descriptor->owner, pixels, nv12_size) != 0) return -1;
               color.Normalize(pixels, frame_width_, frame_height_);
             } else {
               native_decoded_frame.SetNativeFrame(descriptor);
             }
-            native_decoded_frame.SetSize(size);
+            native_decoded_frame.SetSize(nv12_size);
             native_decoded_frame.SetWidth(frame_width_);
             native_decoded_frame.SetHeight(frame_height_);
             native_decoded_frame.SetDecodedWidth(frame_width_);
@@ -322,8 +536,21 @@ int NvidiaVideoDecoder::Decode(
             continue;
           }
 
-          decoded_frame_->UpdateBuffer(decoded_frame_buffer,
-                                       frame_width_ * frame_height_ * 3 / 2);
+          if (is_yuv444) {
+            const uint32_t pitch = state_->decoder->GetDeviceFramePitch();
+            const size_t plane_bytes = static_cast<size_t>(pitch) * frame_height_;
+            if (!decoded_frame_ || decoded_frame_->Size() != nv12_size) {
+              delete decoded_frame_;
+              decoded_frame_ = new DecodedFrame(nv12_size, frame_width_, frame_height_);
+            }
+            DownsamplePlanarYuv444ToNv12(
+                decoded_frame_buffer, pitch,
+                decoded_frame_buffer + plane_bytes, pitch,
+                decoded_frame_buffer + plane_bytes * 2, pitch,
+                frame_width_, frame_height_, decoded_frame_->MutableBuffer());
+          } else {
+            decoded_frame_->UpdateBuffer(decoded_frame_buffer, nv12_size);
+          }
           color.Normalize(decoded_frame_->MutableBuffer(), frame_width_, frame_height_);
           decoded_frame_->SetWidth(frame_width_);
           decoded_frame_->SetHeight(frame_height_);

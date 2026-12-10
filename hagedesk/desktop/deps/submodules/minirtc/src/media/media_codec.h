@@ -101,6 +101,7 @@ class MediaCodecConfig {
   }
 
   bool desktop_realtime_rate_control = true;
+  bool color_444 = false;
   bool audio_fec_enabled = false;
   Av1EncoderLevel av1_level;
   int init_width;

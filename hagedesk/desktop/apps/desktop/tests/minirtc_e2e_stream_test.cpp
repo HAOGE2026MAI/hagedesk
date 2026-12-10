@@ -137,6 +137,8 @@ struct PeerState {
   std::string remote_peer_id;
   std::atomic<int> traversal_mode{MiniRtcTraversalUnknown};
   std::atomic<int> video_frames_received{0};
+  std::atomic<int> native_nv12_frames{0};
+  std::atomic<int> native_yuv444_frames{0};
   std::atomic<int> last_w{0};
   std::atomic<int> last_h{0};
   std::atomic<int64_t> first_frame_ms{0};
@@ -256,6 +258,14 @@ void OnReceiveVideo(const MiniRtcVideoFrame* frame, const char*, size_t,
   }
   st->last_w.store(frame->width);
   st->last_h.store(frame->height);
+  if (frame->native_frame) {
+    if (frame->native_frame->type == MiniRtcNativeVideoFrameCudaYuv444) {
+      st->native_yuv444_frames.fetch_add(1);
+    } else if (frame->native_frame->type == MiniRtcNativeVideoFrameCudaNv12 ||
+               frame->native_frame->type == MiniRtcNativeVideoFrameD3D11Nv12) {
+      st->native_nv12_frames.fetch_add(1);
+    }
+  }
   st->video_frames_received.fetch_add(1);
 }
 
@@ -279,6 +289,8 @@ struct ScenarioOptions {
   int passes = 1;
   bool ultra_complex = false;
   bool test_pause_resume = false;
+  bool test_color_444_toggle = false;
+  bool native_output = false;
   bool periodic_fir = false;
   bool ctrl_hw_decode = true;
   // Sender ceiling while relayed; 0 keeps unbounded relay probing.
@@ -308,7 +320,7 @@ bool RunScenario(const ScenarioOptions& opt, const ServerProfile& srv) {
     p.signal_server_port = srv.signal_port;
     std::snprintf(p.log_path, sizeof(p.log_path), ".");
     p.hardware_acceleration = true;
-    p.native_video_output = false;  // CPU decoded callback for headless test
+    p.native_video_output = opt.native_output;
     p.av1_encoding = (opt.codec == MiniRtcVideoCodec::AV1);
     p.turn_mode = opt.turn_mode;
     p.enable_srtp = true;
@@ -316,6 +328,7 @@ bool RunScenario(const ScenarioOptions& opt, const ServerProfile& srv) {
     p.video_quality = MiniRtcVideoQualityHigh;
     p.video_frame_rate = 60;
     p.video_degradation_preference = opt.pref;
+    p.desktop_encoding_mode = MiniRtcDesktopEncodingMode::EncoderDefault;
     p.relay_max_bitrate_bps = opt.relay_max_bps;
     p.on_receive_video_frame = OnReceiveVideo;
     p.on_receive_data_buffer = OnReceiveData;
@@ -358,6 +371,8 @@ bool RunScenario(const ScenarioOptions& opt, const ServerProfile& srv) {
     ctrl_st.signal_ok = false;
     ctrl_st.connected = false;
     ctrl_st.video_frames_received = 0;
+    ctrl_st.native_nv12_frames = 0;
+    ctrl_st.native_yuv444_frames = 0;
     ctrl_st.first_frame_ms = 0;
     ctrl_st.last_frame_ms = 0;
     ctrl_st.max_gap_ms = 0;
@@ -403,6 +418,12 @@ bool RunScenario(const ScenarioOptions& opt, const ServerProfile& srv) {
     int prev_rx = 0;
     bool pause_tested = false;
     bool resume_tested = false;
+    bool enabled_444 = false;
+    bool disabled_444 = false;
+    bool saw_444_encoder = false;
+    bool saw_444_decoder = false;
+    bool saw_420_after_revert = false;
+    int nv12_at_revert = 0;
     int last_fir_sec = 0;
     // Per-second aggregates for the quality summary.
     int stat_seconds = 0, stat_fps_sum = 0, stat_rx_kbps_sum = 0;
@@ -445,6 +466,37 @@ bool RunScenario(const ScenarioOptions& opt, const ServerProfile& srv) {
         std::fflush(stdout);
       }
 
+      if (opt.test_color_444_toggle && !enabled_444 && elapsed_sec >= 3) {
+        enabled_444 = true;
+        int rc444 = MiniRtcSetVideoColor444(
+            host, host_remote.data(), host_remote.size(), true);
+        std::printf("[HOST] Live toggle -> H.265 4:4:4 at t=%ds ret=%d\n",
+                    elapsed_sec, rc444);
+        std::fflush(stdout);
+        if (rc444 != 0) {
+          std::printf("FAIL: MiniRtcSetVideoColor444(true) returned %d\n", rc444);
+          MiniRtcLeaveConnection(ctrl, target_id.c_str());
+          MiniRtcDestroyPeer(&ctrl);
+          return false;
+        }
+      }
+      if (opt.test_color_444_toggle && enabled_444 && !disabled_444 &&
+          elapsed_sec >= 8) {
+        disabled_444 = true;
+        nv12_at_revert = ctrl_st.native_nv12_frames.load();
+        int rc420 = MiniRtcSetVideoColor444(
+            host, host_remote.data(), host_remote.size(), false);
+        std::printf("[HOST] Live toggle -> H.265 4:2:0 at t=%ds ret=%d (yuv444_rx=%d)\n",
+                    elapsed_sec, rc420, ctrl_st.native_yuv444_frames.load());
+        std::fflush(stdout);
+        if (rc420 != 0) {
+          std::printf("FAIL: MiniRtcSetVideoColor444(false) returned %d\n", rc420);
+          MiniRtcLeaveConnection(ctrl, target_id.c_str());
+          MiniRtcDestroyPeer(&ctrl);
+          return false;
+        }
+      }
+
       if (opt.periodic_fir && elapsed_sec >= 3 && elapsed_sec - last_fir_sec >= 3) {
         last_fir_sec = elapsed_sec;
         int fir = MiniRtcRequestRemoteVideoKeyFrame(ctrl, "Display1");
@@ -475,6 +527,15 @@ bool RunScenario(const ScenarioOptions& opt, const ServerProfile& srv) {
         MiniRtcNetTrafficStats hs{}, cs{};
         { std::lock_guard<std::mutex> lk(host_st.mtx); hs = host_st.last_stats; }
         { std::lock_guard<std::mutex> lk(ctrl_st.mtx); cs = ctrl_st.last_stats; }
+        if (std::strstr(hs.video_encoder, "4:4:4") != nullptr) saw_444_encoder = true;
+        if (std::strstr(cs.video_decoder, "4:4:4") != nullptr) saw_444_decoder = true;
+        if (disabled_444 && elapsed_sec >= 10 &&
+            std::strstr(hs.video_encoder, "4:4:4") == nullptr &&
+            std::strstr(cs.video_decoder, "4:4:4") == nullptr &&
+            std::strstr(hs.video_encoder, "H.265") != nullptr &&
+            std::strstr(cs.video_decoder, "H.265") != nullptr) {
+          saw_420_after_revert = true;
+        }
         std::printf("[pass %d t=%2ds] mode=%d sent=%d rx=%d (+%d fps) size=%dx%d max_gap=%lldms "
                     "enc='%s' dec='%s' tx_v=%ukbps rx_v=%ukbps tx_pkt=%u rx_pkt=%u loss=%.2f rtt=%.1fms ctrl_data_rx=%d\n",
                     pass_idx, elapsed_sec, ctrl_st.traversal_mode.load(), sent_frames, rx, delta_rx,
@@ -505,11 +566,14 @@ bool RunScenario(const ScenarioOptions& opt, const ServerProfile& srv) {
     }
 
     const int final_rx = ctrl_st.video_frames_received.load();
+    const int final_nv12 = ctrl_st.native_nv12_frames.load();
+    const int final_yuv444 = ctrl_st.native_yuv444_frames.load();
     const int64_t tail_stall_ms =
         ctrl_st.last_frame_ms.load() > 0 ? (NowMs() - ctrl_st.last_frame_ms.load()) : -1;
-    std::printf("[pass %d SUMMARY] sent=%d decoded=%d max_gap=%lldms tail_stall=%lldms data_rx=%d\n",
+    std::printf("[pass %d SUMMARY] sent=%d decoded=%d max_gap=%lldms tail_stall=%lldms data_rx=%d native_nv12=%d native_yuv444=%d\n",
                 pass_idx, sent_frames, final_rx, (long long)ctrl_st.max_gap_ms.load(),
-                (long long)tail_stall_ms, host_st.data_received.load());
+                (long long)tail_stall_ms, host_st.data_received.load(),
+                final_nv12, final_yuv444);
     std::printf("[pass %d QUALITY] steady_seconds=%d avg_fps=%.1f avg_rx_kbps=%d "
                 "max_loss=%.2f avg_loss=%.3f min_size=%dx%d dropped_below_half_source=%d\n",
                 pass_idx, stat_seconds,
@@ -522,7 +586,21 @@ bool RunScenario(const ScenarioOptions& opt, const ServerProfile& srv) {
 
     MiniRtcLeaveConnection(ctrl, target_id.c_str());
     MiniRtcDestroyPeer(&ctrl);
-    return final_rx >= 10 && tail_stall_ms >= 0 && tail_stall_ms < 2500;
+    bool pass_ok = final_rx >= 10 && tail_stall_ms >= 0 && tail_stall_ms < 2500;
+    if (opt.test_color_444_toggle) {
+      const bool toggle_ok = final_yuv444 >= 10 &&
+                             final_nv12 > nv12_at_revert + 10 &&
+                             saw_444_encoder && saw_444_decoder &&
+                             saw_420_after_revert;
+      std::printf("[pass %d 444_TOGGLE] ok=%d yuv444_frames=%d nv12_after_revert=%d "
+                  "saw_444_enc=%d saw_444_dec=%d saw_420_after_revert=%d\n",
+                  pass_idx, toggle_ok ? 1 : 0, final_yuv444,
+                  final_nv12 - nv12_at_revert, saw_444_encoder ? 1 : 0,
+                  saw_444_decoder ? 1 : 0, saw_420_after_revert ? 1 : 0);
+      std::fflush(stdout);
+      pass_ok = pass_ok && toggle_ok;
+    }
+    return pass_ok;
   };
 
   bool ok = true;
@@ -656,6 +734,22 @@ int main(int argc, char** argv) {
     opt.passes = 1;
     opt.ultra_complex = true;
     opt.ctrl_hw_decode = false;
+    scenarios.push_back(opt);
+  }
+  if (MiniRtcSupportsHevc444Encode() && MiniRtcSupportsHevc444Decode()) {
+    ScenarioOptions opt;
+    opt.name = "P2P_H265_444_Toggle_1440p";
+    opt.turn_mode = MiniRtcTurnAutoUdpTcp;
+    opt.codec = MiniRtcVideoCodec::H265;
+    opt.pref = MiniRtcVideoDegradationPreference::MaintainResolution;
+    opt.width = 2560; opt.height = 1440;
+    opt.step1_w = 2560; opt.step1_h = 1440;
+    opt.step2_w = 2560; opt.step2_h = 1440;
+    opt.duration_sec = 13;
+    opt.passes = 1;
+    opt.ultra_complex = true;
+    opt.native_output = true;
+    opt.test_color_444_toggle = true;
     scenarios.push_back(opt);
   }
 

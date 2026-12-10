@@ -2,6 +2,7 @@
 
 #include <chrono>
 
+#include "libyuv.h"
 #include "log.h"
 #include "video_encoder_factory.h"
 #ifdef _WIN32
@@ -43,6 +44,7 @@ NvidiaVideoEncoder::~NvidiaVideoEncoder() {
 }
 
 void NvidiaVideoEncoder::ReleaseEncoderResources() {
+  color_444_active_.store(false, std::memory_order_release);
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
   last_upload_us_.store(-1, std::memory_order_relaxed);
 #endif
@@ -78,22 +80,37 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
   average_bitrate_ = ClampEncoderTargetBitrate(
       config.average_bitrate, static_cast<int>(max_bitrate_));
   max_fps_ = config.max_frame_rate;
-  // Always the fastest preset with the ultra-low-latency tuning. The preset is
-  // not a latency/quality dial we can afford to move: P7 (the tier that a
-  // resolution-preferring degradation setting used to select) is tuned for
-  // offline transcoding and measured 19 ms inside EncodeFrame for a single 4K
-  // frame on an RTX 3070, against a 16.7 ms budget at 60 fps, which cost a
-  // quarter of the captured frames at encode-queue admission. Quality is traded
-  // through bitrate and QP instead, which is the knob that matches the real
-  // constraint, and screen content gains little from the slower tiers anyway.
-  preset_guid_ = NV_ENC_PRESET_P1_GUID;
+  const bool want_444 = config.color_444 && codec_ == VideoCodecType::H265;
+  const bool desktop =
+      initial_config_.video_content_type == MiniRtcVideoContentType::ScreenContent;
+  const bool single_pass = initial_config_.UseDesktopRealtimeRateControl();
+  const bool ultra_high_res =
+      static_cast<uint64_t>(frame_width_) * frame_height_ > 2560ULL * 1600ULL;
+  // Screen content with two-pass CBR benefits strongly from P3 up to 1440p/1600p
+  // (~6.0-6.2 ms/frame on RTX 2060, -30% burst size, +1.7 dB text PSNR vs P1).
+  // Keep 4K+ on P2 (or P1 for 4:4:4 4K) and LowLoad single-pass on P1 to stay
+  // comfortably inside the 16.7 ms 60 fps frame budget.
+  if (desktop && !single_pass) {
+    if (ultra_high_res) {
+      preset_guid_ = want_444 ? NV_ENC_PRESET_P1_GUID : NV_ENC_PRESET_P2_GUID;
+    } else {
+      preset_guid_ = NV_ENC_PRESET_P3_GUID;
+    }
+  } else {
+    preset_guid_ = NV_ENC_PRESET_P1_GUID;
+  }
+  const char* preset_label =
+      preset_guid_ == NV_ENC_PRESET_P3_GUID ? "P3"
+      : (preset_guid_ == NV_ENC_PRESET_P2_GUID ? "P2" : "P1");
   tuning_info_ = NV_ENC_TUNING_INFO::NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
+  buffer_format_ = want_444 ? NV_ENC_BUFFER_FORMAT_ARGB : NV_ENC_BUFFER_FORMAT_NV12;
 
   try {
     if (LoadNvEncodeApi() != 0) return -1;
 #ifdef _WIN32
     if (use_directx) {
-      directx_ = NvEncoderD3D11::Create(frame_width_, frame_height_).release();
+      directx_ = NvEncoderD3D11::Create(frame_width_, frame_height_, buffer_format_)
+                     .release();
       if (!directx_) return -1;
       encoder_ = directx_;
     } else
@@ -110,11 +127,21 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
       if (cuDeviceGet_ld(&cuda_device_, index_of_gpu_) != CUDA_SUCCESS) return -1;
       char device_name[80]{};
       cuDeviceGetName_ld(device_name, sizeof(device_name), cuda_device_);
-      LOG_INFO("{} using [{}], preset P1, ultra-low latency", GetEncoderName(), device_name);
+      LOG_INFO("{} using [{}], preset {}, ultra-low latency{}",
+               GetEncoderName(), device_name, preset_label,
+               want_444 ? " (4:4:4)" : "");
       if (cuCtxCreate_ld(&cuda_context_, 0, cuda_device_) != CUDA_SUCCESS) return -1;
 
       encoder_ = new NvEncoderCuda(cuda_context_, frame_width_, frame_height_,
                                    buffer_format_, 0, false, false);
+    }
+
+    if (want_444 &&
+        encoder_->GetCapabilityValue(codec_guid_,
+                                     NV_ENC_CAPS_SUPPORT_YUV444_ENCODE) == 0) {
+      LOG_WARN("NVENC GPU does not support HEVC 4:4:4 encode");
+      ReleaseEncoderResources();
+      return -1;
     }
 
     NV_ENC_INITIALIZE_PARAMS init_params = {NV_ENC_INITIALIZE_PARAMS_VER};
@@ -169,24 +196,23 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
     // encodeConfig.rcParams.constQP.qpIntra = 20;
     // encodeConfig.rcParams.constQP.qpInterP = 23;
     // encodeConfig.rcParams.constQP.qpInterB = 25;
-    const bool desktop = initial_config_.video_content_type ==
-                         MiniRtcVideoContentType::ScreenContent;
-    const bool single_pass = initial_config_.UseDesktopRealtimeRateControl();
     if (desktop) {
       encodeConfig.rcParams.multiPass = single_pass ? NV_ENC_MULTI_PASS_DISABLED
                                                    : NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
-      LOG_INFO("{}: {} for desktop {}x{} at {} fps", GetEncoderName(),
+      LOG_INFO("{}: {} preset {} for desktop {}x{} at {} fps{}",
+               want_444 ? "NVENC (H.265 4:4:4)" : GetEncoderName(),
                single_pass ? "single-pass CBR" : "two-pass CBR (quarter resolution)",
-               frame_width_, frame_height_, max_fps_);
+               preset_label, frame_width_, frame_height_, max_fps_,
+               want_444 ? " [YUV 4:4:4]" : "");
     }
     encodeConfig.rcParams.enableAQ = single_pass ? 0 : 1;
     encodeConfig.rcParams.aqStrength = single_pass ? 0 : 8;
     encodeConfig.rcParams.enableTemporalAQ = !single_pass &&
         encoder_->GetCapabilityValue(codec_guid_, NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ) != 0;
     encodeConfig.rcParams.enableMinQP = 1;
-    encodeConfig.rcParams.minQP.qpIntra = 14;
-    encodeConfig.rcParams.minQP.qpInterP = 16;
-    encodeConfig.rcParams.minQP.qpInterB = 18;
+    encodeConfig.rcParams.minQP.qpIntra = single_pass ? 14 : 10;
+    encodeConfig.rcParams.minQP.qpInterP = single_pass ? 16 : 12;
+    encodeConfig.rcParams.minQP.qpInterB = single_pass ? 18 : 14;
     // Hard-capping maxQP at 35/37 overrides CBR on constrained TURN links
     // (1.4 Mbps) and dense 1440p scenes, causing multi-hundred-KB IDR bursts
     // and 2-3x bitrate overshoot. On RTX silicon, HEVC exhibits zero white-panel
@@ -231,8 +257,9 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
       av1_sequence_ = {};
     } else if (codec_ == VideoCodecType::H265) {
       auto& hevc = encodeConfig.encodeCodecConfig.hevcConfig;
-      encodeConfig.profileGUID = NV_ENC_HEVC_PROFILE_MAIN_GUID;
-      hevc.chromaFormatIDC = 1;
+      encodeConfig.profileGUID = want_444 ? NV_ENC_HEVC_PROFILE_FREXT_GUID
+                                          : NV_ENC_HEVC_PROFILE_MAIN_GUID;
+      hevc.chromaFormatIDC = want_444 ? 3 : 1;
       hevc.pixelBitDepthMinus8 = 0;
       hevc.idrPeriod = encodeConfig.gopLength;
       hevc.disableSPSPPS = 0;
@@ -264,6 +291,7 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
     }
 
     encoder_->CreateEncoder(&init_params);
+    color_444_active_.store(want_444, std::memory_order_release);
   } catch (const NVENCException& exception) {
     LOG_ERROR("NVENC encoder init failed, status=[{}]: {}",
               static_cast<int>(exception.getErrorCode()), exception.what());
@@ -412,7 +440,32 @@ int NvidiaVideoEncoder::EncodeHardware(
 #endif
   {
     const NvEncInputFrame* encoder_inputframe = encoder_->GetNextInputFrame();
-    if (native_frame && native_frame->type == MiniRtcNativeVideoFrameCpuNv12) {
+    if (buffer_format_ == NV_ENC_BUFFER_FORMAT_ARGB) {
+      const int w = encoder_->GetEncodeWidth();
+      const int h = encoder_->GetEncodeHeight();
+      argb_scratch_.resize(static_cast<size_t>(w) * h * 4);
+      const uint8_t* src_y = raw_frame.Buffer();
+      const uint8_t* src_uv = src_y ? src_y + static_cast<size_t>(w) * h : nullptr;
+      int src_y_stride = w;
+      int src_uv_stride = w;
+      if (native_frame && native_frame->type == MiniRtcNativeVideoFrameCpuNv12) {
+        src_y = native_frame->payload.cpu_nv12.y_plane;
+        src_uv = native_frame->payload.cpu_nv12.uv_plane;
+        src_y_stride = static_cast<int>(native_frame->payload.cpu_nv12.y_stride);
+        src_uv_stride = static_cast<int>(native_frame->payload.cpu_nv12.uv_stride);
+      }
+      if (!src_y || !src_uv ||
+          libyuv::NV12ToARGB(src_y, src_y_stride, src_uv, src_uv_stride,
+                             argb_scratch_.data(), w * 4, w, h) != 0) {
+        return -1;
+      }
+      NvEncoderCuda::CopyToDeviceFrame(
+          cuda_context_, argb_scratch_.data(), static_cast<uint32_t>(w * 4),
+          reinterpret_cast<CUdeviceptr>(encoder_inputframe->inputPtr),
+          encoder_inputframe->pitch, w, h, CU_MEMORYTYPE_HOST,
+          encoder_inputframe->bufferFormat, encoder_inputframe->chromaOffsets,
+          encoder_inputframe->numChromaPlanes);
+    } else if (native_frame && native_frame->type == MiniRtcNativeVideoFrameCpuNv12) {
       const auto& nv12 = native_frame->payload.cpu_nv12;
       NvEncoderCuda::CopyHostNv12PlanesToDeviceFrame(
           cuda_context_, nv12.y_plane, nv12.y_stride, nv12.uv_plane,

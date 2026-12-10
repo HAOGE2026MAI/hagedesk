@@ -179,6 +179,10 @@ int MiniRtcConnection::UpdateVideoSettings(
                         : -1;
 }
 
+int MiniRtcConnection::SetVideoColor444(bool enabled) {
+  return ice_transport_ ? ice_transport_->SetVideoColor444(enabled) : -1;
+}
+
 int MiniRtcConnection::RequestAllVideoKeyFrames() {
   if (!ice_transport_) {
     return -1;

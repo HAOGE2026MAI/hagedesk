@@ -172,6 +172,7 @@ class WindowsCaptureEncoder final : public MediaCodec {
   }
 
   void SelectSource(const RawFrame& raw, int w, int h) {
+    if (config_.color_444) return;
     const auto* frame = raw.NativeFrame();
     if (w < 2 || h < 2) return;
     if (!frame || frame->type != MiniRtcNativeVideoFrameD3D11Nv12) {

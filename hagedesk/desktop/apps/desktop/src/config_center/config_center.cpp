@@ -243,9 +243,18 @@ int ConfigCenter::Load(LoadMode mode) {
   persist_config_migration |= ini_->Delete(section_, "screen_capture_method");
 
   desktop_realtime_rate_control_.store(ini_->GetBoolValue(
-      section_, "desktop_realtime_rate_control", ini_->GetBoolValue(section_, "nvenc_single_pass", true)));
+      section_, "desktop_realtime_rate_control", ini_->GetBoolValue(section_, "nvenc_single_pass", false)));
   if (ini_->Delete(section_, "nvenc_single_pass")) {
     ini_->SetBoolValue(section_, "desktop_realtime_rate_control", desktop_realtime_rate_control_.load());
+    persist_config_migration = true;
+  }
+  // One-time upgrade from legacy LowLoad single-pass default to high-quality
+  // two-pass + AQ + P3 desktop encoding so upgraded v1.2.x users immediately
+  // get sharper text and lower burst congestion.
+  if (!ini_->GetBoolValue(section_, "desktop_hq_rc_migrated_v1", false)) {
+    desktop_realtime_rate_control_.store(false);
+    ini_->SetBoolValue(section_, "desktop_realtime_rate_control", false);
+    ini_->SetBoolValue(section_, "desktop_hq_rc_migrated_v1", true);
     persist_config_migration = true;
   }
   const long codec = ini_->GetLongValue(section_, "video_encode_format", 0);
@@ -444,6 +453,11 @@ int ConfigCenter::Load(LoadMode mode) {
   const long ctrl_deg = ini_->GetLongValue(section_, "controller_video_degradation", 2);
   controller_video_degradation_preference_.store(
       (ctrl_deg >= 0 && ctrl_deg <= 2) ? static_cast<int>(ctrl_deg) : 2);
+  controller_color_444_.store(
+      ini_->GetBoolValue(section_, "controller_color_444", false));
+  const long sharpening = ini_->GetLongValue(section_, "video_sharpening", 1);
+  video_sharpening_level_.store(
+      (sharpening >= 0 && sharpening <= 2) ? static_cast<int>(sharpening) : 1);
 
   if (mode == LoadMode::RepairFile && persist_config_migration && CommitIni() < 0) {
     return -1;
@@ -579,6 +593,11 @@ int ConfigCenter::Save() {
                      controller_video_frame_rate_.load());
   ini_->SetLongValue(section_, "controller_video_degradation",
                      controller_video_degradation_preference_.load());
+  ini_->SetBoolValue(section_, "controller_color_444",
+                     controller_color_444_.load());
+  ini_->SetLongValue(section_, "video_sharpening",
+                     video_sharpening_level_.load());
+  ini_->SetBoolValue(section_, "desktop_hq_rc_migrated_v1", true);
 
   SI_Error rc = CommitIni();
   if (rc < 0) {
@@ -1353,6 +1372,27 @@ int ConfigCenter::SetControllerVideoPreference(int quality, int fps,
   controller_video_quality_.store(q);
   controller_video_frame_rate_.store(f);
   controller_video_degradation_preference_.store(d);
+  return 0;
+}
+
+int ConfigCenter::SetControllerColor444(bool enabled) {
+  if (controller_color_444_.load() == enabled) return 0;
+  std::lock_guard<std::mutex> lock(file_path_mutex_);
+  if (StoreValues({{"controller_color_444", enabled ? "true" : "false"}}) != 0) {
+    return -1;
+  }
+  controller_color_444_.store(enabled);
+  return 0;
+}
+
+int ConfigCenter::SetVideoSharpeningLevel(int level) {
+  const int clamped = std::clamp(level, 0, 2);
+  if (video_sharpening_level_.load() == clamped) return 0;
+  std::lock_guard<std::mutex> lock(file_path_mutex_);
+  if (StoreValues({{"video_sharpening", std::to_string(clamped)}}) != 0) {
+    return -1;
+  }
+  video_sharpening_level_.store(clamped);
   return 0;
 }
 }  // namespace crossdesk

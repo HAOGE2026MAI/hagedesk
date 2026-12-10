@@ -58,9 +58,22 @@ inline const MiniRtcNativeVideoFrame* GetNativeVideoFrame(
                      frame->payload.cuda_nv12.context
                  ? frame
                  : nullptr;
+    case MiniRtcNativeVideoFrameCudaYuv444:
+      return frame->payload.cuda_yuv444.y_device_pointer != 0 &&
+                     frame->payload.cuda_yuv444.u_device_pointer != 0 &&
+                     frame->payload.cuda_yuv444.v_device_pointer != 0 &&
+                     frame->payload.cuda_yuv444.y_stride >= frame->width &&
+                     frame->payload.cuda_yuv444.u_stride >= frame->width &&
+                     frame->payload.cuda_yuv444.v_stride >= frame->width &&
+                     frame->payload.cuda_yuv444.context
+                 ? frame
+                 : nullptr;
     case MiniRtcNativeVideoFrameD3D11Nv12:
       return frame->payload.d3d11_nv12.texture &&
                      frame->payload.d3d11_nv12.shared_handle ? frame : nullptr;
+    case MiniRtcNativeVideoFrameD3D11Bgra:
+      return frame->payload.d3d11_bgra.texture &&
+                     frame->payload.d3d11_bgra.shared_handle ? frame : nullptr;
     case MiniRtcNativeVideoFrameD3D11DecodedNv12:
       return frame->payload.d3d11_decoded_nv12.texture ? frame : nullptr;
     case MiniRtcNativeVideoFrameCVPixelBuffer:
