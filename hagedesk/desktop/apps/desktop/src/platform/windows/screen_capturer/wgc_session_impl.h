@@ -109,6 +109,7 @@ class WgcSessionImpl : public WgcSession {
   bool last_show_cursor_ = false;
   bool frame_failure_reported_ = false;
   int applied_fps_ = 0;
+  int settle_refreshes_remaining_ = 0;
   std::chrono::steady_clock::time_point repeat_after_{};
   std::chrono::steady_clock::time_point next_hdr_check_{};
   float hdr_white_scale_ = 0;

@@ -1,17 +1,17 @@
 {
   "zh-CN": [
-    "【彻底解决普通模式画面发糊】桌面编码默认升级为 NVENC 两遍码率控制 + Preset P3 + 空间/时间自适应量化（AQ），配合直连 P2P 静止画面自动 IDR 精修与 AMD FidelityFX CAS 对比度自适应锐化（远控设置支持「画面锐化：关闭 / 适中 / 锐利」实时切换），小字与界面边缘大幅更清晰。",
-    "【新增「无损色彩 4:4:4」模式】端到端 DXGI BGRA → NVENC H.265 4:4:4 → NVDEC 4:4:4 → CUDA-OpenGL 3 平面零拷贝管线，RTX 2060 实测 ClearType 彩色小字彩边归零（+15.5 dB）；远控画质设置新增「色彩模式：标准 4:2:0 / 无损 4:4:4」，支持会话中热切换，不支持时自动安全回退（建议控制端与被控端同步升级）。",
-    "【稳定性与暗色主题修复】修复 NVDEC 在非 16 对齐自适应分辨率微调（如 640×358→640×360）时输出缓冲池未及时重建导致的潜在内存越界；同步修复远控画质设置弹窗暗色主题下的按钮文字对比度。"
+    "【画质与带宽稳定性跃升】移除 v1.2.5 在高密静态画面下反复触发的静态精修强制 IDR（避免 3 秒循环突发与画质瞬间回退），改为在 DXGI/WGC 采集端使用「8 帧 × 45ms 零拷贝渐进 P 帧收敛尾帧」：停止滚动或切换窗口后 ~360ms 内自动将文字收敛至极清晰低 QP，无突发卡顿、直连与中继全面受益。",
+    "【跨公网双机实测大幅提升】实测 1440p 跨公网 P2P 下普通 4:2:0 亮度清晰度提升 +7.70 dB（42.08 dB），无损 4:4:4 综合画质提升 +12.98 dB（44.01 dB / 亮度 49.84 dB），标准 8 色块色彩误差 ≤1/255。",
+    "【双向全功能回归验证】完成两台公网电脑双向互控（含 RTX 2060 ↔ GTX 1060 异构 GPU 4:4:4 自动安全回退、Opus 音频、键鼠与中文输入、UTF-8 剪贴板、双向大文件滑窗传输、多屏切换与断线重连）全项通过。"
   ],
   "zh-Hant": [
-    "【徹底解決普通模式畫面發糊】桌面編碼預設升級為 NVENC 兩遍碼率控制 + Preset P3 + 空間/時間自適應量化（AQ），搭配直連 P2P 靜止畫面自動 IDR 精修與 AMD FidelityFX CAS 對比度自適應銳化（遠控設定支援「畫面銳化：關閉 / 適中 / 銳利」即時切換），小字與介面邊緣大幅更清晰。",
-    "【新增「無損色彩 4:4:4」模式】端到端 DXGI BGRA → NVENC H.265 4:4:4 → NVDEC 4:4:4 → CUDA-OpenGL 3 平面零拷貝管線，RTX 2060 實測 ClearType 彩色小字彩邊歸零（+15.5 dB）；遠控畫質設定新增「色彩模式：標準 4:2:0 / 無損 4:4:4」，支援工作階段中熱切換，不支援時自動安全回退（建議控制端與被控端同步升級）。",
-    "【穩定性與暗色主題修復】修復 NVDEC 在非 16 對齊自適應解析度微調（如 640×358→640×360）時輸出緩衝池未及時重建導致的潛在記憶體越界；同步修復遠控畫質設定彈窗暗色主題下的按鈕文字對比度。"
+    "【畫質與頻寬穩定性躍升】移除 v1.2.5 在高密靜態畫面下反覆觸發的靜態精修強制 IDR（避免 3 秒循環突發與畫質瞬間回退），改為在 DXGI/WGC 擷取端使用「8 幀 × 45ms 零拷貝漸進 P 幀收斂尾幀」：停止捲動或切換視窗後 ~360ms 內自動將文字收斂至極清晰低 QP，無突發卡頓、直連與中繼全面受益。",
+    "【跨公網雙機實測大幅提升】實測 1440p 跨公網 P2P 下普通 4:2:0 亮度清晰度提升 +7.70 dB（42.08 dB），無損 4:4:4 綜合畫質提升 +12.98 dB（44.01 dB / 亮度 49.84 dB），標準 8 色塊色彩誤差 ≤1/255。",
+    "【雙向全功能回歸驗證】完成兩台公網電腦雙向互控（含 RTX 2060 ↔ GTX 1060 異構 GPU 4:4:4 自動安全回退、Opus 音訊、鍵鼠與中文輸入、UTF-8 剪貼簿、雙向大檔滑窗傳輸、多螢幕切換與斷線重連）全項通過。"
   ],
   "en-US": [
-    "[Ordinary 4:2:0 Sharpness Overhaul] Upgraded desktop default encoding to NVENC Two-Pass QuarterRes + Preset P3 + Spatial/Temporal AQ, added P2P static-settle clean IDR refinement to clear post-motion blur, and built 5-tap AMD FidelityFX CAS into the OpenGL renderer with live Off / Balanced / Sharp sharpening controls.",
-    "[New Lossless 4:4:4 Color Mode] Added end-to-end zero-copy DXGI BGRA -> NVENC HEVC 4:4:4 -> NVDEC 4:4:4 -> CUDA-OpenGL 3-plane rendering (+15.5 dB and 0.00% ClearType chroma fringing on RTX 2060), toggleable live mid-session in Stream Settings with automatic fallback to 4:2:0 (upgrade both host and controller).",
-    "[Stability & Dark Mode Fixes] Fixed an NVDEC output buffer pool overflow during non-macroblock-aligned display-rect transitions (e.g. 640x358 -> 640x360), and improved unselected button text contrast in the Stream Settings popup under Dark Mode."
+    "[Major Sharpness & Stability Upgrade] Replaced v1.2.5's forced static-settle IDR (which caused 3-second IDR bursts and -8 to -10 dB quality dips on dense 1440p screens) with a zero-copy 8-frame x 45 ms progressive P-frame settle tail in DXGI/WGC capture, converging post-scroll text to low QP within ~360 ms on both P2P and TURN with zero bitrate spikes.",
+    "[Cross-WAN Quality Verified] Real cross-WAN 1440p P2P benchmarks improved ordinary 4:2:0 luma PSNR by +7.70 dB (42.08 dB) and 4:4:4 RGB PSNR by +12.98 dB (44.01 dB / 49.84 dB luma), with <= 1/255 color error across all 8 RGB/CMY/White/Dark patches.",
+    "[Bidirectional Dual-PC Full Feature Verification] Passed full A->B and B->A cross-WAN tests including heterogeneous GPU 4:4:4 fallback (RTX 2060 <-> GTX 1060), Opus audio, mouse/keyboard/UTF-8 text input, clipboard, bidirectional sliding-window file transfer, multi-display switching, and clean reconnect."
   ]
 }

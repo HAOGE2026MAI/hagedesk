@@ -196,49 +196,6 @@ void TestStartingBitrateDefaults() {
   assert(capped.relay_max_bps == 1'200'000);
 }
 
-void TestStaticQualityRefinementPolicy() {
-  using minirtc::VideoAdaptationPolicy;
-
-  // Baseline valid P2P screen-content refinement trigger after static hold.
-  assert(VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      /*is_screen_content=*/true, /*is_relay_path=*/false,
-      /*needs_refine=*/true, /*static_content_candidate=*/true,
-      /*static_duration_ms=*/VideoAdaptationPolicy::kStaticRefineHoldMs,
-      /*now_ms=*/5'000, /*last_refine_ms=*/0,
-      /*target_bitrate_bps=*/8'000'000, /*pacer_queue_ms=*/5));
-
-  // Relay path must never fire static-settle IDR bursts.
-  assert(!VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      true, /*is_relay_path=*/true, true, true, 1'000, 5'000, 0, 8'000'000, 0));
-
-  // Must wait for full static hold window (450 ms).
-  assert(!VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      true, false, true, true,
-      VideoAdaptationPolicy::kStaticRefineHoldMs - 1, 5'000, 0, 8'000'000, 0));
-
-  // Must respect cooldown (3000 ms) since last refinement IDR.
-  assert(!VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      true, false, true, true, 1'000, 7'999, 5'000, 8'000'000, 0));
-  assert(VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      true, false, true, true, 1'000, 8'000, 5'000, 8'000'000, 0));
-
-  // Low bandwidth (< 3 Mbps) or congested pacer (> 20 ms) suppresses IDR.
-  assert(!VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      true, false, true, true, 1'000, 10'000, 0,
-      VideoAdaptationPolicy::kStaticRefineMinBitrateBps - 1, 0));
-  assert(!VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      true, false, true, true, 1'000, 10'000, 0, 8'000'000,
-      VideoAdaptationPolicy::kStaticRefineMaxPacerQueueMs + 1));
-
-  // Non-screen, already-clean, or non-static frames do not trigger.
-  assert(!VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      false, false, true, true, 1'000, 10'000, 0, 8'000'000, 0));
-  assert(!VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      true, false, false, true, 1'000, 10'000, 0, 8'000'000, 0));
-  assert(!VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-      true, false, true, false, 1'000, 10'000, 0, 8'000'000, 0));
-}
-
 }  // namespace
 
 int main() {
@@ -247,7 +204,6 @@ int main() {
   TestDirectRecoveryRespectsLossAndFeedbackFreshness();
   TestRelayPathNeverTriggersDirectRecovery();
   TestStartingBitrateDefaults();
-  TestStaticQualityRefinementPolicy();
   std::cout << "direct_bwe_recovery_test: ALL PASSED\n";
   return 0;
 }

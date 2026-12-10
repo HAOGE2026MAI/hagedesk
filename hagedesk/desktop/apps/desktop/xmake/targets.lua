@@ -1012,6 +1012,29 @@ function setup_targets()
             add_syslinks("d3d11", "dxgi")
         end
 
+    if is_os("windows") then
+        target("hagedesk_e2e_verify")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_defines("FMT_CONSTEVAL=")
+            add_deps("minirtc", "crossdesk_wire", "screen_capturer", "rd_log")
+            add_packages("nlohmann_json", "libyuv", "spdlog", "libsdl3")
+            add_files("apps/desktop/tests/hagedesk_e2e_verify.cpp",
+                "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
+                "apps/desktop/src/platform/common/gui/cuda_driver.cpp",
+                "apps/desktop/src/platform/common/gui/cuda_opengl_interop.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_opengl_video.cpp")
+            add_includedirs("apps/desktop/src",
+                "apps/desktop/src/gui",
+                "apps/desktop/src/platform/common/gui",
+                "apps/desktop/src/platform/windows/screen_capturer",
+                "deps/submodules/minirtc/src/api",
+                "deps/submodules/minirtc/src/shared")
+            add_links("opengl32")
+            add_syslinks("d3d11", "dxgi")
+    end
+
     -- EDID monitor names and the live per-display model lookup.
     target("monitor_model_test")
         set_kind("binary")

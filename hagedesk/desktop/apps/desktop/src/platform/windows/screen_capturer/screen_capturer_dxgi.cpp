@@ -562,7 +562,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
     }
   };
   std::chrono::steady_clock::time_point last_delivery{};
-  bool final_refresh_pending = false;
+  int settle_refreshes_remaining = 0;
   std::optional<bool> last_desktop_cursor_embedded;
   int cached_monitor = -1;
   uint64_t cached_generation = 0;
@@ -576,6 +576,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
       cached_gpu.Reset();
       cached_cpu.reset();
       cached_frame_valid = false;
+      settle_refreshes_remaining = 0;
       last_sample = {};
       last_outcome = DxgiAcquireOutcome::kNone;
       pacer.Reset();
@@ -658,6 +659,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
     }
     if (!duplication_ || RequestedFallback() != ScreenCaptureMethod::Auto) {
       cached_frame_valid = false;
+      settle_refreshes_remaining = 0;
       last_sample = {};
       last_outcome = DxgiAcquireOutcome::kNone;
       pacer.Reset();
@@ -687,7 +689,11 @@ void ScreenCapturerDxgi::CaptureLoop() {
       cached_cursor_embedded = embedded;
       cached_monitor = frame_monitor;
       cached_frame_valid = true;
-      final_refresh_pending = changed;
+      if (changed) {
+        settle_refreshes_remaining = kStaticSettleRefreshCount;
+      } else if (settle_refreshes_remaining > 0) {
+        --settle_refreshes_remaining;
+      }
       last_delivery = std::chrono::steady_clock::now();
       const auto stream_id = MakeDisplayStreamId(frame_monitor);
       capture_lock.unlock();
@@ -741,9 +747,12 @@ void ScreenCapturerDxgi::CaptureLoop() {
       const bool refresh_pointer = refresh_pointer_.load(std::memory_order_relaxed) &&
           (pointer_shape_changed || CursorImageChanged(cached_cursor.info, cursor.info));
       const bool need_cpu = cached_gpu && wmf_demand_ && wmf_demand_->PrefersCpu();
-      // A throttled viewer may have missed the last present. Offer it once
-      // after a 15 fps preview period, then use the idle cadence.
-      const auto interval = final_refresh_pending ? kFinalFrameRefreshDelay : kIdleRefreshInterval;
+      // Emit a short progressive P-frame settle tail (~360 ms) after desktop
+      // changes stop so hardware encoders refine text residuals down to low QP,
+      // then fall back to the 1 fps idle cadence.
+      const auto interval = settle_refreshes_remaining > 0
+                                ? kStaticSettleRefreshDelay
+                                : kIdleRefreshInterval;
       if (!redraw && !refresh_pointer && !need_cpu && !format_switch &&
           std::chrono::steady_clock::now() - last_delivery < interval)
         return false;
@@ -792,7 +801,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
         }
         cached_cpu.reset();
       }
-      publish(cursor, embedded, redraw || refresh_pointer);
+      publish(cursor, embedded, redraw);
       return redraw || refresh_pointer;
     };
     Microsoft::WRL::ComPtr<IDXGIResource> desktop_resource;
@@ -868,11 +877,11 @@ void ScreenCapturerDxgi::CaptureLoop() {
     timeout_input.has_pending_readback = pending_readbacks_ > 0;
     timeout_input.cached_frame_valid =
         cached_frame_valid && cached_monitor == frame_monitor;
-    timeout_input.final_refresh_pending = final_refresh_pending;
+    timeout_input.final_refresh_pending = settle_refreshes_remaining > 0;
     timeout_input.now = CaptureFramePacer::Clock::now();
     timeout_input.next_topology_check = next_topology_check;
     timeout_input.last_delivery = last_delivery;
-    timeout_input.final_refresh_delay = kFinalFrameRefreshDelay;
+    timeout_input.final_refresh_delay = kStaticSettleRefreshDelay;
     timeout_input.idle_refresh_interval = kIdleRefreshInterval;
     const uint32_t acquire_timeout_ms =
         ComputeDxgiAcquireTimeoutMs(timeout_input);

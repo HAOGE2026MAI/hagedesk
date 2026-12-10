@@ -20,8 +20,8 @@ Self-hosted remote desktop suite (Windows Desktop client + MiniRTC media stack +
 
 ## Synced Local Commits
 
-- `hagedesk/desktop` (`hagedesk`): `6c895d6 (2026-12-10) feat(v1.2.5): overhaul 4:2:0 sharpness (P3 AQ + FidelityFX CAS) and add end-to-end HEVC 4:4:4 mode`
-- `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `0c6ed77 (2026-12-10) feat(nvcodec): add HEVC 4:4:4 live toggle, P3 two-pass AQ, static-settle IDR, and NVDEC display-rect pool fix`
+- `hagedesk/desktop` (`hagedesk`): `2a4f0cd (2026-12-10) feat(capture): progressive zero-copy static-settle P-frame tail & v1.2.6 release`
+- `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `5d0fe8f (2026-12-10) fix(transport): remove destructive static-settle forced IDR loop`
 
 ## Excluded From GitHub Mirror
 

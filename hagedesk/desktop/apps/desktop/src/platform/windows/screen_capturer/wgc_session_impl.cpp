@@ -69,6 +69,7 @@ int WgcSessionImpl::Pause() {
   is_paused_ = true;
   restart_on_sample_ = false;
   pending_frame_ = nullptr;
+  settle_refreshes_remaining_ = 0;
   repeat_after_ = {};
 
   if (!is_initialized_) {
@@ -307,6 +308,7 @@ WgcSessionImpl::DetachStopResourcesLocked() {
   reinit_on_sample_ = false;
 
   detached.pending_frame = std::exchange(pending_frame_, nullptr);
+  settle_refreshes_remaining_ = 0;
   repeat_after_ = {};
   applied_fps_ = 0;
 
@@ -393,10 +395,19 @@ std::chrono::steady_clock::time_point WgcSessionImpl::Sample(
         const auto now = std::chrono::steady_clock::now();
         if (pointer_changed) {
           if (observer_) observer_->RepeatFrame(id_);
-          repeat_after_ = now + ScreenCapturer::kFinalFrameRefreshDelay;
+          repeat_after_ = now + (settle_refreshes_remaining_ > 0
+                                     ? ScreenCapturer::kStaticSettleRefreshDelay
+                                     : ScreenCapturer::kFinalFrameRefreshDelay);
         } else if (repeat_after_ != std::chrono::steady_clock::time_point{} &&
                    now >= repeat_after_) {
-          repeat_after_ = now + ScreenCapturer::kIdleRefreshInterval;
+          if (settle_refreshes_remaining_ > 0) {
+            --settle_refreshes_remaining_;
+            repeat_after_ = now + (settle_refreshes_remaining_ > 0
+                                       ? ScreenCapturer::kStaticSettleRefreshDelay
+                                       : ScreenCapturer::kIdleRefreshInterval);
+          } else {
+            repeat_after_ = now + ScreenCapturer::kIdleRefreshInterval;
+          }
           if (observer_) observer_->RepeatFrame(id_);
         }
       } else {
@@ -509,7 +520,9 @@ void WgcSessionImpl::ReadFrameLocked(
                             cursor_captured},
           id_);
       frame_failure_reported_ = false;
-      repeat_after_ = std::chrono::steady_clock::now() + ScreenCapturer::kFinalFrameRefreshDelay;
+      settle_refreshes_remaining_ = ScreenCapturer::kStaticSettleRefreshCount;
+      repeat_after_ =
+          std::chrono::steady_clock::now() + ScreenCapturer::kStaticSettleRefreshDelay;
     }
   }
 }
@@ -517,6 +530,7 @@ void WgcSessionImpl::ReadFrameLocked(
 void WgcSessionImpl::ReportFrameFailureLocked(
     HRESULT error, wgc_session_observer*& notify_observer) {
   pending_frame_ = nullptr;
+  settle_refreshes_remaining_ = 0;
   repeat_after_ = {};
   if (frame_failure_reported_) return;
   frame_failure_reported_ = true;

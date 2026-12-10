@@ -377,8 +377,6 @@ class IceTransportController
     int64_t high_encode_queue_drop_since_ms = 0;
     EncoderQualityStats last_encoder_quality_stats;
     float normalized_qp_ewma = -1.0f;
-    bool needs_static_quality_refine = false;
-    int64_t last_static_quality_refine_ms = 0;
     std::deque<std::pair<int64_t, int>> encode_queue_delay_samples;
     int64_t encode_queue_delay_tracking_started_ms = 0;
     bool encode_queue_delay_window_ready = false;
@@ -531,8 +529,6 @@ class IceTransportController
     void ResetEncoderQualityTracking() {
       last_encoder_quality_stats = {};
       normalized_qp_ewma = -1.0f;
-      needs_static_quality_refine = false;
-      last_static_quality_refine_ms = 0;
     }
 
     void ResetEncodeQueueDelayTracking() {

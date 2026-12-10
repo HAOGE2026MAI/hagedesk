@@ -1456,15 +1456,6 @@ void IceTransportController::MaybeDegradeResolutionOnEncodeTime(
             ? normalized_qp
             : context->normalized_qp_ewma * (1.0f - kQpEwmaAlpha) +
                   normalized_qp * kQpEwmaAlpha;
-    if (context->last_encoder_quality_stats.qp >=
-            VideoAdaptationPolicy::kStaticRefineHighQpThreshold &&
-        encoded_frame.Size() >= VideoAdaptationPolicy::kStaticRefineMinFrameBytes) {
-      context->needs_static_quality_refine = true;
-    } else if (encoded_frame.FrameType() == VideoFrameType::kVideoFrameKey &&
-               context->last_encoder_quality_stats.qp <
-                   VideoAdaptationPolicy::kStaticRefineHighQpThreshold) {
-      context->needs_static_quality_refine = false;
-    }
   }
 
   const uint64_t capture_input_total =
@@ -4263,23 +4254,6 @@ void IceTransportController::PostUpdates(webrtc::NetworkControlUpdate update) {
 
           const int64_t candidate_duration_ms =
               now_ms - context->static_content_candidate_since_ms;
-          const int64_t pacer_queue_ms =
-              paced_sender_ ? paced_sender_->ExpectedQueueTime().ms() : 0;
-          if (VideoAdaptationPolicy::ShouldTriggerStaticQualityRefine(
-                  is_screen_content, relay_path_state_.load() == 1,
-                  context->needs_static_quality_refine, static_content_candidate,
-                  candidate_duration_ms, now_ms,
-                  context->last_static_quality_refine_ms, sub_target_bitrate,
-                  pacer_queue_ms)) {
-            context->needs_static_quality_refine = false;
-            context->last_static_quality_refine_ms = now_ms;
-            FullIntraRequest(channel_name);
-            LOG_INFO(
-                "Static-settle quality refinement IDR: channel={} qp={} "
-                "bitrate={} pacer_ms={}",
-                channel_name, context->last_encoder_quality_stats.qp,
-                sub_target_bitrate, pacer_queue_ms);
-          }
           if (!context->freeze_resolution && static_content_candidate &&
               candidate_duration_ms >=
                   VideoAdaptationPolicy::kStaticContentEnterHoldMs) {

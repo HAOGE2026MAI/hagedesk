@@ -54,15 +54,6 @@ public:
   static constexpr size_t kLowFrameRateWindowCount = 3;
   static constexpr size_t kLowFrameRateRequiredWindows = 2;
   static constexpr int kBalancedFrameRate = 30;
-  // Static-settle quality refinement: after a dynamic burst leaves desktop
-  // text encoded at high QP, emit one clean IDR once the screen settles on a
-  // healthy direct P2P path so static text does not stay permanently soft.
-  static constexpr int kStaticRefineHighQpThreshold = 28;
-  static constexpr size_t kStaticRefineMinFrameBytes = 4096;
-  static constexpr int64_t kStaticRefineHoldMs = 450;
-  static constexpr int64_t kStaticRefineCooldownMs = 3000;
-  static constexpr int kStaticRefineMinBitrateBps = 3'000'000;
-  static constexpr int64_t kStaticRefineMaxPacerQueueMs = 20;
 
   static int MinimumFrameRate(int configured_frame_rate,
                               bool balanced = false) {
@@ -225,25 +216,6 @@ public:
            IsBandwidthStartupGraceElapsed(now_ms, source_started_ms) &&
            now_ms >= last_resolution_change_ms &&
            now_ms - last_resolution_change_ms >= kBandwidthResolutionCooldownMs;
-  }
-
-  static bool ShouldTriggerStaticQualityRefine(
-      bool is_screen_content, bool is_relay_path, bool needs_refine,
-      bool static_content_candidate, int64_t static_duration_ms,
-      int64_t now_ms, int64_t last_refine_ms, int target_bitrate_bps,
-      int64_t pacer_queue_ms) {
-    if (!is_screen_content || is_relay_path || !needs_refine ||
-        !static_content_candidate) {
-      return false;
-    }
-    if (static_duration_ms < kStaticRefineHoldMs) return false;
-    if (last_refine_ms > 0 && now_ms >= last_refine_ms &&
-        now_ms - last_refine_ms < kStaticRefineCooldownMs) {
-      return false;
-    }
-    if (target_bitrate_bps < kStaticRefineMinBitrateBps) return false;
-    if (pacer_queue_ms > kStaticRefineMaxPacerQueueMs) return false;
-    return true;
   }
 };
 

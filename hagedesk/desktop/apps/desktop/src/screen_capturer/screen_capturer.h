@@ -31,6 +31,11 @@ class ScreenCapturer {
   static constexpr int kDisplayTopologyChanged = -2;
   // Offer the last change once after a 15 fps viewer's sampling interval.
   static constexpr auto kFinalFrameRefreshDelay = std::chrono::milliseconds(67);
+  // Emit a short progressive P-frame settle tail after desktop updates stop so
+  // hardware encoders (NVENC/WMF) refine residual text sharpness to low QP
+  // within ~360 ms without triggering destructive intra-frame bursts.
+  static constexpr int kStaticSettleRefreshCount = 8;
+  static constexpr auto kStaticSettleRefreshDelay = std::chrono::milliseconds(45);
   // Give joining or recovering viewers another copy of a still desktop.
   static constexpr auto kIdleRefreshInterval = std::chrono::seconds(1);
   // |stream_id| is a logical MiniRTC stream ID (DisplayN), not a platform
