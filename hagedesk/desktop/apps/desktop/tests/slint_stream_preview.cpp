@@ -55,17 +55,17 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
     theme.set_custom_caption_buttons(true);
     theme.set_dark_mode(dark_theme);
     if (dark_theme) {
-      theme.set_active_background(slint::Color::from_rgb_uint8(22, 26, 41));
-      theme.set_active_text(slint::Color::from_rgb_uint8(241, 245, 255));
-      theme.set_inactive_background(slint::Color::from_rgb_uint8(29, 34, 53));
+      theme.set_active_background(slint::Color::from_rgb_uint8(19, 27, 44));
+      theme.set_active_text(slint::Color::from_rgb_uint8(248, 250, 252));
+      theme.set_inactive_background(slint::Color::from_rgb_uint8(15, 22, 38));
       theme.set_inactive_text(slint::Color::from_rgb_uint8(148, 163, 184));
-      theme.set_highlight(slint::Color::from_rgb_uint8(124, 131, 255));
+      theme.set_highlight(slint::Color::from_rgb_uint8(59, 130, 246));
     } else {
-      theme.set_active_background(slint::Color::from_rgb_uint8(238, 241, 248));
-      theme.set_active_text(slint::Color::from_rgb_uint8(20, 23, 43));
-      theme.set_inactive_background(slint::Color::from_rgb_uint8(244, 246, 251));
-      theme.set_inactive_text(slint::Color::from_rgb_uint8(100, 108, 138));
-      theme.set_highlight(slint::Color::from_rgb_uint8(79, 70, 229));
+      theme.set_active_background(slint::Color::from_rgb_uint8(246, 248, 251));
+      theme.set_active_text(slint::Color::from_rgb_uint8(17, 24, 39));
+      theme.set_inactive_background(slint::Color::from_rgb_uint8(239, 243, 248));
+      theme.set_inactive_text(slint::Color::from_rgb_uint8(107, 114, 128));
+      theme.set_highlight(slint::Color::from_rgb_uint8(37, 99, 235));
     }
   }
   stream->set_device_name("YJH-公司台式机");
@@ -85,6 +85,19 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
   stream->on_switch_display([&](int index) { stream->set_selected_display(index); });
   stream->show();
   screen.Settle();
+
+  if (windows_titlebar) {
+    const float tabs_w = stream->get_windows_tabs_width();
+    const float right_w = stream->get_windows_right_action_width();
+    const float drag_span = 1280.0f - 138.0f - right_w - tabs_w;
+    std::cout << "STREAM[" << tag << "] tabs_plus_status_w=" << tabs_w
+              << " right_action_w=" << right_w
+              << " draggable_span=" << drag_span << '\n';
+    if (tabs_w < 300.0f || right_w > 120.0f || drag_span < 180.0f) {
+      std::cerr << "FAIL: StreamWindow caption drag/status geometry invalid!\n";
+      std::exit(1);
+    }
+  }
 
   const std::string prefix = directory + "/stream-" + tag;
   WritePpm(screen, prefix + "-1-collapsed.ppm");
@@ -131,6 +144,11 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
   stream->set_stats_codec_hw("硬编/硬解");
   stream->set_stats_codec_mode("H265");
   stream->set_stats_encoder("H265 (D3D11VA)");
+  stream->set_game_mouse_available(true);
+  stream->set_microphone_visible(true);
+  // Capture single-display G1 with expanded floating toolbar (direct comparison with screenshot 1 & 2)
+  screen.Settle();
+  WritePpm(screen, prefix + "-4b-g1-expanded.ppm");
   // Collapse control bar first
   screen.Click(19, top + 19);
   stream->set_title_security_open(true);

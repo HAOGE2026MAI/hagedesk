@@ -14,9 +14,9 @@ export component LiquidGlassPill inherits Rectangle {
     in property <bool> icon-badge: false;
     in property <brush> icon-badge-bg: HageTheme.sky-soft;
     in property <color> text-color: HageTheme.text-primary;
-    in property <length> font-size: 13px;
+    in property <length> font-size: 14px;
     in property <int> font-weight: 500;
-    in property <length> icon-size: 13px;
+    in property <length> icon-size: 14px;
     in property <length> pad-x: 16px;
     in property <length> item-spacing: 7px;
     in property <bool> enabled: true;
@@ -227,7 +227,7 @@ export component GlassInput inherits Rectangle {
     in property <bool> pill: true;
     in property <bool> password: false;
     in property <bool> enabled: true;
-    in property <length> font-size: 13px;
+    in property <length> font-size: 14px;
     out property <bool> has-focus: inp.has-focus;
     callback edited(string);
     callback accepted();
@@ -262,18 +262,18 @@ export component GlassInput inherits Rectangle {
             spacing: 8px;
 
             if root.has-leading-svg: Image {
-                y: (parent.height - 14px) / 2;
-                width: 14px;
-                height: 14px;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
                 source: root.leading-svg;
-                colorize: inp.has-focus ? HageTheme.accent : HageTheme.text-disabled;
+                colorize: inp.has-focus ? HageTheme.accent : HageTheme.text-muted;
                 image-fit: contain;
             }
             if !root.has-leading-svg && root.leading-icon != "": Text {
                 text: root.leading-icon;
                 font-family: "Font Awesome 6 Free";
                 font-weight: 900;
-                color: inp.has-focus ? HageTheme.accent : HageTheme.text-disabled;
+                color: inp.has-focus ? HageTheme.accent : HageTheme.text-muted;
                 font-size: 12px;
                 vertical-alignment: center;
             }
@@ -287,7 +287,7 @@ export component GlassInput inherits Rectangle {
                     width: parent.width;
                     height: parent.height;
                     text: root.placeholder;
-                    color: HageTheme.text-disabled;
+                    color: HageTheme.text-muted;
                     font-size: root.font-size;
                     vertical-alignment: center;
                 }
@@ -342,7 +342,7 @@ export component GlassBadge inherits Rectangle {
     in property <string> text: "";
     in property <string> kind: "online";
     in property <bool> show-dot: true;
-    in property <length> font-size: 11px;
+    in property <length> font-size: 12px;
 
     height: 22px;
     width: badge-row.preferred-width;

@@ -444,6 +444,7 @@ export component MainWindow inherits Window {
     max-height: (root.gallery-mode || root.uu-mode) ? 16384px : root.minimum-window-height;
     no-frame: root.custom-titlebar || root.hage-windows-titlebar;
     background: root.wayland-titlebar ? transparent : HageTheme.shell-bg;
+    default-font-family: "Microsoft YaHei UI";
     default-font-size: ImGuiFontStyle.base;
 
     // HageDesk modern workspace stage (Classic View kept gated by !uu-mode)

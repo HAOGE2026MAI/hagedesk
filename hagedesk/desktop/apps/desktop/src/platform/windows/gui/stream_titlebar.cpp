@@ -62,13 +62,13 @@ void ApplyTitlebarTheme(HWND window, const ui::StreamWindow& stream) {
     theme.set_highlight_text(ToColor(GetSysColor(COLOR_HIGHLIGHTTEXT)));
     return;
   }
-  // HageDesk Frosted Light (#f4f7fb) and Obsidian Dark (#0f1422) titlebar palette
-  // matching HageTheme across both the main workspace and remote stream windows.
-  const COLORREF active = dark ? RGB(15, 20, 34) : RGB(244, 247, 251);
-  const COLORREF inactive = dark ? RGB(20, 27, 45) : RGB(237, 242, 248);
-  const COLORREF active_text = dark ? RGB(241, 245, 249) : RGB(15, 23, 42);
-  const COLORREF muted_text = dark ? RGB(148, 163, 184) : RGB(100, 116, 139);
-  const COLORREF highlight = dark ? RGB(56, 189, 248) : RGB(14, 165, 233);
+  // Clean modern desktop Light (#f6f8fb) and Dark (#131b2c) titlebar palette
+  // matching HageTheme.sidebar-bg across both the main workspace and remote stream windows.
+  const COLORREF active = dark ? RGB(19, 27, 44) : RGB(246, 248, 251);
+  const COLORREF inactive = dark ? RGB(15, 22, 38) : RGB(239, 243, 248);
+  const COLORREF active_text = dark ? RGB(248, 250, 252) : RGB(17, 24, 39);
+  const COLORREF muted_text = dark ? RGB(148, 163, 184) : RGB(107, 114, 128);
+  const COLORREF highlight = dark ? RGB(59, 130, 246) : RGB(37, 99, 235);
   theme.set_active_background(ToColor(active));
   theme.set_active_text(ToColor(active_text));
   theme.set_inactive_background(ToColor(inactive));
@@ -86,7 +86,7 @@ void ApplyCaptionColor(HWND window, const ui::StreamWindow& stream, bool active)
   (void)hr;
 #ifdef DWMWA_BORDER_COLOR
   if (!theme.get_high_contrast()) {
-    const COLORREF border = theme.get_dark_mode() ? RGB(38, 46, 74) : RGB(214, 220, 236);
+    const COLORREF border = theme.get_dark_mode() ? RGB(30, 41, 59) : RGB(230, 235, 242);
     DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border, sizeof(border));
   }
 #endif
@@ -360,14 +360,14 @@ void ApplyMainWindowDwmTheme(HWND window, const ui::MainWindow& main) {
   if (!window) return;
   const bool dark = main.global<ui::HageTheme>().get_dark();
   ApplyImmersiveDarkMode(window, dark);
-  const COLORREF caption = dark ? RGB(15, 20, 34) : RGB(244, 247, 251);
+  const COLORREF caption = dark ? RGB(19, 27, 44) : RGB(246, 248, 251);
   DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
 #ifdef DWMWA_TEXT_COLOR
-  const COLORREF text = dark ? RGB(241, 245, 249) : RGB(15, 23, 42);
+  const COLORREF text = dark ? RGB(248, 250, 252) : RGB(17, 24, 39);
   DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &text, sizeof(text));
 #endif
 #ifdef DWMWA_BORDER_COLOR
-  const COLORREF border = dark ? RGB(38, 49, 74) : RGB(226, 232, 240);
+  const COLORREF border = dark ? RGB(30, 41, 59) : RGB(230, 235, 242);
   DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border, sizeof(border));
 #endif
 }

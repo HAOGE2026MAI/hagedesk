@@ -94,17 +94,19 @@ void ConfigureWindowsSlintFontFallback(std::string_view locale) {
   if (GetEnvironmentVariableW(L"SLINT_FONT_PATH", nullptr, 0) > 0) return;
 
   if (locale == "zh-CN") {
-    slint::set_extra_font_fallback({"Microsoft YaHei", "DengXian", "Noto Sans CJK SC",
-                                    "Source Han Sans SC", "SimHei", "SimSun", "Microsoft JhengHei"});
+    slint::set_extra_font_fallback({"Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI",
+                                    "DengXian", "Noto Sans CJK SC", "Source Han Sans SC",
+                                    "SimHei", "SimSun", "Microsoft JhengHei UI", "Microsoft JhengHei"});
   } else if (locale == "zh-Hant") {
-    slint::set_extra_font_fallback({"Microsoft JhengHei", "Noto Sans CJK TC", "Source Han Sans TC",
-                                    "PMingLiU", "MingLiU", "Microsoft YaHei"});
+    slint::set_extra_font_fallback({"Microsoft JhengHei UI", "Microsoft JhengHei", "Segoe UI",
+                                    "Noto Sans CJK TC", "Source Han Sans TC",
+                                    "PMingLiU", "MingLiU", "Microsoft YaHei UI", "Microsoft YaHei"});
   } else if (locale == "ja") {
-    slint::set_extra_font_fallback({"Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "MS Gothic"});
+    slint::set_extra_font_fallback({"Yu Gothic UI", "Segoe UI", "Meiryo", "Noto Sans CJK JP", "MS Gothic"});
   } else if (locale == "ko") {
-    slint::set_extra_font_fallback({"Malgun Gothic", "Noto Sans CJK KR", "Gulim"});
+    slint::set_extra_font_fallback({"Malgun Gothic", "Segoe UI", "Noto Sans CJK KR", "Gulim"});
   } else {
-    slint::set_extra_font_fallback({});
+    slint::set_extra_font_fallback({"Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei"});
   }
 }
 

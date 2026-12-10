@@ -266,9 +266,9 @@ export component HageDeskStage inherits Rectangle {
         height: parent.height;
         spacing: 0px;
 
-        // ==================== LEFT NAVIGATION SIDEBAR (266px) ====================
+        // ==================== LEFT NAVIGATION SIDEBAR (274px) ====================
         Rectangle {
-            width: 266px;
+            width: 274px;
             background: HageTheme.sidebar-bg;
 
             VerticalLayout {
@@ -377,8 +377,8 @@ export component HageDeskStage inherits Rectangle {
                                     Text {
                                         text: root.app-version != "" ? "v" + root.app-version : "v1.2.7";
                                         color: root.update-available ? HageTheme.accent-text
-                                             : HageTheme.text-muted;
-                                        font-size: 11px;
+                                             : HageTheme.text-secondary;
+                                        font-size: 12px;
                                         font-weight: 500;
                                         vertical-alignment: center;
                                     }
@@ -425,9 +425,9 @@ export component HageDeskStage inherits Rectangle {
                                 alignment: center;
                                 spacing: 7px;
                                 Image {
-                                    y: (parent.height - 15px) / 2;
-                                    width: 15px;
-                                    height: 15px;
+                                    y: (parent.height - 16px) / 2;
+                                    width: 16px;
+                                    height: 16px;
                                     source: @image-url("icons/grid-apps.svg");
                                     colorize: wall-btn-touch.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
                                     image-fit: contain;
@@ -435,7 +435,7 @@ export component HageDeskStage inherits Rectangle {
                                 Text {
                                     text: "设备墙";
                                     color: HageTheme.text-primary;
-                                    font-size: 13px;
+                                    font-size: 14px;
                                     font-weight: 500;
                                     vertical-alignment: center;
                                 }
@@ -463,9 +463,9 @@ export component HageDeskStage inherits Rectangle {
                                 alignment: center;
                                 spacing: 7px;
                                 Image {
-                                    y: (parent.height - 15px) / 2;
-                                    width: 15px;
-                                    height: 15px;
+                                    y: (parent.height - 16px) / 2;
+                                    width: 16px;
+                                    height: 16px;
                                     source: @image-url("icons/ip-direct.svg");
                                     colorize: ip-btn-touch.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
                                     image-fit: contain;
@@ -473,7 +473,7 @@ export component HageDeskStage inherits Rectangle {
                                 Text {
                                     text: "IP直连";
                                     color: HageTheme.text-primary;
-                                    font-size: 13px;
+                                    font-size: 14px;
                                     font-weight: 500;
                                     vertical-alignment: center;
                                 }
@@ -524,9 +524,9 @@ export component HageDeskStage inherits Rectangle {
                                     spacing: 8px;
 
                                     Image {
-                                        y: (parent.height - 15px) / 2;
-                                        width: 15px;
-                                        height: 15px;
+                                        y: (parent.height - 16px) / 2;
+                                        width: 16px;
+                                        height: 16px;
                                         source: @image-url("icons/devices-group.svg");
                                         colorize: HageTheme.text-secondary;
                                         image-fit: contain;
@@ -535,20 +535,20 @@ export component HageDeskStage inherits Rectangle {
                                     Text {
                                         text: "我的设备";
                                         color: HageTheme.text-primary;
-                                        font-size: 13px;
+                                        font-size: 14px;
                                         font-weight: 600;
                                         vertical-alignment: center;
                                         horizontal-stretch: 1;
                                     }
 
                                     Image {
-                                        y: (parent.height - 11px) / 2;
-                                        width: 11px;
-                                        height: 11px;
+                                        y: (parent.height - 12px) / 2;
+                                        width: 12px;
+                                        height: 12px;
                                         source: root.my-devices-expanded
                                             ? @image-url("icons/chevron-up.svg")
                                             : @image-url("icons/chevron-down.svg");
-                                        colorize: HageTheme.text-muted;
+                                        colorize: HageTheme.text-secondary;
                                         image-fit: contain;
                                     }
                                 }
@@ -617,10 +617,10 @@ export component HageDeskStage inherits Rectangle {
                                             border-radius: 5px;
                                             background: (dev.online || is-selected) ? #3b82f6 : #94a3b8;
                                             Image {
-                                                x: 3.5px;
-                                                y: 3.5px;
-                                                width: 13px;
-                                                height: 13px;
+                                                x: 3px;
+                                                y: 3px;
+                                                width: 14px;
+                                                height: 14px;
                                                 source: @image-url("icons/monitor.svg");
                                                 colorize: #ffffff;
                                                 image-fit: contain;
@@ -630,8 +630,8 @@ export component HageDeskStage inherits Rectangle {
                                         // Device name
                                         Text {
                                             text: dev.alias != "" ? dev.alias : dev.device-id;
-                                            color: dev.online ? HageTheme.text-primary : HageTheme.text-muted;
-                                            font-size: 13px;
+                                            color: (dev.online || is-selected) ? HageTheme.text-primary : HageTheme.text-secondary;
+                                            font-size: 14px;
                                             font-weight: is-selected ? 600 : 500;
                                             overflow: elide;
                                             vertical-alignment: center;
@@ -682,8 +682,8 @@ export component HageDeskStage inherits Rectangle {
                                             Text {
                                                 text: "在线";
                                                 color: HageTheme.online-text;
-                                                font-size: 11.5px;
-                                                font-weight: 500;
+                                                font-size: 12px;
+                                                font-weight: 600;
                                                 vertical-alignment: center;
                                             }
                                         }
@@ -700,8 +700,9 @@ export component HageDeskStage inherits Rectangle {
                                             }
                                             Text {
                                                 text: "离线";
-                                                color: HageTheme.text-disabled;
-                                                font-size: 11.5px;
+                                                color: HageTheme.text-muted;
+                                                font-size: 12px;
+                                                font-weight: 500;
                                                 vertical-alignment: center;
                                             }
                                         }
@@ -810,9 +811,9 @@ export component HageDeskStage inherits Rectangle {
                                     spacing: 8px;
 
                                     Image {
-                                        y: (parent.height - 15px) / 2;
-                                        width: 15px;
-                                        height: 15px;
+                                        y: (parent.height - 16px) / 2;
+                                        width: 16px;
+                                        height: 16px;
                                         source: @image-url("icons/assist-group.svg");
                                         colorize: HageTheme.text-secondary;
                                         image-fit: contain;
@@ -821,20 +822,20 @@ export component HageDeskStage inherits Rectangle {
                                     Text {
                                         text: "远程协助";
                                         color: HageTheme.text-primary;
-                                        font-size: 13px;
+                                        font-size: 14px;
                                         font-weight: 600;
                                         vertical-alignment: center;
                                         horizontal-stretch: 1;
                                     }
 
                                     Image {
-                                        y: (parent.height - 11px) / 2;
-                                        width: 11px;
-                                        height: 11px;
+                                        y: (parent.height - 12px) / 2;
+                                        width: 12px;
+                                        height: 12px;
                                         source: root.assist-section-expanded
                                             ? @image-url("icons/chevron-up.svg")
                                             : @image-url("icons/chevron-down.svg");
-                                        colorize: HageTheme.text-muted;
+                                        colorize: HageTheme.text-secondary;
                                         image-fit: contain;
                                     }
                                 }
@@ -885,7 +886,7 @@ export component HageDeskStage inherits Rectangle {
                                         Text {
                                             text: "开始协助";
                                             color: is-selected ? HageTheme.text-primary : HageTheme.text-secondary;
-                                            font-size: 13px;
+                                            font-size: 14px;
                                             font-weight: is-selected ? 600 : 500;
                                             vertical-alignment: center;
                                             horizontal-stretch: 1;
@@ -937,7 +938,7 @@ export component HageDeskStage inherits Rectangle {
                                         Text {
                                             text: "收藏设备";
                                             color: is-selected ? HageTheme.text-primary : HageTheme.text-secondary;
-                                            font-size: 13px;
+                                            font-size: 14px;
                                             font-weight: is-selected ? 600 : 500;
                                             vertical-alignment: center;
                                             horizontal-stretch: 1;
@@ -1040,8 +1041,8 @@ export component HageDeskStage inherits Rectangle {
                                 }
                                 Text {
                                     text: "服务器: " + root.server-label;
-                                    color: side-srv-touch.has-hover ? HageTheme.text-primary : HageTheme.text-muted;
-                                    font-size: 11.5px;
+                                    color: side-srv-touch.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
+                                    font-size: 13px;
                                     font-weight: 500;
                                     overflow: elide;
                                     vertical-alignment: center;
@@ -1070,17 +1071,17 @@ export component HageDeskStage inherits Rectangle {
                                 spacing: 5px;
                                 alignment: center;
                                 Image {
-                                    y: (parent.height - 13.5px) / 2;
-                                    width: 13.5px;
-                                    height: 13.5px;
+                                    y: (parent.height - 16px) / 2;
+                                    width: 16px;
+                                    height: 16px;
                                     source: @image-url("icons/gear-outline.svg");
-                                    colorize: set-touch.has-hover ? HageTheme.text-primary : HageTheme.text-muted;
+                                    colorize: set-touch.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
                                     image-fit: contain;
                                 }
                                 Text {
                                     text: "设置";
-                                    color: set-touch.has-hover ? HageTheme.text-primary : HageTheme.text-muted;
-                                    font-size: 12px;
+                                    color: set-touch.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
+                                    font-size: 14px;
                                     font-weight: 500;
                                     vertical-alignment: center;
                                 }
@@ -1185,7 +1186,7 @@ export component HageDeskStage inherits Rectangle {
                                     Text {
                                         text: root.account-username != "" ? root.account-username : "登录账号";
                                         color: HageTheme.text-primary;
-                                        font-size: 13px;
+                                        font-size: 14px;
                                         font-weight: 500;
                                         vertical-alignment: center;
                                         overflow: elide;
@@ -1196,7 +1197,7 @@ export component HageDeskStage inherits Rectangle {
                                         width: 10px;
                                         height: 10px;
                                         source: @image-url("icons/chevron-down.svg");
-                                        colorize: HageTheme.text-muted;
+                                        colorize: HageTheme.text-secondary;
                                         image-fit: contain;
                                     }
                                 }
@@ -1222,10 +1223,10 @@ export component HageDeskStage inherits Rectangle {
                                 animate background { duration: 130ms; easing: ease-out; }
 
                                 Image {
-                                    x: 8.5px;
-                                    y: 8.5px;
-                                    width: 15px;
-                                    height: 15px;
+                                    x: 8px;
+                                    y: 8px;
+                                    width: 16px;
+                                    height: 16px;
                                     source: @image-url("icons/menu.svg");
                                     colorize: HageTheme.text-secondary;
                                     image-fit: contain;
@@ -1404,7 +1405,7 @@ export component HageDeskStage inherits Rectangle {
                                                 + (root.active-device.gpu-name != "" ? " · " + root.active-device.gpu-name
                                                     : (root.active-device.os-type != "" ? " · " + root.active-device.os-type : ""));
                                             color: HageTheme.text-muted;
-                                            font-size: 12.5px;
+                                            font-size: 13px;
                                             overflow: elide;
                                         }
                                     }
@@ -1425,7 +1426,7 @@ export component HageDeskStage inherits Rectangle {
                                                 font-family: "Font Awesome 6 Free";
                                                 font-weight: 900;
                                                 color: HageTheme.warn;
-                                                font-size: 13.5px;
+                                                font-size: 14px;
                                                 horizontal-alignment: center;
                                                 vertical-alignment: center;
                                             }
@@ -1435,7 +1436,7 @@ export component HageDeskStage inherits Rectangle {
                                                 width: 16px;
                                                 height: 16px;
                                                 source: @image-url("icons/star-outline.svg");
-                                                colorize: hdr-fav-t.has-hover ? HageTheme.warn : HageTheme.text-muted;
+                                                colorize: hdr-fav-t.has-hover ? HageTheme.warn : HageTheme.text-secondary;
                                                 image-fit: contain;
                                             }
                                             hdr-fav-t := TouchArea {
@@ -1451,12 +1452,12 @@ export component HageDeskStage inherits Rectangle {
                                             border-radius: 8px;
                                             background: hdr-rename-touch.has-hover ? HageTheme.nav-hover-bg : transparent;
                                             Image {
-                                                x: 8.5px;
-                                                y: 8.5px;
-                                                width: 15px;
-                                                height: 15px;
+                                                x: 8px;
+                                                y: 8px;
+                                                width: 16px;
+                                                height: 16px;
                                                 source: @image-url("icons/pen.svg");
-                                                colorize: hdr-rename-touch.has-hover ? HageTheme.text-primary : HageTheme.text-muted;
+                                                colorize: hdr-rename-touch.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
                                                 image-fit: contain;
                                             }
                                             hdr-rename-touch := TouchArea {
@@ -1482,8 +1483,8 @@ export component HageDeskStage inherits Rectangle {
                                                 font-family: "Font Awesome 6 Free";
                                                 font-weight: 900;
                                                 color: root.device-more-open ? HageTheme.accent-text
-                                                     : more-touch.has-hover ? HageTheme.text-primary : HageTheme.text-muted;
-                                                font-size: 13.5px;
+                                                     : more-touch.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
+                                                font-size: 14px;
                                                 horizontal-alignment: center;
                                                 vertical-alignment: center;
                                             }
@@ -1785,13 +1786,13 @@ export component HageDeskStage inherits Rectangle {
                                                     image-fit: cover;
                                                 }
 
-                                                // Light bottom dark scrim gradient (idle) or full dark veil (connected)
+                                                // Smooth deepened bottom dark scrim gradient (rgba(0,0,0,0.40) -> transparent)
                                                 if !root.active-device.connected: Rectangle {
                                                     x: 0px;
-                                                    y: parent.height * 0.44;
+                                                    y: parent.height * 0.40;
                                                     width: parent.width;
-                                                    height: parent.height * 0.56;
-                                                    background: @linear-gradient(180deg, #0f172a00 0%, #0f172a28 50%, #0f172a6e 100%);
+                                                    height: parent.height * 0.60;
+                                                    background: @linear-gradient(180deg, #00000000 0%, #00000024 42%, #00000066 100%);
                                                 }
                                                 if root.active-device.connected: Rectangle {
                                                     width: parent.width;
@@ -1811,25 +1812,37 @@ export component HageDeskStage inherits Rectangle {
                                                 // Idle Bottom-Center Overlaid White Text ("进入桌面 →" + "点击发起远程连接")
                                                 if !root.active-device.connected: VerticalLayout {
                                                     x: 0px;
-                                                    y: parent.height - 68px + (enter-touch.has-hover ? -2px : 0px);
+                                                    y: parent.height - 70px + (enter-touch.has-hover ? -2px : 0px);
                                                     width: parent.width;
-                                                    height: 52px;
+                                                    height: 54px;
                                                     alignment: center;
                                                     spacing: 4px;
                                                     animate y { duration: 150ms; easing: ease-out; }
 
-                                                    // Primary white text with subtle shadow for readability on any wallpaper
+                                                    // Primary crisp white text with subtle 0 1px 3px rgba(0,0,0,0.35) shadow
                                                     Rectangle {
-                                                        height: 24px;
+                                                        height: 26px;
                                                         background: transparent;
+                                                        Text {
+                                                            x: 0px;
+                                                            y: 2px;
+                                                            width: parent.width;
+                                                            height: parent.height;
+                                                            text: "进入桌面 →";
+                                                            color: #0000002e;
+                                                            font-size: 18px;
+                                                            font-weight: 600;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                        }
                                                         Text {
                                                             x: 0px;
                                                             y: 1px;
                                                             width: parent.width;
                                                             height: parent.height;
                                                             text: "进入桌面 →";
-                                                            color: #0f172a66;
-                                                            font-size: 17.5px;
+                                                            color: #0000005c;
+                                                            font-size: 18px;
                                                             font-weight: 600;
                                                             horizontal-alignment: center;
                                                             vertical-alignment: center;
@@ -1840,17 +1853,17 @@ export component HageDeskStage inherits Rectangle {
                                                             width: parent.width;
                                                             height: parent.height;
                                                             text: "进入桌面 →";
-                                                            color: enter-touch.has-hover ? #ffffff : #fffffff2;
-                                                            font-size: 17.5px;
+                                                            color: #ffffff;
+                                                            font-size: 18px;
                                                             font-weight: 600;
                                                             horizontal-alignment: center;
                                                             vertical-alignment: center;
                                                         }
                                                     }
 
-                                                    // Secondary white subtitle
+                                                    // Secondary crisp white subtitle with light text shadow
                                                     Rectangle {
-                                                        height: 18px;
+                                                        height: 20px;
                                                         background: transparent;
                                                         Text {
                                                             x: 0px;
@@ -1858,9 +1871,9 @@ export component HageDeskStage inherits Rectangle {
                                                             width: parent.width;
                                                             height: parent.height;
                                                             text: "点击发起远程连接";
-                                                            color: #0f172a55;
-                                                            font-size: 12px;
-                                                            font-weight: 400;
+                                                            color: #00000052;
+                                                            font-size: 13px;
+                                                            font-weight: 500;
                                                             horizontal-alignment: center;
                                                             vertical-alignment: center;
                                                         }
@@ -1870,9 +1883,9 @@ export component HageDeskStage inherits Rectangle {
                                                             width: parent.width;
                                                             height: parent.height;
                                                             text: "点击发起远程连接";
-                                                            color: #ffffffd9;
-                                                            font-size: 12px;
-                                                            font-weight: 400;
+                                                            color: #fffffff2;
+                                                            font-size: 13px;
+                                                            font-weight: 500;
                                                             horizontal-alignment: center;
                                                             vertical-alignment: center;
                                                         }
@@ -1950,8 +1963,8 @@ export component HageDeskStage inherits Rectangle {
                                                             }
                                                             Text {
                                                                 text: "文件传输";
-                                                                color: tb-file-t.has-hover ? HageTheme.blue : HageTheme.text-primary;
-                                                                font-size: 13.5px;
+                                                                color: tb-file-t.has-hover ? HageTheme.blue : HageTheme.text-secondary;
+                                                                font-size: 14px;
                                                                 font-weight: 500;
                                                                 vertical-alignment: center;
                                                             }
@@ -1982,8 +1995,8 @@ export component HageDeskStage inherits Rectangle {
                                                             }
                                                             Text {
                                                                 text: "观看模式";
-                                                                color: tb-view-t.has-hover ? HageTheme.blue : HageTheme.text-primary;
-                                                                font-size: 13.5px;
+                                                                color: tb-view-t.has-hover ? HageTheme.blue : HageTheme.text-secondary;
+                                                                font-size: 14px;
                                                                 font-weight: 500;
                                                                 vertical-alignment: center;
                                                             }
@@ -2014,8 +2027,8 @@ export component HageDeskStage inherits Rectangle {
                                                             }
                                                             Text {
                                                                 text: "远程终端";
-                                                                color: tb-term-t.has-hover ? HageTheme.blue : HageTheme.text-primary;
-                                                                font-size: 13.5px;
+                                                                color: tb-term-t.has-hover ? HageTheme.blue : HageTheme.text-secondary;
+                                                                font-size: 14px;
                                                                 font-weight: 500;
                                                                 vertical-alignment: center;
                                                             }
@@ -2046,8 +2059,8 @@ export component HageDeskStage inherits Rectangle {
                                                             }
                                                             Text {
                                                                 text: "端口映射";
-                                                                color: tb-tun-t.has-hover ? HageTheme.blue : HageTheme.text-primary;
-                                                                font-size: 13.5px;
+                                                                color: tb-tun-t.has-hover ? HageTheme.blue : HageTheme.text-secondary;
+                                                                font-size: 14px;
                                                                 font-weight: 500;
                                                                 vertical-alignment: center;
                                                             }
@@ -2069,12 +2082,12 @@ export component HageDeskStage inherits Rectangle {
                                     spacing: 14px;
 
                                     HorizontalLayout {
-                                        height: 26px;
+                                        height: 28px;
                                         Text {
                                             text: "快速启动";
                                             color: HageTheme.text-primary;
-                                            font-size: 14px;
-                                            font-weight: 700;
+                                            font-size: 15px;
+                                            font-weight: 600;
                                             vertical-alignment: center;
                                             horizontal-stretch: 1;
                                         }
@@ -2082,26 +2095,26 @@ export component HageDeskStage inherits Rectangle {
                                         // Always-visible "应用管理" action with minimalist 2x2 grid icon
                                         Rectangle {
                                             width: app-mgr-row.preferred-width;
-                                            height: 26px;
+                                            height: 28px;
                                             border-radius: 7px;
                                             background: app-mgr-t.has-hover ? HageTheme.nav-hover-bg : transparent;
                                             app-mgr-row := HorizontalLayout {
                                                 padding-left: 8px;
                                                 padding-right: 8px;
-                                                spacing: 5px;
+                                                spacing: 6px;
                                                 alignment: center;
                                                 Image {
-                                                    y: (parent.height - 13.5px) / 2;
-                                                    width: 13.5px;
-                                                    height: 13.5px;
+                                                    y: (parent.height - 16px) / 2;
+                                                    width: 16px;
+                                                    height: 16px;
                                                     source: @image-url("icons/grid-apps.svg");
-                                                    colorize: app-mgr-t.has-hover ? HageTheme.text-primary : HageTheme.text-muted;
+                                                    colorize: app-mgr-t.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
                                                     image-fit: contain;
                                                 }
                                                 Text {
                                                     text: "应用管理";
                                                     color: app-mgr-t.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
-                                                    font-size: 12.5px;
+                                                    font-size: 14px;
                                                     font-weight: 500;
                                                     vertical-alignment: center;
                                                 }
@@ -2157,7 +2170,8 @@ export component HageDeskStage inherits Rectangle {
                                                 Text {
                                                     text: qa.name != "" ? qa.name : qa.command;
                                                     color: HageTheme.text-secondary;
-                                                    font-size: 12px;
+                                                    font-size: 13px;
+                                                    font-weight: 500;
                                                     horizontal-alignment: center;
                                                     overflow: elide;
                                                 }
@@ -2194,7 +2208,7 @@ export component HageDeskStage inherits Rectangle {
                                                             width: 18px;
                                                             height: 18px;
                                                             source: @image-url("icons/plus-thin.svg");
-                                                            colorize: add-app-touch.has-hover ? HageTheme.text-primary : HageTheme.text-muted;
+                                                            colorize: add-app-touch.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
                                                             image-fit: contain;
                                                         }
                                                     }
@@ -2203,8 +2217,8 @@ export component HageDeskStage inherits Rectangle {
                                                 Text {
                                                     text: "添加";
                                                     color: add-app-touch.has-hover ? HageTheme.text-primary : HageTheme.text-secondary;
-                                                    font-size: 12px;
-                                                    font-weight: 400;
+                                                    font-size: 13px;
+                                                    font-weight: 500;
                                                     horizontal-alignment: center;
                                                 }
                                             }
@@ -2791,8 +2805,8 @@ export component HageDeskStage inherits Rectangle {
                         Text {
                             text: root.update-available ? "发现新版本" : "检查更新";
                             color: root.update-available ? HageTheme.accent-text : HageTheme.text-primary;
-                            font-size: 12.5px;
-                            font-weight: root.update-available ? 600 : 400;
+                            font-size: 14px;
+                            font-weight: root.update-available ? 600 : 500;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
@@ -2835,7 +2849,8 @@ export component HageDeskStage inherits Rectangle {
                         Text {
                             text: HageTheme.dark ? "切换浅色主题" : "切换深色主题";
                             color: HageTheme.text-primary;
-                            font-size: 12.5px;
+                            font-size: 14px;
+                            font-weight: 500;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
@@ -2871,7 +2886,8 @@ export component HageDeskStage inherits Rectangle {
                         Text {
                             text: "刷新设备列表";
                             color: HageTheme.text-primary;
-                            font-size: 12.5px;
+                            font-size: 14px;
+                            font-weight: 500;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
@@ -2900,17 +2916,18 @@ export component HageDeskStage inherits Rectangle {
                         padding-right: 10px;
                         spacing: 8px;
                         Image {
-                            y: (parent.height - 13px) / 2;
-                            width: 13px;
-                            height: 13px;
+                            y: (parent.height - 14px) / 2;
+                            width: 14px;
+                            height: 14px;
                             source: @image-url("icons/gear-outline.svg");
-                            colorize: HageTheme.text-muted;
+                            colorize: HageTheme.text-secondary;
                             image-fit: contain;
                         }
                         Text {
                             text: "系统设置";
                             color: HageTheme.text-primary;
-                            font-size: 12.5px;
+                            font-size: 14px;
+                            font-weight: 500;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }

@@ -1,17 +1,17 @@
 {
   "zh-CN": [
-    "【清爽浅色桌面端 UI 重构】整体升级为白底+极浅灰侧边栏+线性简约图标风格；版本号标签移至 HageDesk 右侧，顶部标题栏移除更新胶囊、账号区扁平化并新增「≡」下拉菜单（收纳检查更新、深浅主题切换、刷新列表与系统设置）。",
-    "【侧边栏可折叠分组与快捷入口】取消原三栏 Tab，改为左右并排的「设备墙」与「IP直连」快捷按钮；下方升级为「我的设备」与「远程协助（开始协助 / 收藏设备）」可折叠分组，选中态采用浅蓝灰底 + 左侧蓝色竖条指示器，底部精简为服务器状态与设置入口。",
-    "【预览与工具栏一体化大卡片】桌面预览图与「文件传输 / 观看模式 / 远程终端 / 端口映射」4 项功能整合为同一张大圆角卡片（底部白字叠加「进入桌面 →」+ 紧贴底部的 4 等分水平工具栏）；快速启动区右侧常驻「应用管理」并改用圆形浅灰底「+ 添加」按钮。"
+    "【远程会话窗口样式统一与图标重排】远程控制窗口顶部栏、悬浮工具栏与弹出卡片全面对齐新版现代浅色/暗色设计，新增线性简约工具栏图标；实时信号/计时器与会话保护盾牌移至顶部栏左侧显示器标签后方。",
+    "【全局字体清晰度与对比度优化】Windows 默认字体显式优先使用 Microsoft YaHei UI，消除半像素字号与图标偏移导致的发虚感；加深主文字（#111827）与导航功能文字（#1F2937）对比度，提升侧边栏与功能栏字号至 14px 并规范字重。",
+    "【预览叠加文案清晰度提升】加深主界面预览卡片底部暗色渐变遮罩，并为「进入桌面 →」及副标题增加轻柔文字阴影，各种壁纸背景下均清晰可读。"
   ],
   "zh-Hant": [
-    "【清爽淺色桌面端 UI 重構】整體升級為白底+極淺灰側邊欄+線性簡約圖示風格；版本號標籤移至 HageDesk 右側，頂部標題列移除更新膠囊、帳號區扁平化並新增「≡」下拉選單（收納檢查更新、深淺主題切換、重新整理清單與系統設定）。",
-    "【側邊欄可折疊分組與快捷入口】取消原三欄 Tab，改為左右並排的「裝置牆」與「IP直連」快捷按鈕；下方升級為「我的裝置」與「遠端協助（開始協助 / 收藏裝置）」可折疊分組，選中態採用淺藍灰底 + 左側藍色豎條指示器，底部精簡為伺服器狀態與設定入口。",
-    "【預覽與工具列一體化大卡片】桌面預覽圖與「檔案傳輸 / 觀看模式 / 遠端終端 / 連接埠映射」4 項功能整合為同一張大圓角卡片（底部白字疊加「進入桌面 →」+ 緊貼底部的 4 等分水平工具列）；快速啟動區右側常駐「應用程式管理」並改用圓形淺灰底「+ 新增」按鈕。"
+    "【遠端會話視窗樣式統一與圖示重排】遠端控制視窗頂部列、懸浮工具列與彈出卡片全面對齊新版現代淺色/暗色設計，新增線性簡約工具列圖示；即時訊號/計時器與會話保護盾牌移至頂部列左側顯示器標籤後方。",
+    "【全域字體清晰度與對比度最佳化】Windows 預設字體顯式優先使用 Microsoft YaHei UI，消除半像素字號與圖示偏移導致的發虛感；加深主文字（#111827）與導覽功能文字（#1F2937）對比度，提升側邊欄與功能列字號至 14px 並規範字重。",
+    "【預覽疊加文案清晰度提升】加深主介面預覽卡片底部暗色漸層遮罩，並為「進入桌面 →」及副標題增加輕柔文字陰影，各種桌布背景下皆清晰可讀。"
   ],
   "en-US": [
-    "[Clean Modern Light Desktop UI Redesign] Upgraded to a crisp white canvas with an ultra-light cool-gray sidebar and minimalist linear SVG icons; moved the version badge next to HageDesk, flattened the account trigger with a dropdown chevron, and added a top-bar hamburger menu for updates, theme switching, refresh, and settings.",
-    "[Collapsible Sidebar Groups & Quick Entries] Replaced the 3-column tab bar with side-by-side Device Wall and IP Direct buttons, plus collapsible My Devices and Remote Assist (Start Assist / Favorites) groups with flat blue-bar selection indicators and a streamlined footer.",
-    "[Unified Preview & Action Toolbar Card] Merged the desktop preview and 4 action buttons (File Transfer, View-Only, Remote Terminal, Port Forwarding) into one rounded card with bottom-overlaid white CTA text and a 4-column horizontal toolbar; added App Management and a circular '+' add button in Quick Launch."
+    "[Unified Remote Session Window & Relocated Status Icons] Aligned the StreamWindow top bar, floating toolbar (with new linear SVG icons), and popups with the modern Light/Dark design; moved signal/timer and protection shield icons next to left display tabs.",
+    "[Crisp Windows Typography & High-Contrast Ink] Set explicit Microsoft YaHei UI default/fallback fonts and integer metrics to eliminate blur; deepened primary (#111827) and navigation (#1F2937) inks while raising sidebar and action labels to 14px.",
+    "[Enhanced Preview CTA Legibility] Deepened the bottom dark gradient scrim on the hero preview card and added a subtle text drop shadow behind the 'Enter Desktop' prompt."
   ]
 }

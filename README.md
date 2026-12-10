@@ -20,7 +20,7 @@ Self-hosted remote desktop suite (Windows Desktop client + MiniRTC media stack +
 
 ## Synced Local Commits
 
-- `hagedesk/desktop` (`hagedesk`): `5eb8a22 (2026-12-10) chore(release): bump version to v1.2.8 and update release notes`
+- `hagedesk/desktop` (`hagedesk`): `b2fb1d3 (2026-12-10) chore(release): bump version to v1.2.9 and update release notes`
 - `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `5d0fe8f (2026-12-10) fix(transport): remove destructive static-settle forced IDR loop`
 
 ## Excluded From GitHub Mirror
