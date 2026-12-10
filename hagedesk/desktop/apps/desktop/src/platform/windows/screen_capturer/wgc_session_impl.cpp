@@ -44,6 +44,7 @@ int WgcSessionImpl::Initialize(HMONITOR hmonitor) {
 void WgcSessionImpl::RegisterObserver(wgc_session_observer* observer) {
   std::lock_guard locker(lock_);
   observer_ = observer;
+  observer_atomic_.store(observer, std::memory_order_release);
 }
 
 int WgcSessionImpl::Start(bool show_cursor) {
@@ -64,19 +65,34 @@ int WgcSessionImpl::Stop() {
 }
 
 int WgcSessionImpl::Pause() {
-  std::lock_guard locker(lock_);
+  winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame discarded{nullptr};
+  int ret = 0;
+  {
+    std::lock_guard locker(lock_);
 
-  is_paused_ = true;
-  restart_on_sample_ = false;
-  pending_frame_ = nullptr;
-  settle_refreshes_remaining_ = 0;
-  repeat_after_ = {};
+    is_paused_ = true;
+    paused_atomic_.store(true, std::memory_order_release);
+    restart_on_sample_ = false;
+    {
+      std::lock_guard flock(frame_lock_);
+      discarded = std::exchange(pending_frame_, nullptr);
+    }
+    settle_refreshes_remaining_ = 0;
+    repeat_after_ = {};
 
-  if (!is_initialized_) {
-    LOG_ERROR("AE_NEED_INIT");
-    return 4;
+    if (!is_initialized_) {
+      LOG_ERROR("AE_NEED_INIT");
+      ret = 4;
+    }
   }
-  return 0;
+  if (discarded) {
+    try {
+      discarded.Close();
+    } catch (...) {
+    }
+    discarded = nullptr;
+  }
+  return ret;
 }
 
 int WgcSessionImpl::Resume() {
@@ -84,6 +100,7 @@ int WgcSessionImpl::Resume() {
 
   const bool was_paused = is_paused_;
   is_paused_ = false;
+  paused_atomic_.store(false, std::memory_order_release);
 
   if (!is_initialized_) {
     LOG_ERROR("AE_NEED_INIT");
@@ -118,6 +135,12 @@ auto WgcSessionImpl::CreateD3D11Device() {
   }
 
   winrt::check_hresult(hr);
+
+  // Direct3D11CaptureFramePool::CreateFreeThreaded shares this D3D11 device
+  // with WinRT's compositor thread while our sampling thread reads textures.
+  if (auto multithread = d3d_device.try_as<ID3D11Multithread>()) {
+    multithread->SetMultithreadProtected(TRUE);
+  }
 
   winrt::com_ptr<::IInspectable> d3d11_device;
   winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(
@@ -209,14 +232,17 @@ int WgcSessionImpl::StartCaptureLocked(bool show_cursor) {
     capture_session_.IsCursorCaptureEnabled(show_cursor);
     LOG_INFO("WGC: session {} cursor capture enabled={}", id_,
              capture_session_.IsCursorCaptureEnabled());
+    accepting_frames_.store(true, std::memory_order_release);
     capture_session_.StartCapture();
     is_running_ = true;
     return 0;
   } catch (const winrt::hresult_error& error) {
+    accepting_frames_.store(false, std::memory_order_release);
     LOG_ERROR("WGC: start capture failed, hr=0x{:08X}, thread={}",
               static_cast<uint32_t>(error.code().value), GetCurrentThreadId());
     return 86;
   } catch (...) {
+    accepting_frames_.store(false, std::memory_order_release);
     LOG_ERROR("AE_WGC_CREATE_CAPTURER_FAILED");
     return 86;
   }
@@ -293,6 +319,7 @@ int WgcSessionImpl::StartLocked(std::unique_lock<std::mutex>& locker,
   locker.lock();
   if (stop_requested_) return 0;
   is_paused_ = was_paused;
+  paused_atomic_.store(was_paused, std::memory_order_release);
   ret = InitializeLocked();
   if (ret != 0) {
     return ret;
@@ -303,11 +330,17 @@ int WgcSessionImpl::StartLocked(std::unique_lock<std::mutex>& locker,
 WgcSessionImpl::DetachedCaptureResources
 WgcSessionImpl::DetachStopResourcesLocked() {
   DetachedCaptureResources detached;
+  accepting_frames_.store(false, std::memory_order_release);
   is_running_ = false;
   restart_on_sample_ = false;
-  reinit_on_sample_ = false;
+  reinit_on_sample_.store(false, std::memory_order_release);
 
-  detached.pending_frame = std::exchange(pending_frame_, nullptr);
+  {
+    std::lock_guard flock(frame_lock_);
+    detached.pending_frame = std::exchange(pending_frame_, nullptr);
+    has_pending_frame_error_ = false;
+    pending_frame_error_ = S_OK;
+  }
   settle_refreshes_remaining_ = 0;
   repeat_after_ = {};
   applied_fps_ = 0;
@@ -325,29 +358,65 @@ WgcSessionImpl::DetachStopResourcesLocked() {
 void WgcSessionImpl::OnFrame(
     winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& sender,
     [[maybe_unused]] winrt::Windows::Foundation::IInspectable const& args) {
+  if (!accepting_frames_.load(std::memory_order_acquire)) return;
+
   wgc_session_observer* wake_observer = nullptr;
-  wgc_session_observer* failure_observer = nullptr;
+  winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame incoming{nullptr};
+  winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame discarded{nullptr};
+  HRESULT error_hr = S_OK;
+  bool failed = false;
+
+  // Never acquire WgcSessionImpl::lock_ from the WinRT FrameArrived callback:
+  // WinRT invokes this callback while holding its internal framepool/D3D lock,
+  // whereas Sample()/ReadFrameLocked() holds lock_ during D3D11 readback and
+  // frame.Close(), creating an AB-BA deadlock on high-refresh displays.
+  try {
+    incoming = sender.TryGetNextFrame();
+  } catch (const winrt::hresult_error& error) {
+    error_hr = error.code();
+    failed = true;
+  } catch (...) {
+    error_hr = E_FAIL;
+    failed = true;
+  }
+
+  if (failed) {
+    {
+      std::lock_guard flock(frame_lock_);
+      if (!has_pending_frame_error_) {
+        has_pending_frame_error_ = true;
+        pending_frame_error_ = error_hr;
+      }
+    }
+    if (auto* obs = observer_atomic_.load(std::memory_order_acquire)) {
+      obs->FrameAvailable();
+    }
+    return;
+  }
+
+  if (!incoming) return;
+
   {
-    std::lock_guard locker(lock_);
-
-    if (!is_running_ || sender != capture_framepool_) return;
-
-    try {
-      auto frame = sender.TryGetNextFrame();
-      if (!frame || is_paused_) return;
+    std::lock_guard flock(frame_lock_);
+    if (accepting_frames_.load(std::memory_order_acquire) &&
+        !paused_atomic_.load(std::memory_order_acquire)) {
       // Drain every arrival so the pool can publish the final desktop update.
       // Only the newest surface needs CPU readback on the next sampling tick.
       const bool wake = !pending_frame_;
-      pending_frame_ = std::move(frame);
-      if (wake) wake_observer = observer_;
-    } catch (const winrt::hresult_error& error) {
-      ReportFrameFailureLocked(error.code(), failure_observer);
-    } catch (...) {
-      ReportFrameFailureLocked(E_FAIL, failure_observer);
+      discarded = std::exchange(pending_frame_, std::move(incoming));
+      if (wake) wake_observer = observer_atomic_.load(std::memory_order_acquire);
+    } else {
+      discarded = std::move(incoming);
     }
   }
+  if (discarded) {
+    try {
+      discarded.Close();
+    } catch (...) {
+    }
+    discarded = nullptr;
+  }
   if (wake_observer) wake_observer->FrameAvailable();
-  if (failure_observer) failure_observer->OnFrame({}, id_);
 }
 
 std::chrono::steady_clock::time_point WgcSessionImpl::Sample(
@@ -358,15 +427,17 @@ std::chrono::steady_clock::time_point WgcSessionImpl::Sample(
     std::unique_lock locker(lock_);
     if (!is_running_) return {};
     try {
-      if (restart_on_sample_ || reinit_on_sample_) {
+      const bool need_reinit = reinit_on_sample_.load(std::memory_order_acquire);
+      if (restart_on_sample_ || need_reinit) {
         const bool was_paused = is_paused_;
-        auto detached = reinit_on_sample_ ? DetachCleanUpResourcesLocked()
-                                          : DetachStopResourcesLocked();
+        auto detached = need_reinit ? DetachCleanUpResourcesLocked()
+                                    : DetachStopResourcesLocked();
         locker.unlock();
         detached.CloseUnlocked();
         locker.lock();
         if (stop_requested_) return {};
         is_paused_ = was_paused;
+        paused_atomic_.store(was_paused, std::memory_order_release);
         if (StartLocked(locker, last_show_cursor_) != 0) {
           ReportFrameFailureLocked(E_FAIL, failure_observer);
           locker.unlock();
@@ -387,8 +458,25 @@ std::chrono::steady_clock::time_point WgcSessionImpl::Sample(
 #endif
       }
       if (is_paused_) return {};
-      auto frame = std::exchange(pending_frame_, nullptr);
-      if (!frame) {
+      winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame frame{nullptr};
+      bool has_err = false;
+      HRESULT err_hr = S_OK;
+      {
+        std::lock_guard flock(frame_lock_);
+        frame = std::exchange(pending_frame_, nullptr);
+        has_err = std::exchange(has_pending_frame_error_, false);
+        err_hr = std::exchange(pending_frame_error_, S_OK);
+      }
+      if (has_err) {
+        if (frame) {
+          try {
+            frame.Close();
+          } catch (...) {
+          }
+          frame = nullptr;
+        }
+        ReportFrameFailureLocked(err_hr, failure_observer);
+      } else if (!frame) {
         // Slower viewers can skip the last update from a shared 60 FPS stream,
         // and static desktops still need periodic 1s idle refreshes so FIR /
         // keyframe requests can recover after packet loss.
@@ -529,7 +617,20 @@ void WgcSessionImpl::ReadFrameLocked(
 
 void WgcSessionImpl::ReportFrameFailureLocked(
     HRESULT error, wgc_session_observer*& notify_observer) {
-  pending_frame_ = nullptr;
+  winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame discarded{nullptr};
+  {
+    std::lock_guard flock(frame_lock_);
+    discarded = std::exchange(pending_frame_, nullptr);
+    has_pending_frame_error_ = false;
+    pending_frame_error_ = S_OK;
+  }
+  if (discarded) {
+    try {
+      discarded.Close();
+    } catch (...) {
+    }
+    discarded = nullptr;
+  }
   settle_refreshes_remaining_ = 0;
   repeat_after_ = {};
   if (frame_failure_reported_) return;
@@ -541,19 +642,13 @@ void WgcSessionImpl::ReportFrameFailureLocked(
 }
 
 void WgcSessionImpl::OnClosed(
-    winrt::Windows::Graphics::Capture::GraphicsCaptureItem const& sender,
+    winrt::Windows::Graphics::Capture::GraphicsCaptureItem const&,
     winrt::Windows::Foundation::IInspectable const&) {
-  wgc_session_observer* observer = nullptr;
-  {
-    std::lock_guard locker(lock_);
-    if (!is_running_ || sender != capture_item_) return;
-    // Defer WinRT teardown/recreation to the sampling thread so we never
-    // revoke or close capture handles from inside the Closed callback thread
-    // while holding lock_.
-    reinit_on_sample_ = true;
-    observer = observer_;
-  }
-  if (observer) {
+  if (!accepting_frames_.load(std::memory_order_acquire)) return;
+  // Defer WinRT teardown/recreation to the sampling thread without acquiring
+  // lock_ from the WinRT callback thread.
+  reinit_on_sample_.store(true, std::memory_order_release);
+  if (auto* observer = observer_atomic_.load(std::memory_order_acquire)) {
     observer->OnFrame({}, id_);
     observer->FrameAvailable();
   }
@@ -616,6 +711,7 @@ WgcSessionImpl::DetachCleanUpResourcesLocked() {
   capture_frame_size_ = {};
   is_initialized_ = false;
   is_paused_ = false;
+  paused_atomic_.store(false, std::memory_order_release);
   return detached;
 }
 

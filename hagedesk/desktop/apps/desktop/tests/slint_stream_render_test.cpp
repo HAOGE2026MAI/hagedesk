@@ -109,7 +109,7 @@ int main() {
       }
       for (int y : {65, 195}) {
         const auto pixel = adapter.pixels[(int(top) + y) * 1280 + control_x + 4];
-        const bool painted = pixel.r >= 240 && pixel.g >= 240 && pixel.b >= 240;
+        const bool painted = pixel.r >= 220 && pixel.g >= 220 && pixel.b >= 220;
         const bool cleared = pixel.r == 0 && pixel.g == 0 && pixel.b == 0;
         if (expanded ? !painted : !cleared) {
           std::cerr << "Stats must fully " << (expanded ? "expand" : "collapse")

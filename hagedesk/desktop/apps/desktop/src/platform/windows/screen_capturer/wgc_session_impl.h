@@ -5,6 +5,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -100,14 +101,22 @@ class WgcSessionImpl : public WgcSession {
  private:
   int id_ = -1;
   std::mutex lock_;
+  // Strict leaf mutex protecting only pending_frame_ and pending_frame_error_.
+  // Never call WinRT, D3D11, or observer callbacks while holding frame_lock_,
+  // and never acquire lock_ from WinRT FrameArrived/Closed callbacks.
+  std::mutex frame_lock_;
   bool is_initialized_ = false;
   bool is_running_ = false;
   bool is_paused_ = false;
   bool stop_requested_ = false;
   bool restart_on_sample_ = false;
-  bool reinit_on_sample_ = false;
+  std::atomic<bool> accepting_frames_{false};
+  std::atomic<bool> paused_atomic_{false};
+  std::atomic<bool> reinit_on_sample_{false};
   bool last_show_cursor_ = false;
   bool frame_failure_reported_ = false;
+  bool has_pending_frame_error_ = false;
+  HRESULT pending_frame_error_ = S_OK;
   int applied_fps_ = 0;
   int settle_refreshes_remaining_ = 0;
   std::chrono::steady_clock::time_point repeat_after_{};
@@ -117,6 +126,7 @@ class WgcSessionImpl : public WgcSession {
   winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame pending_frame_{nullptr};
 
   wgc_session_observer* observer_ = nullptr;
+  std::atomic<wgc_session_observer*> observer_atomic_{nullptr};
 
   // wgc
   winrt::Windows::Graphics::Capture::GraphicsCaptureItem capture_item_{nullptr};

@@ -114,6 +114,7 @@ struct ServerProfile {
   int signal_port = 9099;
   std::string ca_pem;
   std::string spki_pin;
+  int relay_max_bitrate_bps = 1400000;
 };
 
 bool LoadServerProfile(const std::string& path, ServerProfile& out) {
@@ -129,6 +130,7 @@ bool LoadServerProfile(const std::string& path, ServerProfile& out) {
   out.signal_port = inner.at("signal_port").get<int>();
   out.ca_pem = inner.at("ca_pem").get<std::string>();
   out.spki_pin = inner.value("leaf_spki_pin_hex", "");
+  out.relay_max_bitrate_bps = inner.value("relay_max_bitrate_bps", 1400000);
   return true;
 }
 
@@ -1575,6 +1577,7 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
   hp.hardware_acceleration = true;
   hp.native_video_output = false;
   hp.turn_mode = turn_mode;
+  hp.relay_max_bitrate_bps = srv.relay_max_bitrate_bps;
   hp.enable_srtp = true;
   hp.video_content_type = MiniRtcVideoContentType::ScreenContent;
   hp.video_quality = MiniRtcVideoQualityHigh;

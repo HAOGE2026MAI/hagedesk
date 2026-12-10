@@ -946,6 +946,7 @@ export component StreamWindow inherits Window {
     out property <length> video-area-top: window-surface.y + content-layer.y + video.y;
     out property <length> video-area-width: video.width;
     out property <length> video-area-height: video.height;
+    out property <length> remote-update-banner-height: remote-update-banner.height;
     in property <bool> window-active: true;
     in property <bool> window-maximized: false;
     out property <bool> video-input-focused: input-focus.has-focus;

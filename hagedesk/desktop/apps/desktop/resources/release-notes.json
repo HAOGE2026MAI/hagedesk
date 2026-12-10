@@ -1,17 +1,17 @@
 {
   "zh-CN": [
-    "【画质与带宽稳定性跃升】移除 v1.2.5 在高密静态画面下反复触发的静态精修强制 IDR（避免 3 秒循环突发与画质瞬间回退），改为在 DXGI/WGC 采集端使用「8 帧 × 45ms 零拷贝渐进 P 帧收敛尾帧」：停止滚动或切换窗口后 ~360ms 内自动将文字收敛至极清晰低 QP，无突发卡顿、直连与中继全面受益。",
-    "【跨公网双机实测大幅提升】实测 1440p 跨公网 P2P 下普通 4:2:0 亮度清晰度提升 +7.70 dB（42.08 dB），无损 4:4:4 综合画质提升 +12.98 dB（44.01 dB / 亮度 49.84 dB），标准 8 色块色彩误差 ≤1/255。",
-    "【双向全功能回归验证】完成两台公网电脑双向互控（含 RTX 2060 ↔ GTX 1060 异构 GPU 4:4:4 自动安全回退、Opus 音频、键鼠与中文输入、UTF-8 剪贴板、双向大文件滑窗传输、多屏切换与断线重连）全项通过。"
+    "【修复高刷屏 WGC 采集死锁】修复 120Hz/144Hz 高刷新率屏幕下 WGC 采集因 FrameArrived 回调与采样线程互锁及缺少 D3D11 多线程保护导致的冻帧与退出卡死问题，并验证 DXGI/WGC/GDI 三后端稳定零拷贝运行。",
+    "【修复远程终端与端口映射关键缺陷】修复 Windows 远程终端 ConPTY 继承错误句柄导致无输出的问题，以及 TCP 端口映射异步建连期间早到数据包丢失触发的 64 KB 流控窗口永久死锁，确保终端交互、重连回放与大流量转发稳定可靠。",
+    "【三机异构全场景实测验证】完成三台公网异构显卡主机（RTX 2060 / GTX 1060 / RTX 3060 + 虚拟屏）双向互控与 8 维度全量审计（4K/非标分辨率、全编码矩阵、60fps 滚屏耐久、强制 TURN 限速、文件传输边缘用例、反向麦克风与权限隔离）全项通过。"
   ],
   "zh-Hant": [
-    "【畫質與頻寬穩定性躍升】移除 v1.2.5 在高密靜態畫面下反覆觸發的靜態精修強制 IDR（避免 3 秒循環突發與畫質瞬間回退），改為在 DXGI/WGC 擷取端使用「8 幀 × 45ms 零拷貝漸進 P 幀收斂尾幀」：停止捲動或切換視窗後 ~360ms 內自動將文字收斂至極清晰低 QP，無突發卡頓、直連與中繼全面受益。",
-    "【跨公網雙機實測大幅提升】實測 1440p 跨公網 P2P 下普通 4:2:0 亮度清晰度提升 +7.70 dB（42.08 dB），無損 4:4:4 綜合畫質提升 +12.98 dB（44.01 dB / 亮度 49.84 dB），標準 8 色塊色彩誤差 ≤1/255。",
-    "【雙向全功能回歸驗證】完成兩台公網電腦雙向互控（含 RTX 2060 ↔ GTX 1060 異構 GPU 4:4:4 自動安全回退、Opus 音訊、鍵鼠與中文輸入、UTF-8 剪貼簿、雙向大檔滑窗傳輸、多螢幕切換與斷線重連）全項通過。"
+    "【修復高刷螢幕 WGC 擷取死鎖】修復 120Hz/144Hz 高更新率螢幕下 WGC 擷取因 FrameArrived 回呼與取樣執行緒互鎖及缺少 D3D11 多執行緒保護導致的凍幀與退出卡死問題，並驗證 DXGI/WGC/GDI 三後端穩定零拷貝運行。",
+    "【修復遠端終端與連接埠映射關鍵缺陷】修復 Windows 遠端終端 ConPTY 繼承錯誤控制代碼導致無輸出的問題，以及 TCP 連接埠映射非同步連線期間早到封包遺失觸發的 64 KB 流控視窗永久死鎖，確保終端互動、重連回放與大流量轉發穩定可靠。",
+    "【三機異構全場景實測驗證】完成三台公網異構顯卡主機（RTX 2060 / GTX 1060 / RTX 3060 + 虛擬螢幕）雙向互控與 8 維度全量稽核（4K/非標解析度、全編碼矩陣、60fps 捲動耐久、強制 TURN 限速、檔案傳輸邊緣用例、反向麥克風與權限隔離）全項通過。"
   ],
   "en-US": [
-    "[Major Sharpness & Stability Upgrade] Replaced v1.2.5's forced static-settle IDR (which caused 3-second IDR bursts and -8 to -10 dB quality dips on dense 1440p screens) with a zero-copy 8-frame x 45 ms progressive P-frame settle tail in DXGI/WGC capture, converging post-scroll text to low QP within ~360 ms on both P2P and TURN with zero bitrate spikes.",
-    "[Cross-WAN Quality Verified] Real cross-WAN 1440p P2P benchmarks improved ordinary 4:2:0 luma PSNR by +7.70 dB (42.08 dB) and 4:4:4 RGB PSNR by +12.98 dB (44.01 dB / 49.84 dB luma), with <= 1/255 color error across all 8 RGB/CMY/White/Dark patches.",
-    "[Bidirectional Dual-PC Full Feature Verification] Passed full A->B and B->A cross-WAN tests including heterogeneous GPU 4:4:4 fallback (RTX 2060 <-> GTX 1060), Opus audio, mouse/keyboard/UTF-8 text input, clipboard, bidirectional sliding-window file transfer, multi-display switching, and clean reconnect."
+    "[Fixed High-Refresh WGC Capture Deadlock] Fixed an AB-BA deadlock and missing ID3D11Multithread protection in WgcSessionImpl that froze capture after 2-5 frames and deadlocked Stop() on 120Hz/144Hz displays; verified DXGI, WGC, and GDI capture backends cleanly.",
+    "[Fixed Remote Terminal & Port Forwarding Bugs] Fixed Windows ConPTY child processes inheriting redirected parent pipes (zero terminal output) and fixed an async-connect race in TCP port forwarding that dropped early data frames and stalled the 64 KB flow-control window.",
+    "[3-PC Cross-WAN & 8-Dimension Full Verification] Passed bidirectional cross-WAN verification across three heterogeneous GPU hosts (RTX 2060 / GTX 1060 / RTX 3060 + virtual displays) plus a new 10-suite audit covering 4K/odd resolutions, full codec matrix, 60fps endurance, TURN cap, file edge cases, reverse mic, and permissions."
   ]
 }

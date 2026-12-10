@@ -1033,6 +1033,33 @@ function setup_targets()
                 "deps/submodules/minirtc/src/shared")
             add_links("opengl32")
             add_syslinks("d3d11", "dxgi")
+
+        target("hagedesk_full_audit_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_defines("FMT_CONSTEVAL=")
+            add_deps("minirtc", "crossdesk_wire", "screen_capturer", "config_center", "path_manager", "rd_log")
+            add_packages("nlohmann_json", "libyuv", "spdlog", "libsdl3")
+            add_files("apps/desktop/tests/hagedesk_full_audit_test.cpp",
+                "apps/desktop/src/hagedesk/terminal_service.cpp",
+                "apps/desktop/src/hagedesk/port_forward_mux.cpp",
+                "apps/desktop/src/hagedesk/clipboard_image.cpp",
+                "apps/desktop/src/network/lan/lan_auth_limiter.cpp",
+                "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
+                "apps/desktop/src/platform/common/gui/cuda_driver.cpp",
+                "apps/desktop/src/platform/common/gui/cuda_opengl_interop.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_opengl_video.cpp")
+            add_includedirs("apps/desktop/src",
+                "apps/desktop/src/gui",
+                "apps/desktop/src/platform/common/gui",
+                "apps/desktop/src/platform/windows/screen_capturer",
+                "apps/desktop/src/platform/windows/service",
+                "libs/controller/include",
+                "deps/submodules/minirtc/src/api",
+                "deps/submodules/minirtc/src/shared")
+            add_links("opengl32")
+            add_syslinks("d3d11", "dxgi", "ws2_32", "psapi", "user32", "gdi32", "advapi32", "shell32", "ole32", "runtimeobject")
     end
 
     -- EDID monitor names and the live per-display model lookup.

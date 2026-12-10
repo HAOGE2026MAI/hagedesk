@@ -7,6 +7,23 @@
 
 ---
 
+## [v1.2.7] - 2026-12-10
+
+### 修复高刷屏 WGC 采集死锁、Windows 远程终端 ConPTY 无输出与端口映射 64 KB 流控死锁 + 三机跨公网 8 维度全场景实测验收
+- **根治高刷新率屏幕（120Hz/144Hz）WGC 采集冻帧与 `Stop()` 死锁（`wgc_session_impl.h` / `wgc_session_impl.cpp`）**：
+  - 在 `RTX 3060 + 144Hz 虚拟显示器（DISPLAY15）` 真实交互桌面（`WinSta0\Default`）实测中定位到典型 AB-BA 死锁：WinRT `FrameArrived` 回调线程持有 WGC 内部帧池锁期间争抢 `WgcSessionImpl::lock_`，而采样线程持 `lock_` 执行 D3D11 拷贝、`frame.Close()` 与 `Unmap()`，且共享 `ID3D11Device` 未启用 `ID3D11Multithread::SetMultithreadProtected(TRUE)`，导致高刷屏 2–5 帧后采集冻住、停止会话时永久卡死。
+  - 开启 `ID3D11Multithread` 多线程保护，将 `OnFrame` / `OnClosed` 与 `lock_` 彻底解耦（改用极简叶子锁 `frame_lock_` + 原子状态交换 `pending_frame_`，在锁外显式关闭丢弃帧）。在 144Hz 真机连续 3 轮回归均稳定 60 fps 输出且 `Stop()` 6–10 ms 干净退出。
+- **修复 Windows 远程终端 ConPTY 子进程无输出问题（`terminal_service.cpp`）**：
+  - `CreateProcessW` 挂载 `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` 时补充 `STARTF_USESTDHANDLES` 并将 `hStdInput/Output/Error` 置空，避免 `cmd.exe` 继承父进程重定向管道而非 ConPTY 伪终端，恢复完整的远程终端实时输出、8 KB 重连回放与跨对端隔离。
+- **修复端口映射（TCP 转发）异步建连竞态导致的 64 KB 窗口永久死锁（`port_forward_mux.cpp`）**：
+  - 根因：控制端发送 `"open"` 后立即读流并发出首批高达 64 KB 的 `"data"` 帧，而被控端异步 TCP 建连线程尚未注册通道导致早到帧被丢弃、永不回发 `"window"` ACK。
+  - 修复：被控端在拉起异步建连前即以 `connecting=true` 预注册通道并按 FIFO 缓冲早到帧（上限 256 KB），TCP 连上后按序刷出并统一回发 `"window"` ACK 再启动读线程；实测 256 KB 全双工回环零丢包且反向 SSRF 拦截生效。
+- **三机异构公网实测与 10 套件永久全量审计（`hagedesk_full_audit_test`）**：
+  - 新增 `hagedesk_full_audit_test` 覆盖 DXGI/WGC/GDI 采集、零信令局域网 IP 直连（含 4K / `1366×768` / `2496×1404` / `640×358` 奇偶边界）、全编码矩阵（NVENC H.265 4:2:0 & 4:4:4 / NVENC H.264 / OpenH264 软编软解）、60fps 高动态 10 轮启停耐久与内存稳定、文件传输边缘用例（0 字节 / UTF-8 中文名 / 中途取消清理 / 批量 / 路径穿越拦截）、反向麦克风、只读权限隔离、ConPTY 终端、端口映射及剪贴板/配置持久化/局域网防爆破。
+  - 完成三台公网异构主机互控验证（`RTX 2060` ↔ `GTX 1060 6GB` ↔ `RTX 3060 + 3 虚拟显卡`），含双向硬解 4:4:4（PSNR `44.07 dB` / 亮度 `50.07 dB`）、Pascal 异构自动回退、强制 TURN `1.4 Mbps` 限速及三端 `HageDeskProbe`/`HageDeskHealthd` 全部通过；同步校准 `slint_ui_smoke_test` 与 `slint_stream_render_test`（全仓库 28/28 C++ + 4/4 Python 单测通过）。
+
+---
+
 ## [v1.2.6] - 2026-12-10
 
 ### 修复静态精修 IDR 循环并升级为零拷贝渐进 P 帧静止收敛，跨公网画质与带宽稳定性大幅跃升

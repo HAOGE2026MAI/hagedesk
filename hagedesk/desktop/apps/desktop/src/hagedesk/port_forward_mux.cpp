@@ -148,6 +148,9 @@ struct PortForwardMux::Channel {
   std::string map_key;
   std::mutex sock_mutex;
   NativeSocket sock = kInvalidSock;
+  bool connecting = false;
+  std::vector<std::vector<uint8_t>> pending_writes;
+  size_t pending_write_bytes = 0;
   std::atomic<bool> open{true};
   std::mutex window_mutex;
   std::condition_variable window_cv;
@@ -167,6 +170,9 @@ struct PortForwardMux::Channel {
     NativeSocket local_sock = kInvalidSock;
     {
       std::lock_guard<std::mutex> sl(sock_mutex);
+      connecting = false;
+      pending_writes.clear();
+      pending_write_bytes = 0;
       local_sock = std::exchange(sock, kInvalidSock);
     }
     if (local_sock != kInvalidSock) {
@@ -436,22 +442,30 @@ bool PortForwardMux::HandleFrame(const std::string& peer_id,
       EmitFrame(peer_id, "close", cid);
       return true;
     }
-    bool rejected = false;
+    std::shared_ptr<Channel> ch;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (channels_.size() >= kMaxChannels || channels_.count(key) > 0 ||
-          active_connects_.load(std::memory_order_acquire) >= 32) {
-        rejected = true;
+      if (!shutting_down_.load(std::memory_order_acquire) &&
+          channels_.size() < kMaxChannels && channels_.count(key) == 0 &&
+          active_connects_.load(std::memory_order_acquire) < 32) {
+        ch = std::make_shared<Channel>();
+        ch->id = cid;
+        ch->peer_id = peer_id;
+        ch->map_key = key;
+        ch->connecting = true;
+        channels_[key] = ch;
       }
     }
-    if (rejected) {
+    if (!ch) {
       EmitFrame(peer_id, "close", cid);
       return true;
     }
     // Perform TCP connect asynchronously off the WebRTC DataChannel thread
     // with a bounded 5-second timeout so unreachable targets never freeze media/input.
+    // Early "data" frames arriving before connect completes are buffered in-order
+    // on `ch->pending_writes` and flushed immediately once connected.
     active_connects_.fetch_add(1, std::memory_order_acq_rel);
-    std::thread([this, peer_id, cid, key, host, port]() {
+    std::thread([this, ch, peer_id, cid, key, host, port]() {
       struct Guard {
         std::atomic<int>& counter;
         ~Guard() { counter.fetch_sub(1, std::memory_order_acq_rel); }
@@ -460,29 +474,84 @@ bool PortForwardMux::HandleFrame(const std::string& peer_id,
       NativeSocket sock =
           ConnectTcpWithTimeout(host, port, 5000, shutting_down_);
       if (sock == kInvalidSock ||
-          shutting_down_.load(std::memory_order_acquire)) {
+          shutting_down_.load(std::memory_order_acquire) ||
+          !ch->open.load(std::memory_order_acquire)) {
         if (sock != kInvalidSock) ShutdownAndCloseSocket(sock);
-        EmitFrame(peer_id, "close", cid);
-        return;
-      }
-      auto ch = std::make_shared<Channel>();
-      ch->id = cid;
-      ch->peer_id = peer_id;
-      ch->map_key = key;
-      ch->sock = sock;
-      bool inserted = false;
-      {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (!shutting_down_.load(std::memory_order_acquire) &&
-            channels_.size() < kMaxChannels && channels_.count(key) == 0) {
-          channels_[key] = ch;
-          inserted = true;
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          auto it = channels_.find(key);
+          if (it != channels_.end() && it->second == ch) channels_.erase(it);
         }
-      }
-      if (!inserted) {
         ch->Close();
         EmitFrame(peer_id, "close", cid);
         return;
+      }
+
+      // Drain any early buffered client writes in strict FIFO order before
+      // clearing `connecting` so subsequent HandleFrame("data") writes never
+      // overtake buffered chunks.
+      size_t flushed_bytes = 0;
+      bool write_ok = true;
+      for (;;) {
+        std::vector<std::vector<uint8_t>> batch;
+        {
+          std::lock_guard<std::mutex> sl(ch->sock_mutex);
+          if (!ch->open.load(std::memory_order_acquire)) {
+            write_ok = false;
+            break;
+          }
+          if (ch->pending_writes.empty()) {
+            ch->sock = sock;
+            ch->connecting = false;
+            ch->pending_write_bytes = 0;
+            break;
+          }
+          batch.swap(ch->pending_writes);
+          ch->pending_write_bytes = 0;
+        }
+        for (const auto& chunk : batch) {
+          size_t off = 0;
+          while (off < chunk.size()) {
+            const int sent = send(
+                sock, reinterpret_cast<const char*>(chunk.data() + off),
+                static_cast<int>(chunk.size() - off), 0);
+            if (sent <= 0) {
+              write_ok = false;
+              break;
+            }
+            off += static_cast<size_t>(sent);
+            flushed_bytes += static_cast<size_t>(sent);
+          }
+          if (!write_ok) break;
+        }
+        if (!write_ok) break;
+      }
+
+      if (!write_ok) {
+        ShutdownAndCloseSocket(sock);
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          auto it = channels_.find(key);
+          if (it != channels_.end() && it->second == ch) channels_.erase(it);
+        }
+        ch->Close();
+        EmitFrame(peer_id, "close", cid);
+        return;
+      }
+
+      if (flushed_bytes > 0) {
+        int32_t ack = 0;
+        {
+          std::lock_guard<std::mutex> wl(ch->window_mutex);
+          ch->unacked_recv += static_cast<int32_t>(flushed_bytes);
+          if (ch->unacked_recv >= kWindowUpdateThreshold) {
+            ack = ch->unacked_recv;
+            ch->unacked_recv = 0;
+          }
+        }
+        if (ack > 0) {
+          EmitFrame(peer_id, "window", cid, "", ack);
+        }
       }
       StartReaderThread(ch);
     }).detach();
@@ -501,10 +570,34 @@ bool PortForwardMux::HandleFrame(const std::string& peer_id,
     const auto bytes = Base64DecodeBytes(j.value("data_b64", std::string()));
     if (!bytes.empty() && ch->open.load(std::memory_order_acquire)) {
       NativeSocket s = kInvalidSock;
+      bool buffered = false;
+      bool overflow = false;
       {
         std::lock_guard<std::mutex> sl(ch->sock_mutex);
-        s = ch->sock;
+        if (ch->connecting) {
+          if (ch->pending_write_bytes + bytes.size() <=
+              static_cast<size_t>(kChannelWindow)) {
+            ch->pending_write_bytes += bytes.size();
+            ch->pending_writes.push_back(bytes);
+            buffered = true;
+          } else {
+            overflow = true;
+          }
+        } else {
+          s = ch->sock;
+        }
       }
+      if (overflow) {
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          auto it = channels_.find(key);
+          if (it != channels_.end() && it->second == ch) channels_.erase(it);
+        }
+        ch->Close();
+        EmitFrame(peer_id, "close", cid);
+        return true;
+      }
+      if (buffered) return true;
       if (s == kInvalidSock) return true;
       size_t off = 0;
       while (off < bytes.size()) {

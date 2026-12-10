@@ -1251,15 +1251,24 @@ int main() {
   }
 
   stream->set_remote_update_visible(true);
+  const float banner_height = stream->get_remote_update_banner_height();
   const auto notice_button = slint::LogicalPosition(slint::Point<float>{
-      764.0f, stream->get_video_area_top() + notice_y - 24.0f + 124.0f});
+      764.0f, stream->get_video_area_top() + notice_y - 24.0f +
+                  banner_height - 42.0f});
   stream->window().dispatch_pointer_press_event(
       notice_button, slint::PointerEventButton::Left);
   stream->window().dispatch_pointer_release_event(
       notice_button, slint::PointerEventButton::Left);
   if (stream->get_remote_update_visible() || notice_dismissals != 2 ||
       remote_pointer_presses != 2 || remote_pointer_releases != 2) {
-    std::cerr << "Upgrade confirmation click must not reach the peer\n";
+    std::cerr << "Upgrade confirmation click must not reach the peer"
+              << " (visible=" << stream->get_remote_update_visible()
+              << " dismissals=" << notice_dismissals
+              << " presses=" << remote_pointer_presses
+              << " releases=" << remote_pointer_releases
+              << " video_top=" << stream->get_video_area_top()
+              << " video_h=" << stream->get_video_area_height()
+              << " click_y=" << notice_button.y << ")\n";
     return 9;
   }
 

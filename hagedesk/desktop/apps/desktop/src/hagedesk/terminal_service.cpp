@@ -204,6 +204,13 @@ std::shared_ptr<TerminalService::Session> TerminalService::CreateSession(
   std::vector<uint8_t> attr_buf(attr_size);
   STARTUPINFOEXW si{};
   si.StartupInfo.cb = sizeof(STARTUPINFOEXW);
+  // Explicitly clear inherited std handles so the child attaches strictly to
+  // the ConPTY pseudo console even when the host process itself has redirected
+  // stdout/stderr pipes (e.g. service/updater/test harness).
+  si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  si.StartupInfo.hStdInput = nullptr;
+  si.StartupInfo.hStdOutput = nullptr;
+  si.StartupInfo.hStdError = nullptr;
   si.lpAttributeList =
       reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buf.data());
   if (!InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &attr_size) ||
