@@ -689,10 +689,11 @@ struct DirectSessionPair {
 
 bool RenderAndCapture(OffscreenGlContext& gl, crossdesk::OpenGlVideoRenderer& r,
                       int out_w, int out_h, int cas_level,
-                      std::vector<uint8_t>& out_rgb) {
+                      std::vector<uint8_t>& out_rgb,
+                      const crossdesk::VideoCrop* crop = nullptr) {
   r.SetSharpeningLevel(cas_level);
   if (!gl.BeginFbo(out_w, out_h)) return false;
-  const auto outcome = r.RenderLatest("audit", out_w, out_h, 0, 0, false);
+  const auto outcome = r.RenderLatest("audit", out_w, out_h, 0, 0, false, crop);
   glFinish();
   gl.ReadRgb(out_w, out_h, out_rgb);
   return outcome.result == crossdesk::VideoRenderer::RenderResult::rendered;
@@ -714,9 +715,19 @@ bool RunSuiteCapture() {
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.lpszClassName = L"HageAuditMotionTrigger2";
     RegisterClassW(&wc);
-    HWND trig = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+    const bool activate_trigger = [] {
+      const char* value = std::getenv("HAGEDESK_CAPTURE_ACTIVATE_TRIGGER");
+      return value && std::string_view(value) == "1";
+    }();
+    HWND trig = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
+                                (activate_trigger ? 0 : WS_EX_NOACTIVATE),
                                 wc.lpszClassName, L"Trig", WS_POPUP | WS_VISIBLE,
                                 40, 40, 64, 64, nullptr, nullptr, wc.hInstance, nullptr);
+    if (activate_trigger && trig) {
+      ShowWindow(trig, SW_SHOW);
+      SetForegroundWindow(trig);
+    }
+    std::printf("[CAPTURE_TRIGGER] active=%d\n", activate_trigger ? 1 : 0);
     trig_ready.store(true);
     int tick = 0;
     while (!trig_stop.load()) {
@@ -1031,6 +1042,52 @@ bool RunVideoDirectCase(OffscreenGlContext& gl, const std::string& label,
                    ds_rgb.size() == 1920 * 1080 * 3;
   }
 
+  bool crop_ok = true;
+  double crop_center_y = -1;
+  double crop_corner_y = -1;
+  int crop_center_max = -1;
+  int crop_corner_max = -1;
+  if (cap_ok && test_downscale_1080p && W == 3840 && H == 2160) {
+    const auto crop_case = [&](int source_x, int source_y, double& psnr_y,
+                               int& max_error) {
+      constexpr int crop_width = 1920;
+      constexpr int crop_height = 1080;
+      const crossdesk::VideoCrop crop{source_x, source_y, crop_width, crop_height};
+      std::vector<uint8_t> decoded;
+      if (!RenderAndCapture(gl, renderer, crop_width, crop_height, 0, decoded, &crop))
+        return false;
+      std::vector<uint8_t> expected(static_cast<size_t>(crop_width) * crop_height * 3);
+      for (int row = 0; row < crop_height; ++row) {
+        std::memcpy(expected.data() + static_cast<size_t>(row) * crop_width * 3,
+                    dec_rgb.data() + (static_cast<size_t>(source_y + row) * W + source_x) * 3,
+                    static_cast<size_t>(crop_width) * 3);
+      }
+      const auto metrics = CompareRgb(expected, decoded, crop_width, crop_height);
+      const auto save_ppm = [&](const char* suffix, const std::vector<uint8_t>& pixels) {
+        const auto path = std::filesystem::path(log_dir) /
+            (label + "-crop-" + std::to_string(source_x) + "-" +
+             std::to_string(source_y) + suffix + ".ppm");
+        std::ofstream image(path, std::ios::binary | std::ios::trunc);
+        image << "P6\n" << crop_width << ' ' << crop_height << "\n255\n";
+        image.write(reinterpret_cast<const char*>(pixels.data()), pixels.size());
+      };
+      save_ppm("-expected", expected);
+      save_ppm("-decoded", decoded);
+      psnr_y = metrics.psnr_y;
+      max_error = 0;
+      for (size_t index = 0; index < expected.size(); ++index) {
+        max_error = std::max(max_error,
+            std::abs(static_cast<int>(expected[index]) - decoded[index]));
+      }
+      return metrics.psnr_y >= 70.0 && max_error <= 1;
+    };
+    const bool center_ok = crop_case(960, 540, crop_center_y,
+                                     crop_center_max);
+    const bool corner_ok = crop_case(1920, 1080, crop_corner_y,
+                                     crop_corner_max);
+    crop_ok = center_ok && corner_ok;
+  }
+
   ImageMetrics m{};
   if (cap_ok) m = CompareRgb(rgb_gt, dec_rgb, W, H);
   if (out_m) *out_m = m;
@@ -1040,10 +1097,15 @@ bool RunVideoDirectCase(OffscreenGlContext& gl, const std::string& label,
   const bool fmt_ok = color_444 ? (pair.ctrl_ep.native_yuv444.load() >= 5)
                                 : (pair.ctrl_ep.video_frames.load() >= (hw_accel ? 10 : 2));
   const double min_y = (!hw_accel) ? 28.0 : (codec == MiniRtcVideoCodec::H264 ? 31.0 : 34.0);
-  const bool quality_ok = cap_ok && downscale_ok && fmt_ok &&
+  const bool quality_ok = cap_ok && downscale_ok && crop_ok && fmt_ok &&
                           m.psnr_y >= min_y &&
                           m.white_err <= 2 &&
                           m.patch_max_err <= (hw_accel ? 4 : 12);
+  if (test_downscale_1080p && W == 3840 && H == 2160) {
+    std::printf("[%s-CROP] %s centerY=%.2fdB cornerY=%.2fdB center_max=%d corner_max=%d\n",
+                label.c_str(), crop_ok ? "PASS" : "FAIL",
+                crop_center_y, crop_corner_y, crop_center_max, crop_corner_max);
+  }
   std::printf("[%s] %s res=%dx%d(rx=%dx%d) frames=%d(nv12=%d,444=%d,cpu=%d) Y=%.2fdB RGB=%.2fdB patch_max=%d white_err=%d lat_p50=%.1fms enc_p50=%.2fms\n",
               label.c_str(), quality_ok ? "PASS" : "FAIL", W, H,
               pair.ctrl_ep.last_w.load(), pair.ctrl_ep.last_h.load(),
@@ -1344,9 +1406,57 @@ bool RunSuiteFileTransfer(const std::filesystem::path& base_dir) {
   bool ok_traversal = !fs::exists(escaped_target);
   std::printf("  [5e Path-traversal escape blocked] %s\n", ok_traversal ? "PASS" : "FAIL");
 
+  // 5f) Relay background file-transfer quota (64 KiB window + 96 KiB/s pacing)
+  //     and immediate uncap when upgrading back to P2P/direct.
+  bool ok_relay_quota = false;
+  {
+    const fs::path quota_src = src_dir / "relay_quota.bin";
+    const size_t quota_bytes = 256 * 1024;  // 4 x 64 KiB chunks
+    const uint64_t quota_hash = write_pattern(quota_src, quota_bytes, 0x5150u);
+    std::vector<std::vector<char>> wire_chunks;
+    crossdesk::file_transfer::Options relay_opts{};
+    relay_opts.max_in_flight_bytes = crossdesk::file_transfer::Session::kRelayMaxInFlightBytes;
+    relay_opts.max_send_bytes_per_sec = crossdesk::file_transfer::Session::kRelayMaxSendBytesPerSec;
+    crossdesk::file_transfer::Session relay_rx(
+        [&](const char*, const char*, size_t) { return 0; }, {});
+    relay_rx.SetDirectory(dst_dir);
+    crossdesk::file_transfer::Session relay_tx(
+        [&](const char*, const char* d, size_t n) {
+          wire_chunks.emplace_back(d, d + n);
+          return 0;
+        },
+        {}, relay_opts);
+    auto t0 = crossdesk::file_transfer::Session::Clock::now();
+    bool started = relay_tx.Start(quota_src, "relay_quota.bin", t0);
+    // First pump emits chunk 0 (64 KiB); second pump at t0+1ms must be blocked
+    // by both 64 KiB window and 96 KiB/s pacing!
+    bool p1 = relay_tx.Pump(t0);
+    bool p2_blocked_window = !relay_tx.Pump(t0 + std::chrono::milliseconds(1));
+    // Even after ACKing chunk 0 at t0+10ms, pacing must block until ~682ms!
+    for (const auto& pkt : wire_chunks) relay_rx.Receive(pkt.data(), pkt.size(), t0 + std::chrono::milliseconds(10));
+    wire_chunks.clear();
+    crossdesk::FileTransferAck ack0{crossdesk::kFileAckMagic, relay_tx.Snapshot().id, 65536, quota_bytes, 0};
+    relay_tx.Ack(reinterpret_cast<const char*>(&ack0), sizeof(ack0), t0 + std::chrono::milliseconds(10));
+    bool p3_blocked_pace = !relay_tx.Pump(t0 + std::chrono::milliseconds(100));
+    bool p4_after_pace = relay_tx.Pump(t0 + std::chrono::milliseconds(750));
+    // Switching back to P2P (unlimited) must immediately unblock next chunk!
+    relay_tx.SetRateLimit(crossdesk::file_transfer::Session::kDefaultMaxInFlightBytes, 0);
+    bool p5_uncapped = relay_tx.Pump(t0 + std::chrono::milliseconds(751));
+    bool p6_uncapped = relay_tx.Pump(t0 + std::chrono::milliseconds(751));
+    for (const auto& pkt : wire_chunks) relay_rx.Receive(pkt.data(), pkt.size(), t0 + std::chrono::milliseconds(760));
+    uint64_t rx_sz = 0;
+    ok_relay_quota = started && p1 && p2_blocked_window && p3_blocked_pace &&
+                     p4_after_pace && p5_uncapped && p6_uncapped &&
+                     hash_file(dst_dir / "relay_quota.bin", rx_sz) == quota_hash &&
+                     rx_sz == quota_bytes;
+    std::printf("  [5f Relay quota (64KiB/96KiBps) + P2P uncap] %s (p1=%d win_blk=%d pace_blk=%d paced=%d uncap=%d/%d)\n",
+                ok_relay_quota ? "PASS" : "FAIL", p1, p2_blocked_window, p3_blocked_pace,
+                p4_after_pace, p5_uncapped, p6_uncapped);
+  }
+
   fs::remove_all(src_dir, ec);
   fs::remove_all(dst_dir, ec);
-  const bool pass = ok_zero && ok_zh && ok_cancel_recover && ok_batch && ok_traversal;
+  const bool pass = ok_zero && ok_zh && ok_cancel_recover && ok_batch && ok_traversal && ok_relay_quota;
   std::printf("[SUITE 5 FILE_TRANSFER] %s\n", pass ? "PASS" : "FAIL");
   return pass;
 }

@@ -1,6 +1,7 @@
 #include "platform/common/gui/cuda_opengl_interop.h"
 #include "platform/common/gui/cuda_driver.h"
 
+#include <chrono>
 #include <memory>
 #include <new>
 
@@ -94,6 +95,13 @@ CudaOpenGlVideoBuffer* CreateCudaOpenGlVideoBuffer(
 
 int UploadCudaFrameToOpenGlBuffer(
     CudaOpenGlVideoBuffer* buffer, const MiniRtcNativeVideoFrame* frame) {
+  return UploadCudaFrameToOpenGlBuffer(buffer, frame, nullptr);
+}
+
+int UploadCudaFrameToOpenGlBuffer(
+    CudaOpenGlVideoBuffer* buffer, const MiniRtcNativeVideoFrame* frame,
+    CudaUploadTimings* timings) {
+  if (timings) *timings = {};
   if (!buffer || buffer->failed || !IsCudaFrame(frame) ||
       CudaFrameContext(frame) != buffer->context) {
     return -1;
@@ -104,9 +112,15 @@ int UploadCudaFrameToOpenGlBuffer(
     buffer->failed = true;
     return -1;
   }
+  using Clock = std::chrono::steady_clock;
+  auto elapsed_us = [](Clock::time_point a, Clock::time_point b) -> uint64_t {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(b - a).count());
+  };
   // The caller has completed this buffer's previous GL use. Hold the new
   // surface through asynchronous copies, including partially failed uploads.
   buffer->source_frame = NativeVideoFrameRef(frame);
+  const auto map_t0 = timings ? Clock::now() : Clock::time_point{};
   const char* operation = "cuGraphicsMapResources";
   CUresult result =
       cuda.map_resources(1, &buffer->resource, buffer->stream);
@@ -118,6 +132,9 @@ int UploadCudaFrameToOpenGlBuffer(
     result = cuda.mapped_pointer(
         &destination, &mapped_size, buffer->resource);
   }
+  if (timings) {
+    timings->map_us = elapsed_us(map_t0, Clock::now());
+  }
   const bool is_yuv444 = frame->type == MiniRtcNativeVideoFrameCudaYuv444;
   const size_t y_size = static_cast<size_t>(frame->width) * frame->height;
   const size_t required_size = is_yuv444 ? y_size * 3U : y_size + y_size / 2U;
@@ -125,6 +142,7 @@ int UploadCudaFrameToOpenGlBuffer(
     operation = "validate mapped buffer size";
     result = CUDA_ERROR_INVALID_VALUE;
   }
+  const auto memcpy_t0 = timings ? Clock::now() : Clock::time_point{};
   if (result == CUDA_SUCCESS) {
     CUDA_MEMCPY2D copy{};
     copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
@@ -168,9 +186,16 @@ int UploadCudaFrameToOpenGlBuffer(
       }
     }
   }
+  if (timings) {
+    timings->memcpy_us = elapsed_us(memcpy_t0, Clock::now());
+  }
   if (buffer->mapped) {
+    const auto unmap_t0 = timings ? Clock::now() : Clock::time_point{};
     const CUresult unmap =
         cuda.unmap_resources(1, &buffer->resource, buffer->stream);
+    if (timings) {
+      timings->unmap_us = elapsed_us(unmap_t0, Clock::now());
+    }
     buffer->mapped = unmap != CUDA_SUCCESS;
     if (result == CUDA_SUCCESS) {
       operation = "cuGraphicsUnmapResources";
@@ -221,6 +246,11 @@ CudaOpenGlVideoBuffer* CreateCudaOpenGlVideoBuffer(
 }
 int UploadCudaFrameToOpenGlBuffer(
     CudaOpenGlVideoBuffer*, const MiniRtcNativeVideoFrame*) {
+  return -1;
+}
+int UploadCudaFrameToOpenGlBuffer(
+    CudaOpenGlVideoBuffer*, const MiniRtcNativeVideoFrame*,
+    CudaUploadTimings*) {
   return -1;
 }
 void DestroyCudaOpenGlVideoBuffer(CudaOpenGlVideoBuffer*) {}

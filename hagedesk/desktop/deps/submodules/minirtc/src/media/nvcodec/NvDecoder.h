@@ -12,6 +12,7 @@
 #pragma once
 
 #include <assert.h>
+#include <atomic>
 #include <stdint.h>
 #include <string.h>
 
@@ -275,6 +276,10 @@ class NvDecoder {
    */
   void UnlockFrame(uint8_t **pFrame);
 
+  // Returns whether the current parse produced at least one explicitly bad
+  // picture. Unknown status query results are never treated as corruption.
+  bool ConsumeDisplayError() { return m_displayError.exchange(false); }
+
   /**
    *   @brief  This function allows app to set decoder reconfig params
    *   @param  pCropRect - cropping rectangle coordinates
@@ -421,6 +426,7 @@ class NvDecoder {
   };
   DecodeSurface m_decodeSurfaces[32];
   int m_nDecodedFrame = 0, m_nDecodedFrameReturned = 0;
+  std::atomic<bool> m_displayError{false};
   int m_nDecodePicCnt = 0;
   bool m_bEndDecodeDone = false;
   std::mutex m_mtxVPFrame;

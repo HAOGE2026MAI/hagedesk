@@ -1,4 +1,5 @@
 #include "ice_transport.h"
+#include "timeline_trace.h"
 #include "video_frame_rate.h"
 
 #include <algorithm>
@@ -884,6 +885,11 @@ bool IceTransport::HandleReceiverReport(const RtcpCommonHeader& rtcp_block,
 
   for (const RtcpReportBlock& rtcp_report_block :
        receiver_report.GetReportBlocks()) {
+    minirtc::timeline_trace::Emit(
+        kMiniRtcTimelineHostRtcpRrRecv, 0, rtcp_report_block.SourceSsrc(),
+        rtcp_report_block.LastSr(), rtcp_report_block.ExtendedHighSeqNum(),
+        rtcp_report_block.DelaySinceLastSr(), static_cast<int32_t>(remote_ssrc),
+        0, 0, "");
     HandleReportBlock(rtcp_report_block, rtcp_packet_info, remote_ssrc);
   }
 
@@ -933,6 +939,10 @@ bool IceTransport::HandleFir(const RtcpCommonHeader& rtcp_block,
 
   if (ice_transport_controller_) {
     for (const auto& request : fir.requests()) {
+      minirtc::timeline_trace::Emit(
+          kMiniRtcTimelineHostFirRecv, 0, request.ssrc, 0, request.seq_nr, 0,
+          static_cast<int32_t>(fir.sender_ssrc()),
+          static_cast<int32_t>(request.seq_nr), 0, "");
       ice_transport_controller_->FullIntraRequest(request.ssrc);
     }
     return true;

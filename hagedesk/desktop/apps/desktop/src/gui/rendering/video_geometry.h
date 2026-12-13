@@ -11,6 +11,8 @@
 #include <cmath>
 #include <optional>
 
+#include "rendering/video_presentation_size.h"
+
 namespace crossdesk {
 
 struct VideoPoint {
@@ -86,6 +88,26 @@ inline std::optional<VideoPoint> MapVideoPoint(float x, float y, float area_widt
                                                int video_height) {
   const auto bounds = ContainedVideoBounds(area_width, area_height, video_width, video_height);
   return bounds ? bounds->Normalize({x, y}) : std::nullopt;
+}
+
+inline std::optional<VideoPoint> MapNativeVideoPoint(
+    float x, float y, float area_width, float area_height, int video_width,
+    int video_height, int pan_offset_x, int pan_offset_y,
+    float scale_factor = 1.0f) {
+  if (!(scale_factor > 0)) return std::nullopt;
+  const auto viewport = video_presentation::NativeViewportFor(
+      video_width, video_height, std::lround(area_width * scale_factor),
+      std::lround(area_height * scale_factor), 0, pan_offset_x, pan_offset_y);
+  if (viewport.width <= 0 || viewport.height <= 0) return std::nullopt;
+  const VideoBounds bounds{
+      viewport.x / scale_factor, viewport.y / scale_factor,
+      (viewport.x + viewport.width) / scale_factor,
+      (viewport.y + viewport.height) / scale_factor};
+  const auto point = bounds.Normalize({x, y});
+  if (!point) return std::nullopt;
+  return VideoPoint{
+      (viewport.source_x + point->x * viewport.crop_width) / video_width,
+      (viewport.source_y + point->y * viewport.crop_height) / video_height};
 }
 
 }  // namespace crossdesk

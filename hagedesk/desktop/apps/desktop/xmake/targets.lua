@@ -346,6 +346,19 @@ function setup_targets()
                 "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp")
     end
 
+    target("slint_native_size_test")
+        set_kind("binary")
+        set_languages("c++20")
+        set_default(false)
+        if is_os("windows") then
+            add_cxxflags("/bigobj")
+        end
+        add_packages("slint")
+        add_deps("crossdesk_ui")
+        add_includedirs("apps/desktop/src/gui")
+        add_files("apps/desktop/tests/slint_native_size_test.cpp")
+        add_rules("crossdesk.slint_runtime")
+
     target("slint_stream_render_test")
         set_kind("binary")
         set_languages("c++20")
@@ -781,6 +794,7 @@ function setup_targets()
             "device_controller", "thumbnail", "version_checker", "tools",
             "crossdesk_wire", "crossdesk_file_browser", "privacy", "crossdesk_ui")
         add_files("apps/desktop/src/gui/render.cpp", "apps/desktop/src/gui/application/gui_application.cpp",
+            "apps/desktop/src/gui/application/isolated_fir_trace.cpp",
             "apps/desktop/src/gui/rendering/*.cpp",
             "apps/desktop/src/gui/runtime/*.cpp",
             "apps/desktop/src/gui/features/about/*.cpp",
@@ -1012,27 +1026,70 @@ function setup_targets()
             add_syslinks("d3d11", "dxgi")
         end
 
+    target("dxgi_acquire_probe")
+        set_kind("binary")
+        set_default(false)
+        add_files("apps/desktop/tests/dxgi_acquire_probe.cpp")
+        add_syslinks("d3d11", "dxgi", "dwmapi")
+
     if is_os("windows") then
-        target("hagedesk_e2e_verify")
+        target("hagedesk_window_capture")
             set_kind("binary")
             set_default(false)
-            set_languages("c++20")
-            add_defines("FMT_CONSTEVAL=")
-            add_deps("minirtc", "crossdesk_wire", "screen_capturer", "rd_log")
-            add_packages("nlohmann_json", "libyuv", "spdlog", "libsdl3")
-            add_files("apps/desktop/tests/hagedesk_e2e_verify.cpp",
-                "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
-                "apps/desktop/src/platform/common/gui/cuda_driver.cpp",
-                "apps/desktop/src/platform/common/gui/cuda_opengl_interop.cpp",
-                "apps/desktop/src/platform/windows/gui/d3d11_opengl_video.cpp")
-            add_includedirs("apps/desktop/src",
-                "apps/desktop/src/gui",
-                "apps/desktop/src/platform/common/gui",
-                "apps/desktop/src/platform/windows/screen_capturer",
-                "deps/submodules/minirtc/src/api",
-                "deps/submodules/minirtc/src/shared")
-            add_links("opengl32")
-            add_syslinks("d3d11", "dxgi")
+            add_files("apps/desktop/tests/window_capture.cpp")
+            add_syslinks("user32", "gdi32")
+    end
+
+    target("video_presentation_test")
+        set_kind("binary")
+        set_default(false)
+        add_files("apps/desktop/tests/video_presentation_test.cpp")
+        add_includedirs("apps/desktop/src/gui")
+
+    target("nvdec_corruption_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("minirtc")
+        add_packages("spdlog", "libyuv")
+        add_files("apps/desktop/tests/nvdec_corruption_test.cpp")
+        add_includedirs("deps/submodules/minirtc/src", "deps/submodules/minirtc/src/common", "deps/submodules/minirtc/src/media",
+            "deps/submodules/minirtc/src/media/video/decode/nvcodec",
+            "deps/submodules/minirtc/src/media/nvcodec", "deps/submodules/minirtc/src/log")
+
+    if is_os("windows") then
+        for _, verifier in ipairs({"hagedesk_e2e_verify", "hagedesk_pacing_host_trial", "hagedesk_nvdec_capture_trial"}) do
+            target(verifier)
+                set_kind("binary")
+                set_default(false)
+                set_languages("c++20")
+                add_defines("FMT_CONSTEVAL=")
+                add_deps("minirtc", "crossdesk_wire", "screen_capturer", "rd_log")
+                add_packages("nlohmann_json", "libyuv", "spdlog", "libsdl3")
+                add_files("apps/desktop/tests/hagedesk_e2e_verify.cpp",
+                    "apps/desktop/tests/pacing_diagnostics.cpp",
+                    "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
+                    "apps/desktop/src/platform/common/gui/cuda_driver.cpp",
+                    "apps/desktop/src/platform/common/gui/cuda_opengl_interop.cpp",
+                    "apps/desktop/src/platform/windows/gui/d3d11_opengl_video.cpp")
+                add_includedirs("apps/desktop/src", "apps/desktop/src/gui",
+                    "apps/desktop/src/platform/common/gui",
+                    "apps/desktop/src/platform/windows/screen_capturer",
+                    "deps/submodules/minirtc/src/api", "deps/submodules/minirtc/src/shared")
+                add_links("opengl32")
+                add_syslinks("d3d11", "dxgi", "ws2_32")
+                if verifier == "hagedesk_pacing_host_trial" then
+                    add_files("apps/desktop/tests/pacing_controller_trial.cc")
+                    add_includedirs("build/pacing-policy-test", "deps/submodules/minirtc/src/common",
+                        "deps/submodules/minirtc/src/qos", "deps/submodules/minirtc/src/log",
+                        "deps/submodules/minirtc/src/rtp/rtp_packet")
+                elseif verifier == "hagedesk_nvdec_capture_trial" then
+                    add_defines("SAVE_RECEIVED_H264_STREAM")
+                    add_files("deps/submodules/minirtc/src/media/video/decode/nvcodec/nvidia_video_decoder.cpp")
+                    add_includedirs("deps/submodules/minirtc/src/log", "deps/submodules/minirtc/src/media/video/decode")
+                    add_packages("dav1d", "openh264")
+                end
+        end
 
         target("hagedesk_full_audit_test")
             set_kind("binary")

@@ -54,6 +54,16 @@ export global StreamStrings {
     in-out property <string> color-mode-444: "Lossless 4:4:4";
     in-out property <string> color-mode-444-hint: "Requires H.265 4:4:4 hardware codec on both sides";
     in-out property <string> video-sharpening: "Text sharpening";
+    in-out property <string> display-mode: "Display mode";
+    in-out property <string> display-fit-window: "Fit window";
+    in-out property <string> display-native-pixels: "Original pixels 1:1";
+    in-out property <string> native-size-waiting: "Waiting for the first video frame before applying original-pixel size.";
+    in-out property <string> native-size-display-too-small: "The source frame is larger than this display, so 1:1 is unavailable. Staying in fit-window mode.";
+    in-out property <string> native-size-would-upscale: "This display cannot show the source at 1:1 without scaling. Staying in fit-window mode.";
+    in-out property <string> native-size-below-minimum: "The source frame is smaller than the window minimum, so 1:1 is unavailable. Staying in fit-window mode.";
+    in-out property <string> native-size-display-unavailable: "Could not read display bounds, so original-pixel mode was not applied.";
+    in-out property <string> native-size-apply-failed: "The window could not be sized to the source frame, so 1:1 was not applied.";
+    in-out property <string> native-size-pannable: "Original pixels 1:1 are active. Middle-drag inside the video to pan.";
     in-out property <string> sharpening-off: "Off";
     in-out property <string> sharpening-medium: "Balanced";
     in-out property <string> sharpening-strong: "Sharp";
@@ -104,6 +114,32 @@ export global StreamStrings {
     in-out property <string> stats-encryption: "Encryption";
     in-out property <string> stats-encryption-enabled: "Enabled";
     in-out property <string> stats-encryption-disabled: "Disabled";
+    in-out property <string> control-center: "控制中心";
+    in-out property <string> menu-switch-display: "切换下一个屏幕";
+    in-out property <string> menu-quality: "画质";
+    in-out property <string> menu-window: "窗口";
+    in-out property <string> menu-audio: "声音";
+    in-out property <string> menu-security: "安全";
+    in-out property <string> menu-input: "外设";
+    in-out property <string> menu-tools: "工具";
+    in-out property <string> menu-exit-remote: "退出远控";
+    in-out property <string> quality-auto: "自动 (均衡)";
+    in-out property <string> quality-auto-tag: "自适应";
+    in-out property <string> quality-original: "原画";
+    in-out property <string> quality-original-tag: "原生画质";
+    in-out property <string> quality-ultra: "超清";
+    in-out property <string> quality-ultra-tag: "1080P";
+    in-out property <string> quality-hd: "高清";
+    in-out property <string> quality-hd-tag: "720P 流畅";
+    in-out property <string> quality-custom: "自定义";
+    in-out property <string> fps-unit: " 帧";
+    in-out property <string> color-true: "真彩";
+    in-out property <string> color-true-tag: "4:4:4";
+    in-out property <string> color-standard: "常规色彩";
+    in-out property <string> color-standard-tag: "4:2:0";
+    in-out property <string> session-relay: "使用安全中转连接";
+    in-out property <string> session-relay-hint: "画面卡顿时，可提升流畅度，仅本次远控生效。";
+    in-out property <string> session-relay-global-hint: "已在系统设置中强制开启中转连接。";
 }
 
 struct ControlBarTooltip {
@@ -478,9 +514,9 @@ export component DisplayWindow inherits Window {
 }
 
 export global WindowsTitlebarTheme {
-    in-out property <color> active-background: #f6f8fb;
-    in-out property <color> active-text: #111827;
-    in-out property <color> inactive-background: #eff3f8;
+    in-out property <color> active-background: #d7dce0;
+    in-out property <color> active-text: #262626;
+    in-out property <color> inactive-background: #e3e7eb;
     in-out property <color> inactive-text: #6b7280;
     in-out property <color> highlight: #2563eb;
     in-out property <color> highlight-text: white;
@@ -495,13 +531,13 @@ export global WindowsTitlebarTheme {
         return active ? self.active-text : self.inactive-text;
     }
     pure function active-tab-background() -> color {
-        return self.dark-mode ? #1d2940 : #ffffff;
+        return self.dark-mode ? #28334a : #ffffff;
     }
     pure function active-tab-text() -> color {
-        return self.dark-mode ? #f8fafc : #111827;
+        return self.dark-mode ? #f1f5f9 : #262626;
     }
     pure function active-tab-muted() -> color {
-        return self.dark-mode ? #94a3b8 : #6b7280;
+        return self.dark-mode ? #94a3b8 : #666c75;
     }
 }
 
@@ -564,6 +600,453 @@ component NetworkMetricRow inherits Rectangle {
     }
 }
 
+component MenuSectionDivider inherits Rectangle {
+    height: 9px;
+    background: transparent;
+    Rectangle {
+        x: 10px;
+        y: 4px;
+        width: max(0px, parent.width - 20px);
+        height: 1px;
+        background: HageTheme.dark ? #ffffff14 : #eceff3;
+    }
+}
+
+component MenuRadioItem inherits Rectangle {
+    in property <string> label;
+    in property <string> tag: "";
+    in property <string> subtitle: "";
+    in property <bool> selected: false;
+    in property <bool> check-style: false;
+    in property <bool> expandable: false;
+    in property <bool> expanded: false;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    callback clicked;
+
+    height: root.subtitle == "" ? 32px : max(54px, 26px + subtitle-text.preferred-height + 8px);
+    border-radius: 6px;
+    background: !root.enabled ? transparent
+        : item-touch.pressed ? (HageTheme.dark ? #ffffff18 : #e6eaf0)
+        : item-touch.has-hover ? (HageTheme.dark ? #ffffff10 : #f2f4f7) : transparent;
+    animate background { duration: 90ms; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    // Left radio dot (UU style)
+    if root.selected && !root.check-style: Rectangle {
+        x: 11px;
+        y: root.subtitle == "" ? (parent.height - self.height) / 2 : 13px;
+        width: 5px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: !root.enabled ? HageTheme.text-disabled
+            : (HageTheme.dark ? #60a5fa : #1f2937);
+    }
+
+    // Left checkmark (boolean toggle style, e.g. Safe Relay / Audio / Privacy)
+    if root.selected && root.check-style: Path {
+        x: 8.5px;
+        y: root.subtitle == "" ? (parent.height - self.height) / 2 : 10px;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 3 8.5 L 6.6 12 L 13.2 4.4";
+        stroke: !root.enabled ? HageTheme.text-disabled : HageTheme.nav-selected-indicator;
+        stroke-width: 2px;
+    }
+
+    Text {
+        x: 26px;
+        y: root.subtitle == "" ? 0px : 7px;
+        width: max(0px, parent.width - 26px
+            - (root.expandable ? 24px : root.tag != "" ? tag-measure.preferred-width + 18px : 10px));
+        height: root.subtitle == "" ? parent.height : 18px;
+        text: root.label;
+        color: !root.enabled ? HageTheme.text-disabled
+            : root.danger ? #dc2626
+            : HageTheme.text-primary;
+        font-size: 12.5px;
+        font-weight: root.selected ? 500 : 400;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    tag-measure := Text {
+        visible: false;
+        text: root.tag;
+        font-size: 11px;
+    }
+
+    if root.tag != "" && !root.expandable: Text {
+        x: parent.width - tag-measure.preferred-width - 10px;
+        y: root.subtitle == "" ? 0px : 7px;
+        width: tag-measure.preferred-width;
+        height: root.subtitle == "" ? parent.height : 18px;
+        text: root.tag;
+        color: !root.enabled ? HageTheme.text-disabled : HageTheme.text-muted;
+        font-size: 11px;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+
+    if root.expandable: Path {
+        x: parent.width - 19px;
+        y: (parent.height - self.height) / 2;
+        width: 9px;
+        height: 9px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: root.expanded ? "M 2.2 4 L 6 8.2 L 9.8 4" : "M 4 2.2 L 8.2 6 L 4 9.8";
+        stroke: !root.enabled ? HageTheme.text-disabled : HageTheme.text-muted;
+        stroke-width: 1.35px;
+    }
+
+    subtitle-text := Text {
+        visible: root.subtitle != "";
+        x: 26px;
+        y: 26px;
+        width: max(0px, parent.width - 36px);
+        height: max(16px, self.preferred-height);
+        text: root.subtitle;
+        color: HageTheme.text-muted;
+        font-size: 10.5px;
+        wrap: word-wrap;
+    }
+
+    item-touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        scroll-event(event) => { accept }
+        clicked => { if root.enabled { root.clicked(); } }
+    }
+}
+
+component ControlMenuItem inherits Rectangle {
+    in property <image> icon-image;
+    in property <string> label;
+    in property <string> shortcut: "";
+    in property <bool> has-submenu: false;
+    in property <bool> active: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked;
+    callback hovered;
+
+    height: 34px;
+    border-radius: 6px;
+    background: !root.enabled ? transparent
+        : root.active ? (HageTheme.dark ? #ffffff16 : #eef1f5)
+        : row-touch.pressed ? (HageTheme.dark ? #ffffff18 : #e6eaf0)
+        : row-touch.has-hover ? (HageTheme.dark ? #ffffff10 : #f2f4f7) : transparent;
+    animate background { duration: 90ms; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    Image {
+        x: 11px;
+        y: (parent.height - self.height) / 2;
+        width: 15px;
+        height: 15px;
+        source: root.icon-image;
+        colorize: !root.enabled ? HageTheme.text-disabled
+            : root.danger ? #dc2626
+            : (HageTheme.dark ? #cbd5e1 : #3c424a);
+        accessible-role: none;
+    }
+
+    shortcut-measure := Text {
+        visible: false;
+        text: root.shortcut;
+        font-size: 11px;
+    }
+
+    Text {
+        x: 34px;
+        y: 0px;
+        width: max(0px, parent.width - 34px
+            - (root.has-submenu ? 24px : root.shortcut != "" ? shortcut-measure.preferred-width + 16px : 10px));
+        height: parent.height;
+        text: root.label;
+        color: !root.enabled ? HageTheme.text-disabled
+            : root.danger ? #dc2626
+            : HageTheme.text-primary;
+        font-size: 12.5px;
+        font-weight: 400;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.shortcut != "" && !root.has-submenu: Text {
+        x: parent.width - shortcut-measure.preferred-width - 10px;
+        y: 0px;
+        width: shortcut-measure.preferred-width;
+        height: parent.height;
+        text: root.shortcut;
+        color: HageTheme.text-muted;
+        font-size: 11px;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+
+    if root.has-submenu: Path {
+        x: parent.width - 18px;
+        y: (parent.height - self.height) / 2;
+        width: 9px;
+        height: 9px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M 4 2.2 L 8.2 6 L 4 9.8";
+        stroke: !root.enabled ? HageTheme.text-disabled : HageTheme.text-muted;
+        stroke-width: 1.35px;
+    }
+
+    row-touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        scroll-event(event) => { accept }
+        changed has-hover => {
+            if self.has-hover && root.enabled { root.hovered(); }
+        }
+        clicked => { if root.enabled { root.clicked(); } }
+    }
+}
+
+component QualitySettingsPanel inherits VerticalLayout {
+    in property <bool> video-settings-enabled: false;
+    in property <string> video-settings-feedback: "";
+    in property <int> video-quality-index: 2;
+    in property <int> frame-rate-index: 1;
+    in property <int> adaptation-policy-index: 2;
+    in property <bool> high-frame-rate-supported: false;
+    in property <bool> color-444-supported: false;
+    in property <int> color-mode-index: 0;
+    in property <int> video-sharpening-index: 1;
+    in property <int> native-video-size-index: 0;
+    in property <int> native-size-feedback-code: 0;
+    in property <bool> remote-resolution-visible: false;
+    in property <bool> remote-resolution-enabled: false;
+    in property <[string]> remote-resolutions;
+    in-out property <int> resolution-selection: -1;
+    in property <string> remote-resolution-feedback: "";
+    in property <bool> session-relay-enabled: false;
+    in property <bool> session-relay-available: false;
+    in-out property <bool> custom-expanded: false;
+    in property <bool> include-display-controls: false;
+    callback change-video-settings(int, int, int);
+    callback change-color-444(bool);
+    callback change-video-sharpening(int);
+    callback set-native-video-size(bool);
+    callback change-remote-resolution(int);
+    callback restore-confirmed-resolution;
+    callback toggle-session-relay;
+
+    private property <bool> preset-auto: root.video-quality-index == 2 && root.adaptation-policy-index == 2;
+    private property <bool> preset-original: root.video-quality-index == 2 && root.adaptation-policy-index == 1;
+    private property <bool> preset-ultra: root.video-quality-index == 1 && root.adaptation-policy-index == 1;
+    private property <bool> preset-hd: root.video-quality-index == 0 && root.adaptation-policy-index == 0;
+    private property <bool> preset-custom: !self.preset-auto && !self.preset-original
+        && !self.preset-ultra && !self.preset-hd;
+
+    padding: 6px;
+    spacing: 2px;
+
+    // Section 1: UU-inspired Quality Presets (自动 / 原画 / 超清 / 高清 / 自定义)
+    MenuRadioItem {
+        label: StreamStrings.quality-auto;
+        tag: StreamStrings.quality-auto-tag;
+        selected: root.preset-auto;
+        enabled: root.video-settings-enabled;
+        clicked => { root.change-video-settings(2, root.frame-rate-index, 2); }
+    }
+    MenuRadioItem {
+        label: StreamStrings.quality-original;
+        tag: StreamStrings.quality-original-tag;
+        selected: root.preset-original;
+        enabled: root.video-settings-enabled;
+        clicked => { root.change-video-settings(2, root.frame-rate-index, 1); }
+    }
+    MenuRadioItem {
+        label: StreamStrings.quality-ultra;
+        tag: StreamStrings.quality-ultra-tag;
+        selected: root.preset-ultra;
+        enabled: root.video-settings-enabled;
+        clicked => { root.change-video-settings(1, root.frame-rate-index, 1); }
+    }
+    MenuRadioItem {
+        label: StreamStrings.quality-hd;
+        tag: StreamStrings.quality-hd-tag;
+        selected: root.preset-hd;
+        enabled: root.video-settings-enabled;
+        clicked => { root.change-video-settings(0, root.frame-rate-index, 0); }
+    }
+    MenuRadioItem {
+        label: StreamStrings.quality-custom;
+        expandable: true;
+        expanded: root.custom-expanded;
+        selected: root.preset-custom;
+        enabled: true;
+        clicked => { root.custom-expanded = !root.custom-expanded; }
+    }
+
+    if root.custom-expanded: Rectangle {
+        border-radius: 8px;
+        background: HageTheme.dark ? #ffffff08 : #f6f8fa;
+        border-width: 1px;
+        border-color: HageTheme.border;
+        height: custom-inner.preferred-height;
+        custom-inner := VerticalLayout {
+            padding: 8px;
+            spacing: 7px;
+            if root.remote-resolution-visible: VerticalLayout {
+                spacing: 4px;
+                Text { text: StreamStrings.remote-resolution; color: HageTheme.text-secondary; font-size: 11px; height: 16px; }
+                SettingsSelect {
+                    height: 27px;
+                    width: parent.width;
+                    maximum-popup-height: 220px;
+                    model: root.remote-resolutions;
+                    current-index <=> root.resolution-selection;
+                    enabled: root.remote-resolution-enabled;
+                    selected(index) => {
+                        root.change-remote-resolution(index);
+                        root.restore-confirmed-resolution();
+                    }
+                }
+            }
+            if root.remote-resolution-visible && root.remote-resolution-feedback != "": Text {
+                text: root.remote-resolution-feedback; wrap: word-wrap;
+                color: HageTheme.text-muted; font-size: 10.5px;
+            }
+            VideoSettingRow {
+                label: StreamStrings.video-quality;
+                options: [StreamStrings.quality-low, StreamStrings.quality-medium, StreamStrings.quality-high];
+                selected: root.video-quality-index; enabled: root.video-settings-enabled;
+                choose(index) => { root.change-video-settings(index, root.frame-rate-index, root.adaptation-policy-index); }
+            }
+            VideoSettingRow {
+                label: StreamStrings.adaptation-policy;
+                options: [StreamStrings.priority-frame-rate, StreamStrings.priority-quality, StreamStrings.priority-balanced];
+                selected: root.adaptation-policy-index; enabled: root.video-settings-enabled;
+                choose(index) => { root.change-video-settings(root.video-quality-index, root.frame-rate-index, index); }
+            }
+            VideoSettingRow {
+                label: StreamStrings.video-sharpening;
+                options: [StreamStrings.sharpening-off, StreamStrings.sharpening-medium, StreamStrings.sharpening-strong];
+                selected: root.video-sharpening-index;
+                enabled: true;
+                choose(index) => { root.change-video-sharpening(index); }
+            }
+            if root.include-display-controls: VideoSettingRow {
+                label: StreamStrings.display-mode;
+                options: [StreamStrings.display-fit-window, StreamStrings.display-native-pixels];
+                selected: root.native-video-size-index;
+                enabled: true;
+                choose(index) => { root.set-native-video-size(index == 1); }
+            }
+            if root.include-display-controls && root.native-size-feedback-code != 0: Text {
+                text: root.native-size-feedback-code == 1 ? StreamStrings.native-size-waiting
+                    : root.native-size-feedback-code == 2 ? StreamStrings.native-size-display-too-small
+                    : root.native-size-feedback-code == 3 ? StreamStrings.native-size-would-upscale
+                    : root.native-size-feedback-code == 4 ? StreamStrings.native-size-below-minimum
+                    : root.native-size-feedback-code == 5 ? StreamStrings.native-size-display-unavailable
+                    : root.native-size-feedback-code == 6 ? StreamStrings.native-size-apply-failed
+                    : StreamStrings.native-size-pannable;
+                wrap: word-wrap;
+                color: HageTheme.text-muted; font-size: 10.5px;
+            }
+        }
+    }
+
+    MenuSectionDivider {}
+
+    // Section 2: Frame Rate Tiers (descending 144 -> 120 -> 60 -> 30, matching UU)
+    MenuRadioItem {
+        label: "144" + StreamStrings.fps-unit;
+        selected: root.frame-rate-index == 3;
+        enabled: root.video-settings-enabled && root.high-frame-rate-supported;
+        clicked => { root.change-video-settings(root.video-quality-index, 3, root.adaptation-policy-index); }
+    }
+    MenuRadioItem {
+        label: "120" + StreamStrings.fps-unit;
+        selected: root.frame-rate-index == 2;
+        enabled: root.video-settings-enabled && root.high-frame-rate-supported;
+        clicked => { root.change-video-settings(root.video-quality-index, 2, root.adaptation-policy-index); }
+    }
+    MenuRadioItem {
+        label: "60" + StreamStrings.fps-unit;
+        selected: root.frame-rate-index == 1;
+        enabled: root.video-settings-enabled;
+        clicked => { root.change-video-settings(root.video-quality-index, 1, root.adaptation-policy-index); }
+    }
+    MenuRadioItem {
+        label: "30" + StreamStrings.fps-unit;
+        selected: root.frame-rate-index == 0;
+        enabled: root.video-settings-enabled;
+        clicked => { root.change-video-settings(root.video-quality-index, 0, root.adaptation-policy-index); }
+    }
+
+    MenuSectionDivider {}
+
+    // Section 3: Color Mode (真彩 4:4:4 / 常规色彩 4:2:0)
+    MenuRadioItem {
+        label: StreamStrings.color-true;
+        tag: StreamStrings.color-true-tag;
+        selected: root.color-mode-index == 1;
+        enabled: root.video-settings-enabled && root.color-444-supported;
+        clicked => { root.change-color-444(true); }
+    }
+    MenuRadioItem {
+        label: StreamStrings.color-standard;
+        tag: StreamStrings.color-standard-tag;
+        selected: root.color-mode-index == 0;
+        enabled: root.video-settings-enabled;
+        clicked => { root.change-color-444(false); }
+    }
+    if root.video-settings-enabled && !root.color-444-supported: HorizontalLayout {
+        padding-left: 26px;
+        padding-right: 10px;
+        padding-top: 2px;
+        padding-bottom: 2px;
+        Text {
+            text: StreamStrings.color-mode-444-hint;
+            wrap: word-wrap;
+            color: HageTheme.text-muted;
+            font-size: 10.5px;
+        }
+    }
+
+    MenuSectionDivider {}
+
+    // Section 4: Session-only Safe Relay Connection (使用安全中转连接)
+    MenuRadioItem {
+        label: StreamStrings.session-relay;
+        subtitle: root.session-relay-enabled && !root.session-relay-available
+            ? StreamStrings.session-relay-global-hint
+            : StreamStrings.session-relay-hint;
+        selected: root.session-relay-enabled;
+        check-style: true;
+        enabled: root.session-relay-available;
+        clicked => { root.toggle-session-relay(); }
+    }
+
+    if !root.video-settings-enabled || root.video-settings-feedback != "": HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        Text {
+            text: root.video-settings-enabled ? root.video-settings-feedback : StreamStrings.video-settings-unavailable;
+            wrap: word-wrap;
+            color: HageTheme.text-muted;
+            font-size: 10.5px;
+        }
+    }
+}
+
 component DisplayTabs inherits Rectangle {
     in property <[string]> full-names;
     in property <[string]> labels;
@@ -577,48 +1060,56 @@ component DisplayTabs inherits Rectangle {
     in property <string> open-tooltip;
     in property <bool> windows-titlebar;
     in property <bool> window-active: true;
+    in property <bool> security-open: false;
+    in property <bool> security-protected: false;
     private property <color> strip-bg: root.windows-titlebar
         ? WindowsTitlebarTheme.caption-background(root.window-active)
         : (HageTheme.dark
-            ? (root.window-active ? #131b2c : #0f1626)
-            : (root.window-active ? #f6f8fb : #eff3f8));
+            ? (root.window-active ? #1a2130 : #131926)
+            : (root.window-active ? #d7dce0 : #e3e7eb));
     private property <color> caption-text: root.windows-titlebar
-        ? WindowsTitlebarTheme.caption-text(root.window-active) : HageTheme.text-primary;
+        ? WindowsTitlebarTheme.caption-text(root.window-active)
+        : (HageTheme.dark ? #f1f5f9 : #262626);
     private property <bool> high-contrast: root.windows-titlebar && WindowsTitlebarTheme.high-contrast;
     private property <color> active-tab-bg: root.windows-titlebar
-        ? WindowsTitlebarTheme.active-tab-background() : HageTheme.quiet-card-bg;
+        ? WindowsTitlebarTheme.active-tab-background()
+        : (HageTheme.dark ? #28334a : #ffffff);
     private property <color> active-tab-fg: root.windows-titlebar
-        ? WindowsTitlebarTheme.active-tab-text() : HageTheme.text-primary;
+        ? WindowsTitlebarTheme.active-tab-text()
+        : (HageTheme.dark ? #f1f5f9 : #262626);
     private property <color> active-tab-muted: root.windows-titlebar
-        ? WindowsTitlebarTheme.active-tab-muted() : HageTheme.text-muted;
+        ? WindowsTitlebarTheme.active-tab-muted()
+        : (HageTheme.dark ? #94a3b8 : #666c75);
     private property <int> hovered-open: -1;
     private property <int> hovered-label: -1;
     private property <string> hovered-extra-tooltip: "";
     private property <length> tooltip-x;
-    private property <length> tab-top: 5px;
+    private property <length> tab-top: 7px;
     private property <length> tab-height: max(26px, root.height - root.tab-top);
     private property <length> device-label-width: root.device-name == "" ? 0px
-        : min(118px, device-name-measure.preferred-width);
-    private property <length> divider-x: 12px + 20px
-        + (root.device-label-width > 0px ? 8px + root.device-label-width + 10px : 8px);
-    private property <length> leading-width: root.divider-x + 9px;
+        : min(116px, device-name-measure.preferred-width);
+    private property <length> shield-x: root.device-label-width > 0px
+        ? 38px + root.device-label-width + 5px : 36px;
+    private property <length> leading-width: root.shield-x + 24px + 6px;
     private property <length> add-slot-width: root.can-open ? 32px : 0px;
     private property <length> trailing-width: root.add-slot-width + 4px;
     private property <length> tabs-width: min(strip.preferred-width, max(0px, root.width - root.leading-width - root.trailing-width));
     out property <length> content-width: root.leading-width + root.tabs-width + root.trailing-width;
+    out property <length> shield-center-x: root.shield-x + 12px;
     callback select(int);
     callback open(int);
+    callback toggle-security;
     background: transparent;
     preferred-width: root.leading-width + strip.preferred-width + root.trailing-width;
 
     device-name-measure := Text {
         visible: false;
         text: root.device-name;
-        font-size: 13px;
-        font-weight: 600;
+        font-size: 12px;
+        font-weight: 400;
     }
 
-    // Leading crisp vector HageDesk mark
+    // 1. Leading crisp vector HageDesk brand mark
     Image {
         x: 12px;
         y: (root.height - self.height) / 2;
@@ -629,30 +1120,85 @@ component DisplayTabs inherits Rectangle {
         accessible-role: none;
     }
 
-    // Controlled device short name
+    // 2. Controlled device short name (regular 12px matching reference strip)
     if root.device-name != "": Text {
-        x: 40px;
+        x: 38px;
         y: 0px;
         width: root.device-label-width;
         height: root.height;
         text: root.device-name;
         color: root.caption-text;
-        font-size: 13px;
-        font-weight: 600;
+        font-size: 12px;
+        font-weight: 400;
         vertical-alignment: center;
         overflow: elide;
     }
 
-    // Architectural hairline separator between device identity and display capsules
-    Rectangle {
-        x: root.divider-x;
-        y: (root.height - 16px) / 2;
-        width: 1px;
-        height: 16px;
-        background: root.caption-text.with-alpha(0.18);
+    // 3. Session Protection Shield directly beside device name, before display tabs
+    shield-btn := Rectangle {
+        x: root.shield-x;
+        y: (root.height - self.height) / 2;
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        background: root.security-open ? (HageTheme.dark ? #3b82f630 : #2563eb1c)
+            : shield-touch.has-hover ? (HageTheme.dark ? #ffffff16 : #0000000f) : transparent;
+        animate background { duration: 90ms; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: "会话保护";
+        accessible-action-default => { root.toggle-security(); }
+
+        Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            commands: "M 8 1.5 L 13.4 3.6 L 13.4 8.0 C 13.4 11.4 11.1 13.7 8 14.7 C 4.9 13.7 2.6 11.4 2.6 8.0 L 2.6 3.6 Z";
+            fill: root.security-protected ? #10b981 : (HageTheme.dark ? #f59e0b1f : #f59e0b1c);
+            stroke: root.security-protected ? #10b981 : (HageTheme.dark ? #d97706 : #b8843f);
+            stroke-width: 1.3px;
+        }
+        if !root.security-protected: Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            commands: "M 8 4.8 L 8 8.6 M 8 10.9 L 8 11.5";
+            stroke: #e58e26;
+            stroke-width: 1.65px;
+        }
+        if root.security-protected: Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            commands: "M 5.2 8.2 L 7.1 10.1 L 10.9 6.1";
+            stroke: white;
+            stroke-width: 1.6px;
+        }
+        shield-touch := TouchArea {
+            mouse-cursor: pointer;
+            changed has-hover => {
+                if self.has-hover {
+                    root.hovered-label = -1;
+                    root.hovered-open = -1;
+                    root.hovered-extra-tooltip = "会话保护";
+                    root.tooltip-x = shield-btn.x + shield-btn.width / 2;
+                } else if root.hovered-extra-tooltip == "会话保护" {
+                    root.hovered-extra-tooltip = "";
+                }
+            }
+            clicked => { root.toggle-security(); }
+        }
     }
 
-    // HageDesk Floating Capsule Display Tabs (vertically centered pills with Indigo-Sky accent bar)
+    // 4. Chrome/UU-style Browser Display Tabs (flush pure white active tab with concave bottom shoulders)
     scroll := ScrollView {
         x: root.leading-width;
         y: 0px;
@@ -665,9 +1211,9 @@ component DisplayTabs inherits Rectangle {
         strip := HorizontalLayout {
             y: 0px;
             height: scroll.height;
-            padding-left: 4px;
-            padding-right: 4px;
-            spacing: 5px;
+            padding-left: 0px;
+            padding-right: 0px;
+            spacing: 0px;
             width: self.preferred-width;
             for short-label[index] in root.labels: Rectangle {
                 private property <string> full-name: root.full-names[index];
@@ -679,42 +1225,68 @@ component DisplayTabs inherits Rectangle {
                 private property <bool> contrast-highlight: root.high-contrast
                     && (self.current || tab-touch.has-hover);
                 private property <color> tab-text: self.contrast-highlight ? WindowsTitlebarTheme.highlight-text
-                    : self.current ? root.active-tab-fg : HageTheme.text-secondary;
+                    : self.current ? root.active-tab-fg
+                    : (HageTheme.dark ? #cbd5e1 : #4b525c);
+                private property <color> tab-icon-color: self.contrast-highlight ? WindowsTitlebarTheme.highlight-text
+                    : self.current ? (HageTheme.dark ? #cbd5e1 : #595f69)
+                    : (HageTheme.dark ? #94a3b8 : #666c75);
                 private property <color> tab-detail-color: self.contrast-highlight ? WindowsTitlebarTheme.highlight-text
                     : self.current ? root.active-tab-muted : HageTheme.text-muted;
-                width: max(116px, 12px + 14px + 6px + caption-measure.preferred-width
-                    + (self.show-inline-popout ? 28px : 14px));
+                private property <length> body-width: root.labels.length == 1
+                    ? max(220px, 12px + 14px + 7px + caption-measure.preferred-width + 38px)
+                    : max(134px, 12px + 14px + 7px + caption-measure.preferred-width
+                        + (self.show-inline-popout ? 28px : 18px));
+                // Include 6px left + 6px right concave shoulder room around the tab body
+                width: self.body-width + 12px;
                 background: transparent;
 
-                // Clean modern browser-style tab for active display (flush to viewport edge)
-                if self.current && !root.high-contrast: Rectangle {
+                // Subtle vertical divider between adjacent inactive tabs
+                if !self.current && !root.high-contrast && index > 0 && index - 1 != root.selected: Rectangle {
                     x: 0px;
+                    y: root.tab-top + 8px;
+                    width: 1px;
+                    height: max(12px, root.tab-height - 16px);
+                    background: HageTheme.dark ? #ffffff1a : #00000018;
+                }
+
+                // Active display tab: pure white rounded top + crisp concave bottom flared shoulders (no border)
+                if self.current && !root.high-contrast: Rectangle {
+                    x: 6px;
                     y: root.tab-top;
-                    width: parent.width;
+                    width: parent.body-width;
                     height: root.tab-height;
-                    border-top-left-radius: 9px;
-                    border-top-right-radius: 9px;
+                    border-top-left-radius: 8px;
+                    border-top-right-radius: 8px;
                     border-bottom-left-radius: 0px;
                     border-bottom-right-radius: 0px;
                     background: root.active-tab-bg;
-                    border-width: 1px;
-                    border-color: HageTheme.border;
-
-                    // Mask bottom 1px border so the active white tab merges seamlessly into the viewport edge
-                    Rectangle {
-                        x: 1px;
-                        y: parent.height - 1px;
-                        width: max(0px, parent.width - 2px);
-                        height: 1px;
-                        background: root.active-tab-bg;
-                    }
+                }
+                if self.current && !root.high-contrast: Path {
+                    x: 0px;
+                    y: root.height - 6px;
+                    width: 6px;
+                    height: 6px;
+                    viewbox-width: 6;
+                    viewbox-height: 6;
+                    commands: "M 6 0 L 6 6 L 0 6 C 3.314 6 6 3.314 6 0 Z";
+                    fill: root.active-tab-bg;
+                }
+                if self.current && !root.high-contrast: Path {
+                    x: parent.width - 6px;
+                    y: root.height - 6px;
+                    width: 6px;
+                    height: 6px;
+                    viewbox-width: 6;
+                    viewbox-height: 6;
+                    commands: "M 0 0 C 0 3.314 2.686 6 6 6 L 0 6 Z";
+                    fill: root.active-tab-bg;
                 }
 
                 // High-contrast active/hover surface
                 if self.contrast-highlight: Rectangle {
-                    x: 0px;
+                    x: 6px;
                     y: root.tab-top;
-                    width: parent.width;
+                    width: parent.body-width;
                     height: root.tab-height;
                     border-top-left-radius: 8px;
                     border-top-right-radius: 8px;
@@ -723,13 +1295,13 @@ component DisplayTabs inherits Rectangle {
 
                 // Inactive tab restrained ghost highlight on hover
                 if !self.current && !root.high-contrast: Rectangle {
-                    x: 0px;
+                    x: 6px;
                     y: root.tab-top + 2px;
-                    width: parent.width;
-                    height: max(24px, root.tab-height - 5px);
+                    width: parent.body-width;
+                    height: max(22px, root.tab-height - 5px);
                     border-radius: 7px;
-                    background: tab-touch.has-hover ? HageTheme.soft-tile-bg : transparent;
-                    animate background { duration: 110ms; easing: ease-out; }
+                    background: tab-touch.has-hover ? (HageTheme.dark ? #ffffff14 : #0000000c) : transparent;
+                    animate background { duration: 100ms; easing: ease-out; }
                 }
 
                 accessible-role: button;
@@ -738,33 +1310,33 @@ component DisplayTabs inherits Rectangle {
                 caption-measure := Text {
                     visible: false;
                     text: parent.display-caption;
-                    font-size: 13px;
-                    font-weight: parent.current ? 600 : 500;
+                    font-size: 12px;
+                    font-weight: 400;
                 }
                 Image {
-                    x: 10px;
+                    x: 18px;
                     y: root.tab-top + (root.tab-height - self.height) / 2;
                     width: 14px;
                     height: 14px;
                     source: @image-url("icons/monitor.svg");
-                    colorize: parent.current ? root.active-tab-fg : HageTheme.text-secondary;
+                    colorize: parent.tab-icon-color;
                     accessible-role: none;
                 }
                 Text {
-                    x: 30px;
+                    x: 39px;
                     y: root.tab-top;
-                    width: max(0px, parent.width - 30px - (parent.show-inline-popout ? 28px : 10px));
+                    width: max(0px, parent.width - 39px - (parent.show-inline-popout ? 32px : 14px));
                     height: root.tab-height;
                     text: parent.display-caption;
                     vertical-alignment: center;
-                    font-size: 13px;
-                    font-weight: parent.current ? 600 : 500;
+                    font-size: 12px;
+                    font-weight: 400;
                     color: parent.tab-text;
                     overflow: elide;
                 }
                 tab-touch := TouchArea {
-                    x: 0px;
-                    width: parent.show-inline-popout ? parent.width - 26px : parent.width;
+                    x: 6px;
+                    width: parent.show-inline-popout ? parent.body-width - 26px : parent.body-width;
                     mouse-cursor: pointer;
                     changed has-hover => {
                         if self.has-hover {
@@ -776,7 +1348,7 @@ component DisplayTabs inherits Rectangle {
                     clicked => { root.select(index); }
                 }
                 if self.show-inline-popout: Rectangle {
-                    x: parent.width - 24px;
+                    x: parent.width - 28px;
                     y: root.tab-top + (root.tab-height - self.height) / 2;
                     width: 20px;
                     height: 20px;
@@ -813,14 +1385,14 @@ component DisplayTabs inherits Rectangle {
         }
     }
 
-    // Quick "+" button right after the display tabs
+    // 5. Quick "+" button right after the display tabs
     if root.can-open: add-window-btn := Rectangle {
-        x: scroll.x + scroll.width + 3px;
+        x: scroll.x + scroll.width + 4px;
         y: root.tab-top + (root.tab-height - self.height) / 2;
         width: 26px;
         height: 26px;
-        border-radius: 7px;
-        background: add-window-touch.has-hover ? HageTheme.soft-tile-bg : transparent;
+        border-radius: 6px;
+        background: add-window-touch.has-hover ? (HageTheme.dark ? #ffffff16 : #0000000e) : transparent;
         animate background { duration: 100ms; easing: ease-out; }
         accessible-role: button;
         accessible-label: StreamStrings.open-display-window;
@@ -829,13 +1401,13 @@ component DisplayTabs inherits Rectangle {
         Path {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 11.5px;
-            height: 11.5px;
+            width: 11px;
+            height: 11px;
             viewbox-width: 16;
             viewbox-height: 16;
             commands: "M 8 2.5 L 8 13.5 M 2.5 8 L 13.5 8";
-            stroke: root.caption-text.with-alpha(0.75);
-            stroke-width: 1.65px;
+            stroke: HageTheme.dark ? #cbd5e1 : #464c56;
+            stroke-width: 1.55px;
         }
         add-window-touch := TouchArea {
             mouse-cursor: pointer;
@@ -871,8 +1443,10 @@ export component StreamWindow inherits Window {
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
     preferred-width: 1280px;
     preferred-height: 720px + root.titlebar-height;
-    min-width: 640px;
-    min-height: 360px + root.titlebar-height;
+    out property <length> minimum-client-width: 640px;
+    out property <length> minimum-client-height: 360px + root.windowed-titlebar-height;
+    min-width: root.minimum-client-width;
+    min-height: root.minimum-client-height;
     no-frame: root.custom-titlebar || root.windows-titlebar;
     background: root.native-video-enabled || root.draws-caption ? transparent : black;
     default-font-family: "Microsoft YaHei UI";
@@ -886,7 +1460,7 @@ export component StreamWindow inherits Window {
     out property <length> windows-tabs-width: left-status-cluster.visible
         ? left-status-cluster.x + left-status-cluster.width + 6px
         : (title-tabs.visible ? title-tabs.x + title-tabs.width : 0px);
-    out property <length> windows-right-action-width: right-control-center.visible ? right-control-center.width + 16px : 0px;
+    out property <length> windows-right-action-width: right-control-center.visible ? right-control-center.width + 10px : 0px;
     private property <length> caption-controls-width: root.windows-titlebar ? root.windows-buttons-width : 120px;
     in property <bool> native-display-tabs;
     in property <bool> control-hand-cursor-supported: true;
@@ -1071,6 +1645,24 @@ export component StreamWindow inherits Window {
     callback change-color-444(bool);
     in-out property <int> video-sharpening-index: 1;
     callback change-video-sharpening(int);
+    in property <bool> session-relay-enabled: false;
+    in property <bool> session-relay-available: false;
+    callback toggle-session-relay;
+    in-out property <int> native-video-size-index: 0;
+    callback set-native-video-size(bool);
+    in property <int> native-size-feedback-code: 0;
+    in property <bool> native-crop-active: false;
+    in property <int> native-crop-x: 0;
+    in property <int> native-crop-y: 0;
+    in property <int> native-crop-width: 0;
+    in property <int> native-crop-height: 0;
+    callback pan-native-video(length, length);
+    private property <bool> native-pan-dragging: false;
+    private property <length> native-pan-last-x: 0px;
+    private property <length> native-pan-last-y: 0px;
+    changed native-crop-active => {
+        if !root.native-crop-active { root.native-pan-dragging = false; }
+    }
     in-out property <float> mouse-sensitivity-percent: 100;
     in-out property <float> wheel-sensitivity-percent: 100;
     in property <string> sensitivity-error;
@@ -1140,16 +1732,52 @@ export component StreamWindow inherits Window {
     callback toggle-lock-on-disconnect;
     in-out property <bool> title-security-open: false;
     in-out property <bool> title-stats-open: false;
+    in-out property <bool> control-center-open: false;
+    in-out property <string> control-center-submenu: "";
+    private property <bool> quality-custom-expanded: false;
+    changed control-center-open => {
+        if !self.control-center-open {
+            root.control-center-submenu = "";
+            root.commit-input-sensitivity();
+        }
+    }
     private property <length> title-security-width: min(286px, max(224px, video.width - 16px));
     private property <length> title-security-height: 244px;
     private property <length> title-security-x: clamp(
-        left-status-cluster.x + (root.session-running ? 98px : 0px) + 14px - self.title-security-width / 2,
+        title-tabs.x + title-tabs.shield-center-x - self.title-security-width / 2,
         8px, max(8px, video.width - self.title-security-width - 8px));
     private property <length> title-stats-width: min(256px, max(216px, video.width - 16px));
     private property <length> title-stats-height: 408px;
     private property <length> title-stats-x: clamp(
         left-status-cluster.x,
         8px, max(8px, video.width - self.title-stats-width - 8px));
+    private property <length> control-center-width: min(214px, max(180px, video.width - 16px));
+    private property <length> control-center-x: clamp(
+        right-control-center.x + right-control-center.width - self.control-center-width,
+        8px, max(8px, video.width - self.control-center-width - 8px));
+    private property <length> control-center-height: min(
+        cc-main-list.preferred-height + 12px, max(120px, video.height - 12px));
+    private property <length> cc-submenu-width:
+        root.control-center-submenu == "quality" ? min(root.quality-custom-expanded ? 296px : 268px, max(200px, video.width - 16px))
+        : root.control-center-submenu == "input" ? min(268px, max(200px, video.width - 16px))
+        : min(228px, max(180px, video.width - 16px));
+    private property <length> cc-submenu-x:
+        root.control-center-x - self.cc-submenu-width - 6px >= 8px
+            ? root.control-center-x - self.cc-submenu-width - 6px
+            : clamp(root.control-center-x + root.control-center-width + 6px,
+                8px, max(8px, video.width - self.cc-submenu-width - 8px));
+    private property <length> cc-submenu-anchor-y:
+        root.control-center-submenu == "displays" ? 6px
+        : root.control-center-submenu == "quality" ? (root.displays.length > 1 ? 76px : 42px)
+        : root.control-center-submenu == "window" ? (root.displays.length > 1 ? 110px : 76px)
+        : root.control-center-submenu == "audio" ? (root.displays.length > 1 ? 144px : 110px)
+        : root.control-center-submenu == "security" ? (root.displays.length > 1 ? 178px : 144px)
+        : root.control-center-submenu == "input" ? (root.displays.length > 1 ? 212px : 178px)
+        : (root.displays.length > 1 ? 246px : 212px);
+    private property <length> cc-submenu-height: min(
+        cc-submenu-content.preferred-height, max(120px, video.height - 16px));
+    private property <length> cc-submenu-y: clamp(
+        self.cc-submenu-anchor-y, 6px, max(6px, video.height - self.cc-submenu-height - 8px));
     private property <int> stream-elapsed-seconds: 0;
     private property <[string]> clock-digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
     changed session-running => { root.stream-elapsed-seconds = 0; }
@@ -1259,14 +1887,8 @@ export component StreamWindow inherits Window {
     private property <length> file-panel-height: min(190px, video.height * 0.32);
     in-out property <bool> video-menu-open: false;
     changed video-menu-open => { if !self.video-menu-open { root.commit-input-sensitivity(); } }
-    private property <length> video-menu-width: min(320px, video.width - 8px);
-    private property <length> settings-content-height:
-        (root.video-settings-enabled && root.video-settings-feedback == "" ? 182px : 220px)
-        + 2 * 57px
-        + (root.video-settings-enabled && !root.color-444-supported ? 22px : 0px)
-        + 2 * (18px + 4px + 27px + 8px) + (root.sensitivity-error == "" ? 0px : 28px)
-        + (root.swap-macos-ctrl-cmd-visible ? 36px : 0px)
-        + (root.remote-resolution-visible ? 57px + (root.remote-resolution-feedback == "" ? 0px : 32px) : 0px);
+    private property <length> video-menu-width: min(304px, video.width - 8px);
+    private property <length> settings-content-height: video-menu-body.preferred-height;
     private property <length> video-menu-height: min(root.settings-content-height,
         max(control.y, video.height - control.y - root.control-toolbar-height) - root.control-panel-gap);
     private property <length> video-menu-x: min(max(4px, control.x + video-button.x), video.width - root.video-menu-width - 4px);
@@ -1275,13 +1897,17 @@ export component StreamWindow inherits Window {
     private property <length> disconnect-menu-width: min(220px, video.width - 8px);
     private property <length> disconnect-menu-height:
         disconnect-actions.y + disconnect-actions.height + 12px;
-    private property <length> disconnect-menu-x: min(max(4px,
-        control.x + close-button.x + close-button.width - root.disconnect-menu-width),
-        video.width - root.disconnect-menu-width - 4px);
-    private property <length> disconnect-menu-y: root.control-panel-y(root.disconnect-menu-height);
+    private property <length> disconnect-menu-x: root.control-visual-expanded
+        ? min(max(4px, control.x + close-button.x + close-button.width - root.disconnect-menu-width),
+            video.width - root.disconnect-menu-width - 4px)
+        : clamp(right-control-center.x + right-control-center.width - root.disconnect-menu-width,
+            8px, max(8px, video.width - root.disconnect-menu-width - 8px));
+    private property <length> disconnect-menu-y: root.control-visual-expanded
+        ? root.control-panel-y(root.disconnect-menu-height) : 6px;
     private property <bool> control-menu-open:
         root.video-menu-open || root.disconnect-menu-open
-            || root.title-security-open || root.title-stats-open;
+            || root.title-security-open || root.title-stats-open
+            || root.control-center-open;
     out property <bool> local-input-active: root.modal-visible || root.control-menu-open;
     changed control-menu-open => {
         root.keyboard-focus-changed(!root.control-menu-open && !root.modal-visible && input-focus.has-focus);
@@ -1353,6 +1979,7 @@ export component StreamWindow inherits Window {
         if !root.window-active {
             root.close-control-menus();
             root.cancel-remote-pointer();
+            root.native-pan-dragging = false;
             root.control-drag-pending = false;
             root.end-control-drag();
         }
@@ -1363,6 +1990,7 @@ export component StreamWindow inherits Window {
     changed modal-visible => {
         if root.modal-visible {
             root.close-control-menus();
+            root.native-pan-dragging = false;
             root.control-drag-pending = false;
             root.end-control-drag();
         }
@@ -1429,8 +2057,15 @@ export component StreamWindow inherits Window {
     private property <length> immersive-control-pos-y: -1px;
     private property <length> control-press-x: 0px;
     private property <length> control-press-y: 0px;
+    private property <length> windowed-titlebar-height:
+        root.native-display-tabs ? 0px : root.windows-titlebar ? root.windows-caption-height : 40px;
     private property <length> titlebar-height:
-        root.fullscreen-enabled || root.native-display-tabs ? 0px : root.windows-titlebar ? root.windows-caption-height : 40px;
+        root.fullscreen-enabled ? 0px : root.windowed-titlebar-height;
+    // Distance from the client top to the video when the window is not
+    // fullscreen. Used to compute the physical client size for 1:1 mode even
+    // while the window is currently fullscreen.
+    out property <length> windowed-video-area-top:
+        window-surface.y + root.windowed-titlebar-height;
     private property <length> window-corner-radius: 12px;
     callback begin-control-drag(length, length);
     callback move-control-drag(length, length);
@@ -1453,6 +2088,8 @@ export component StreamWindow inherits Window {
         root.disconnect-menu-open = false;
         root.title-security-open = false;
         root.title-stats-open = false;
+        root.control-center-open = false;
+        root.control-center-submenu = "";
     }
 
     // Clear UI input ownership when C++ releases the remote input.
@@ -1534,6 +2171,27 @@ export component StreamWindow inherits Window {
 
     function route-remote-pointer(button: PointerEventButton, kind: PointerEventKind,
         x: length, y: length, shift: bool) {
+        // Middle-drag pans a native-pixel crop locally. It never becomes a
+        // remote middle-button gesture, and left/right input keeps crop mapping.
+        if root.native-crop-active && (root.native-pan-dragging || button == PointerEventButton.middle) {
+            if kind == PointerEventKind.down && button == PointerEventButton.middle {
+                root.native-pan-dragging = true;
+                root.native-pan-last-x = x;
+                root.native-pan-last-y = y;
+                input-focus.focus();
+                return;
+            }
+            if root.native-pan-dragging {
+                if kind == PointerEventKind.move {
+                    root.pan-native-video(x - root.native-pan-last-x, y - root.native-pan-last-y);
+                    root.native-pan-last-x = x;
+                    root.native-pan-last-y = y;
+                } else if kind == PointerEventKind.up || kind == PointerEventKind.cancel {
+                    root.native-pan-dragging = false;
+                }
+                return;
+            }
+        }
         root.remote-drag-x = x;
         root.remote-drag-y = y;
         // Releases and cancellation must not be gated on hit testing. A local
@@ -1676,10 +2334,17 @@ export component StreamWindow inherits Window {
         let over-title-stats = root.title-stats-open
             && pointer-x >= root.title-stats-x && pointer-x <= root.title-stats-x + root.title-stats-width
             && pointer-y >= 4px && pointer-y <= 4px + root.title-stats-height;
+        let over-control-center = root.control-center-open
+            && pointer-x >= root.control-center-x && pointer-x <= root.control-center-x + root.control-center-width
+            && pointer-y >= 4px && pointer-y <= 4px + root.control-center-height;
+        let over-cc-submenu = root.control-center-open && root.control-center-submenu != ""
+            && pointer-x >= root.cc-submenu-x && pointer-x <= root.cc-submenu-x + root.cc-submenu-width
+            && pointer-y >= root.cc-submenu-y && pointer-y <= root.cc-submenu-y + root.cc-submenu-height;
         return over-control || over-stats
             || over-video-menu || over-disconnect-menu || over-file-panel
             || over-fs-displays || over-stale-banner
-            || over-title-security || over-title-stats;
+            || over-title-security || over-title-stats
+            || over-control-center || over-cc-submenu;
     }
 
     begin-control-drag(press-x, press-y) => {
@@ -1730,7 +2395,9 @@ export component StreamWindow inherits Window {
             y: 0px;
             width: parent.width;
             height: root.titlebar-height;
-            background: root.window-active ? HageTheme.sidebar-bg : HageTheme.soft-tile-bg;
+            background: HageTheme.dark
+                ? (root.window-active ? #1a2130 : #131926)
+                : (root.window-active ? #d7dce0 : #e3e7eb);
             z: 100;
 
             stream-title-drag-area := TouchArea {
@@ -1981,30 +2648,22 @@ export component StreamWindow inherits Window {
             width: parent.width;
             height: root.titlebar-height;
             background: HageTheme.dark
-                ? (root.window-active ? #131b2c : #0f1626)
-                : (root.window-active ? #f6f8fb : #eff3f8);
-            z: 100;
-        }
-
-        // Crisp 1px bottom hairline under the gray titlebar strip (sits below active white tab at z: 101)
-        if root.titlebar-height > 0px: Rectangle {
-            x: 0px;
-            y: root.titlebar-height - 1px;
-            width: parent.width;
-            height: 1px;
-            background: HageTheme.divider;
+                ? (root.window-active ? #1a2130 : #131926)
+                : (root.window-active ? #d7dce0 : #e3e7eb);
             z: 100;
         }
 
         title-tabs := DisplayTabs {
-            private property <length> left-status-reserve: (root.session-running ? 126px : 28px) + 14px;
+            private property <length> left-status-reserve: root.session-running ? 104px : 12px;
             visible: root.titlebar-height > 0px && root.displays.length > 0;
             windows-titlebar: root.windows-titlebar;
             window-active: root.window-active;
+            security-open: root.title-security-open;
+            security-protected: root.privacy-active || root.lock-on-disconnect;
             x: 0px; y: 0px;
             width: root.draws-caption
-                ? min(max(0px, parent.width - root.caption-controls-width - right-control-center.width - self.left-status-reserve - 24px), self.preferred-width)
-                : min(max(0px, parent.width - right-control-center.width - self.left-status-reserve - 24px), self.preferred-width);
+                ? min(max(0px, parent.width - root.caption-controls-width - right-control-center.width - self.left-status-reserve - 20px), self.preferred-width)
+                : min(max(0px, parent.width - right-control-center.width - self.left-status-reserve - 20px), self.preferred-width);
             height: root.titlebar-height;
             z: 101;
             device-name: root.device-name;
@@ -2017,34 +2676,34 @@ export component StreamWindow inherits Window {
             open-tooltip: root.display-window-tooltip;
             select(index) => { root.activate-display-tab(index, false); }
             open(index) => { root.activate-display-tab(index, true); }
+            toggle-security => {
+                let open = !root.title-security-open;
+                root.close-control-menus();
+                root.title-security-open = open;
+            }
         }
 
-        // Left-aligned Live Signal / Timer + Session Protection Shield right after display tabs
+        // 6. Live Signal Bars & Session Timer directly after "+" (matching reference order)
         left-status-cluster := Rectangle {
-            private property <color> action-color: root.windows-titlebar
-                ? WindowsTitlebarTheme.caption-text(root.window-active) : HageTheme.text-primary;
             private property <color> signal-color: root.stats-rtt-ms >= 150 ? #ef4444
-                : root.stats-rtt-ms >= 60 ? #f59e0b : #10b981;
-            private property <bool> security-protected: root.privacy-active || root.lock-on-disconnect;
-            private property <length> stats-slot: root.session-running ? 98px : 0px;
+                : root.stats-rtt-ms >= 60 ? #f59e0b : #22c55e;
             x: (title-tabs.visible ? title-tabs.x + title-tabs.content-width : 10px) + 6px;
-            y: 5px + (max(26px, root.titlebar-height - 5px) - self.height) / 2;
-            width: self.stats-slot + 28px;
-            height: 28px;
+            y: 7px + (max(26px, root.titlebar-height - 7px) - self.height) / 2;
+            width: 88px;
+            height: 26px;
             z: 102;
-            visible: root.titlebar-height > 0px
+            visible: root.titlebar-height > 0px && root.session-running
                 && self.x + self.width + 8px < right-control-center.x;
             background: transparent;
 
-            // 1. Live Signal Bars & Session Timer
-            if root.session-running: Rectangle {
+            Rectangle {
                 x: 0px;
                 y: 0px;
-                width: 96px;
+                width: parent.width;
                 height: parent.height;
-                border-radius: 7px;
-                background: root.title-stats-open ? HageTheme.nav-selected-bg
-                    : left-stats-touch.has-hover ? HageTheme.soft-tile-bg : transparent;
+                border-radius: 6px;
+                background: root.title-stats-open ? (HageTheme.dark ? #ffffff1e : #00000012)
+                    : left-stats-touch.has-hover ? (HageTheme.dark ? #ffffff14 : #0000000c) : transparent;
                 animate background { duration: 100ms; easing: ease-out; }
                 accessible-role: button;
                 accessible-label: root.title-stats-open ? StreamStrings.hide-stats : StreamStrings.show-stats;
@@ -2054,19 +2713,20 @@ export component StreamWindow inherits Window {
                     root.title-stats-open = open;
                 }
 
-                Rectangle { x: 9px; y: 16px; width: 2.5px; height: 5px; border-radius: 1px; background: left-status-cluster.signal-color; }
-                Rectangle { x: 13.5px; y: 12.5px; width: 2.5px; height: 8.5px; border-radius: 1px; background: left-status-cluster.signal-color; }
-                Rectangle { x: 18px; y: 9px; width: 2.5px; height: 12px; border-radius: 1px; background: left-status-cluster.signal-color; }
+                Rectangle { x: 8px; y: 14px; width: 2.5px; height: 5px; border-radius: 1px; background: left-status-cluster.signal-color; }
+                Rectangle { x: 12px; y: 11px; width: 2.5px; height: 8px; border-radius: 1px; background: left-status-cluster.signal-color; }
+                Rectangle { x: 16px; y: 8px; width: 2.5px; height: 11px; border-radius: 1px; background: left-status-cluster.signal-color; }
 
                 Text {
-                    x: 27px;
-                    width: 66px;
+                    x: 24px;
+                    width: 60px;
                     height: parent.height;
                     horizontal-alignment: left;
                     vertical-alignment: center;
-                    font-size: 13px;
-                    font-weight: 500;
-                    color: root.title-stats-open ? HageTheme.nav-selected-indicator : HageTheme.text-secondary;
+                    font-size: 12px;
+                    font-weight: 400;
+                    color: root.title-stats-open ? HageTheme.nav-selected-indicator
+                        : (HageTheme.dark ? #94a3b8 : #5c6470);
                     text: root.clock-two(mod(round(floor(root.stream-elapsed-seconds / 3600)), 100)) + ":"
                         + root.clock-two(mod(round(floor(root.stream-elapsed-seconds / 60)), 60)) + ":"
                         + root.clock-two(mod(root.stream-elapsed-seconds, 60));
@@ -2081,77 +2741,16 @@ export component StreamWindow inherits Window {
                     }
                 }
             }
-
-            // 2. Session Protection Shield Button
-            Rectangle {
-                x: left-status-cluster.stats-slot;
-                y: 0px;
-                width: 28px;
-                height: parent.height;
-                border-radius: 7px;
-                background: root.title-security-open ? HageTheme.nav-selected-bg
-                    : left-sec-touch.has-hover ? HageTheme.soft-tile-bg : transparent;
-                animate background { duration: 100ms; easing: ease-out; }
-                accessible-role: button;
-                accessible-label: "会话保护";
-                accessible-action-default => {
-                    let open = !root.title-security-open;
-                    root.close-control-menus();
-                    root.title-security-open = open;
-                }
-
-                Path {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: 15px;
-                    height: 15px;
-                    viewbox-width: 16;
-                    viewbox-height: 16;
-                    commands: "M 8 1.6 L 13.4 3.7 L 13.4 8.0 C 13.4 11.4 11.1 13.7 8 14.7 C 4.9 13.7 2.6 11.4 2.6 8.0 L 2.6 3.7 Z";
-                    fill: left-status-cluster.security-protected ? #10b981 : transparent;
-                    stroke: left-status-cluster.security-protected ? #10b981 : left-status-cluster.action-color.with-alpha(0.65);
-                    stroke-width: 1.35px;
-                }
-                if !left-status-cluster.security-protected: Path {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: 15px;
-                    height: 15px;
-                    viewbox-width: 16;
-                    viewbox-height: 16;
-                    commands: "M 8 5.0 L 8 8.6 M 8 10.8 L 8 11.3";
-                    stroke: #f59e0b;
-                    stroke-width: 1.65px;
-                }
-                if left-status-cluster.security-protected: Path {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: 15px;
-                    height: 15px;
-                    viewbox-width: 16;
-                    viewbox-height: 16;
-                    commands: "M 5.2 8.2 L 7.1 10.1 L 10.9 6.1";
-                    stroke: white;
-                    stroke-width: 1.6px;
-                }
-                left-sec-touch := TouchArea {
-                    mouse-cursor: MouseCursor.pointer;
-                    clicked => {
-                        let open = !root.title-security-open;
-                        root.close-control-menus();
-                        root.title-security-open = open;
-                    }
-                }
-            }
         }
 
-        // Right-aligned Clean Flat "工具栏" Toggle Button (unified with MainWindow top bar)
+        // Right-aligned "控制中心" Button (UU-aligned typography, icon, and dropdown menu)
         right-control-center := Rectangle {
             private property <color> action-color: root.windows-titlebar
-                ? WindowsTitlebarTheme.caption-text(root.window-active) : HageTheme.text-primary;
-            private property <length> right-reserve: root.draws-caption ? root.caption-controls-width + 8px : 10px;
-            width: 80px;
-            height: 28px;
+                ? WindowsTitlebarTheme.caption-text(root.window-active)
+                : (HageTheme.dark ? #e2e8f0 : #2c313a);
+            private property <length> right-reserve: root.draws-caption ? root.caption-controls-width + 6px : 10px;
+            width: min(110px, max(86px, cc-btn-measure.preferred-width + 34px));
+            height: 26px;
             x: parent.width - self.right-reserve - self.width;
             y: (root.titlebar-height - self.height) / 2;
             z: 102;
@@ -2159,13 +2758,27 @@ export component StreamWindow inherits Window {
                 && self.x > (title-tabs.visible ? title-tabs.x + title-tabs.content-width + 10px : 10px);
             background: transparent;
 
+            cc-btn-measure := Text {
+                visible: false;
+                text: StreamStrings.control-center;
+                font-size: 12px;
+                font-weight: 400;
+            }
+
             Rectangle {
                 width: parent.width;
                 height: parent.height;
-                border-radius: 7px;
-                background: root.control-expanded ? HageTheme.nav-selected-bg
-                    : right-cc-touch.has-hover ? HageTheme.soft-tile-bg : transparent;
+                border-radius: 6px;
+                background: root.control-center-open ? (HageTheme.dark ? #ffffff1e : #00000014)
+                    : right-cc-touch.has-hover ? (HageTheme.dark ? #ffffff14 : #0000000d) : transparent;
                 animate background { duration: 100ms; easing: ease-out; }
+                accessible-role: button;
+                accessible-label: StreamStrings.control-center;
+                accessible-action-default => {
+                    let open = !root.control-center-open;
+                    root.close-control-menus();
+                    root.control-center-open = open;
+                }
 
                 HorizontalLayout {
                     alignment: center;
@@ -2174,23 +2787,24 @@ export component StreamWindow inherits Window {
                         width: 14px;
                         height: 14px;
                         y: (parent.height - self.height) / 2;
-                        source: @image-url("icons/toolbar-outline.svg");
-                        colorize: root.control-expanded ? HageTheme.nav-selected-indicator : HageTheme.text-secondary;
+                        source: @image-url("icons/control-center.svg");
+                        colorize: right-control-center.action-color;
                         accessible-role: none;
                     }
                     Text {
-                        text: "工具栏";
+                        text: StreamStrings.control-center;
                         vertical-alignment: center;
-                        font-size: 13px;
-                        font-weight: root.control-expanded ? 600 : 500;
-                        color: root.control-expanded ? HageTheme.nav-selected-indicator : HageTheme.text-secondary;
+                        font-size: 12px;
+                        font-weight: 400;
+                        color: right-control-center.action-color;
                     }
                 }
                 right-cc-touch := TouchArea {
                     mouse-cursor: MouseCursor.pointer;
                     clicked => {
+                        let open = !root.control-center-open;
                         root.close-control-menus();
-                        root.control-expanded = !root.control-expanded;
+                        root.control-center-open = open;
                     }
                 }
             }
@@ -2379,14 +2993,15 @@ export component StreamWindow inherits Window {
             cursor-bitmap := Image {
                 // Use the same contained frame as the video. The local input
                 // position (or sensitivity-adjusted position) is the hotspot.
-                private property <float> frame-scale: min(frame-image.width / 1px / max(1, root.remote-cursor-frame-width),
+                private property <float> frame-scale: root.native-crop-active ? 1.0
+                    : min(frame-image.width / 1px / max(1, root.remote-cursor-frame-width),
                     frame-image.height / 1px / max(1, root.remote-cursor-frame-height));
-                out property <length> frame-width: min(frame-image.width,
+                out property <length> frame-width: root.native-crop-active ? video.width : min(frame-image.width,
                     root.remote-cursor-frame-width * self.frame-scale * 1px);
-                out property <length> frame-height: min(frame-image.height,
+                out property <length> frame-height: root.native-crop-active ? video.height : min(frame-image.height,
                     root.remote-cursor-frame-height * self.frame-scale * 1px);
-                out property <length> frame-x: frame-image.x + (frame-image.width - self.frame-width) / 2;
-                out property <length> frame-y: frame-image.y + (frame-image.height - self.frame-height) / 2;
+                out property <length> frame-x: root.native-crop-active ? 0px : frame-image.x + (frame-image.width - self.frame-width) / 2;
+                out property <length> frame-y: root.native-crop-active ? 0px : frame-image.y + (frame-image.height - self.frame-height) / 2;
                 private property <length> local-x: root.remote-pointer-active ? root.remote-drag-x : pointer.mouse-x;
                 private property <length> local-y: root.remote-pointer-active ? root.remote-drag-y : pointer.mouse-y;
                 private property <length> cursor-x: RemoteCursor.adjusted ? RemoteCursor.adjusted-x : self.local-x;
@@ -3461,9 +4076,411 @@ export component StreamWindow inherits Window {
                     }
                 }
             }
-            if root.video-menu-open: StreamControlSurface {
+            // UU-inspired Control Center Dropdown Menu (right-aligned under "控制中心")
+            control-center-popup := StreamControlSurface {
+                visible: root.control-center-open;
+                x: root.control-center-x;
+                y: 4px;
+                width: root.control-center-width;
+                height: root.control-center-height;
+                border-radius: 10px;
+                z: 20;
+
+                private property <string> current-display-caption:
+                    root.displays.length > 0 && root.selected-display >= 0 && root.selected-display < root.displays.length
+                        ? (root.display-details.length > root.selected-display && root.display-details[root.selected-display] != ""
+                            ? root.displays[root.selected-display] + " " + root.display-details[root.selected-display]
+                            : root.displays[root.selected-display])
+                        : "显示屏 1";
+
+                TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
+
+                ScrollView {
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: parent.width;
+                    content-height: cc-main-list.preferred-height + 12px;
+                    horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: as-needed;
+
+                    cc-main-list := VerticalLayout {
+                        x: 0px;
+                        y: 6px;
+                        width: parent.width;
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        spacing: 1px;
+
+                        ControlMenuItem {
+                            icon-image: @image-url("icons/monitor.svg");
+                            label: control-center-popup.current-display-caption;
+                            has-submenu: true;
+                            active: root.control-center-submenu == "displays";
+                            hovered => { root.control-center-submenu = "displays"; }
+                            clicked => { root.control-center-submenu = root.control-center-submenu == "displays" ? "" : "displays"; }
+                        }
+                        if root.displays.length > 1: ControlMenuItem {
+                            icon-image: @image-url("icons/switch-screen.svg");
+                            label: StreamStrings.menu-switch-display;
+                            hovered => { root.control-center-submenu = ""; }
+                            clicked => {
+                                root.activate-display-tab(mod(root.selected-display + 1, root.displays.length), false);
+                                root.close-control-menus();
+                            }
+                        }
+                        ControlMenuItem {
+                            icon-image: @image-url("icons/quality-outline.svg");
+                            label: StreamStrings.menu-quality;
+                            has-submenu: true;
+                            active: root.control-center-submenu == "quality";
+                            hovered => { root.control-center-submenu = "quality"; }
+                            clicked => { root.control-center-submenu = root.control-center-submenu == "quality" ? "" : "quality"; }
+                        }
+                        ControlMenuItem {
+                            icon-image: @image-url("icons/window-outline.svg");
+                            label: StreamStrings.menu-window;
+                            has-submenu: true;
+                            active: root.control-center-submenu == "window";
+                            hovered => { root.control-center-submenu = "window"; }
+                            clicked => { root.control-center-submenu = root.control-center-submenu == "window" ? "" : "window"; }
+                        }
+                        ControlMenuItem {
+                            icon-image: @image-url("icons/volume-outline.svg");
+                            label: StreamStrings.menu-audio;
+                            has-submenu: true;
+                            active: root.control-center-submenu == "audio";
+                            hovered => { root.control-center-submenu = "audio"; }
+                            clicked => { root.control-center-submenu = root.control-center-submenu == "audio" ? "" : "audio"; }
+                        }
+                        ControlMenuItem {
+                            icon-image: @image-url("icons/privacy-outline.svg");
+                            label: StreamStrings.menu-security;
+                            has-submenu: true;
+                            active: root.control-center-submenu == "security";
+                            hovered => { root.control-center-submenu = "security"; }
+                            clicked => { root.control-center-submenu = root.control-center-submenu == "security" ? "" : "security"; }
+                        }
+                        ControlMenuItem {
+                            icon-image: @image-url("icons/gamepad-outline.svg");
+                            label: StreamStrings.menu-input;
+                            has-submenu: true;
+                            active: root.control-center-submenu == "input";
+                            hovered => { root.control-center-submenu = "input"; }
+                            clicked => { root.control-center-submenu = root.control-center-submenu == "input" ? "" : "input"; }
+                        }
+                        ControlMenuItem {
+                            icon-image: @image-url("icons/toolbar-outline.svg");
+                            label: StreamStrings.menu-tools;
+                            has-submenu: true;
+                            active: root.control-center-submenu == "tools";
+                            hovered => { root.control-center-submenu = "tools"; }
+                            clicked => { root.control-center-submenu = root.control-center-submenu == "tools" ? "" : "tools"; }
+                        }
+
+                        MenuSectionDivider {}
+
+                        ControlMenuItem {
+                            icon-image: root.fullscreen-enabled ? @image-url("icons/compress.svg") : @image-url("icons/expand.svg");
+                            label: root.fullscreen-enabled ? StreamStrings.exit-fullscreen : StreamStrings.fullscreen;
+                            shortcut: root.fullscreen-shortcut-label;
+                            hovered => { root.control-center-submenu = ""; }
+                            clicked => {
+                                root.close-control-menus();
+                                root.toggle-fullscreen();
+                            }
+                        }
+                        ControlMenuItem {
+                            icon-image: @image-url("icons/exit-outline.svg");
+                            label: StreamStrings.menu-exit-remote;
+                            danger: true;
+                            hovered => { root.control-center-submenu = ""; }
+                            clicked => {
+                                root.close-control-menus();
+                                root.disconnect-menu-open = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Control Center Active Submenu Panel (Quality / Displays / Window / Audio / Security / Input / Tools)
+            control-center-submenu-popup := StreamControlSurface {
+                visible: root.control-center-open && root.control-center-submenu != "";
+                x: root.cc-submenu-x;
+                y: root.cc-submenu-y;
+                width: root.cc-submenu-width;
+                height: root.cc-submenu-height;
+                border-radius: 10px;
+                z: 21;
+
+                TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
+
+                ScrollView {
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: parent.width;
+                    content-height: cc-submenu-content.preferred-height;
+                    horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: as-needed;
+
+                    cc-submenu-content := VerticalLayout {
+                        width: parent.width;
+                        padding: 0px;
+                        spacing: 0px;
+
+                        if root.control-center-submenu == "quality": QualitySettingsPanel {
+                            video-settings-enabled: root.video-settings-enabled;
+                            video-settings-feedback: root.video-settings-feedback;
+                            video-quality-index: root.video-quality-index;
+                            frame-rate-index: root.frame-rate-index;
+                            adaptation-policy-index: root.adaptation-policy-index;
+                            high-frame-rate-supported: root.high-frame-rate-supported;
+                            color-444-supported: root.color-444-supported;
+                            color-mode-index: root.color-mode-index;
+                            video-sharpening-index: root.video-sharpening-index;
+                            native-video-size-index: root.native-video-size-index;
+                            native-size-feedback-code: root.native-size-feedback-code;
+                            remote-resolution-visible: root.remote-resolution-visible;
+                            remote-resolution-enabled: root.remote-resolution-enabled;
+                            remote-resolutions: root.remote-resolutions;
+                            resolution-selection <=> root.resolution-selection;
+                            remote-resolution-feedback: root.remote-resolution-feedback;
+                            session-relay-enabled: root.session-relay-enabled;
+                            session-relay-available: root.session-relay-available;
+                            custom-expanded <=> root.quality-custom-expanded;
+                            include-display-controls: false;
+                            change-video-settings(q, fps, pref) => { root.change-video-settings(q, fps, pref); }
+                            change-color-444(en) => { root.change-color-444(en); }
+                            change-video-sharpening(lvl) => { root.change-video-sharpening(lvl); }
+                            set-native-video-size(en) => { root.set-native-video-size(en); }
+                            change-remote-resolution(idx) => { root.change-remote-resolution(idx); }
+                            restore-confirmed-resolution => { root.restore-confirmed-resolution(); }
+                            toggle-session-relay => { root.toggle-session-relay(); }
+                        }
+
+                        if root.control-center-submenu == "displays": VerticalLayout {
+                            padding: 6px;
+                            spacing: 2px;
+                            for label[idx] in root.displays: MenuRadioItem {
+                                label: root.display-details.length > idx && root.display-details[idx] != ""
+                                    ? label + " " + root.display-details[idx] : label;
+                                selected: idx == root.selected-display;
+                                clicked => {
+                                    root.activate-display-tab(idx, false);
+                                    root.close-control-menus();
+                                }
+                            }
+                            if root.display-windows-supported: MenuSectionDivider {}
+                            if root.display-windows-supported: MenuRadioItem {
+                                label: StreamStrings.open-display-window;
+                                clicked => {
+                                    root.activate-display-tab(root.selected-display, true);
+                                    root.close-control-menus();
+                                }
+                            }
+                        }
+
+                        if root.control-center-submenu == "window": VerticalLayout {
+                            padding: 6px;
+                            spacing: 2px;
+                            MenuRadioItem {
+                                label: StreamStrings.display-fit-window;
+                                selected: root.native-video-size-index == 0;
+                                clicked => { root.set-native-video-size(false); }
+                            }
+                            MenuRadioItem {
+                                label: StreamStrings.display-native-pixels;
+                                selected: root.native-video-size-index == 1;
+                                clicked => { root.set-native-video-size(true); }
+                            }
+                            if root.native-size-feedback-code != 0: HorizontalLayout {
+                                padding-left: 26px; padding-right: 10px; padding-top: 2px; padding-bottom: 2px;
+                                Text {
+                                    text: root.native-size-feedback-code == 1 ? StreamStrings.native-size-waiting
+                                        : root.native-size-feedback-code == 2 ? StreamStrings.native-size-display-too-small
+                                        : root.native-size-feedback-code == 3 ? StreamStrings.native-size-would-upscale
+                                        : root.native-size-feedback-code == 4 ? StreamStrings.native-size-below-minimum
+                                        : root.native-size-feedback-code == 5 ? StreamStrings.native-size-display-unavailable
+                                        : root.native-size-feedback-code == 6 ? StreamStrings.native-size-apply-failed
+                                        : StreamStrings.native-size-pannable;
+                                    wrap: word-wrap; color: HageTheme.text-muted; font-size: 10.5px;
+                                }
+                            }
+                            MenuSectionDivider {}
+                            MenuRadioItem {
+                                label: StreamStrings.video-sharpening + " · " + StreamStrings.sharpening-off;
+                                selected: root.video-sharpening-index == 0;
+                                clicked => { root.change-video-sharpening(0); }
+                            }
+                            MenuRadioItem {
+                                label: StreamStrings.video-sharpening + " · " + StreamStrings.sharpening-medium;
+                                selected: root.video-sharpening-index == 1;
+                                clicked => { root.change-video-sharpening(1); }
+                            }
+                            MenuRadioItem {
+                                label: StreamStrings.video-sharpening + " · " + StreamStrings.sharpening-strong;
+                                selected: root.video-sharpening-index == 2;
+                                clicked => { root.change-video-sharpening(2); }
+                            }
+                            if root.remote-resolution-visible: MenuSectionDivider {}
+                            if root.remote-resolution-visible: VerticalLayout {
+                                padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 6px; spacing: 4px;
+                                Text { text: StreamStrings.remote-resolution; color: HageTheme.text-secondary; font-size: 11px; height: 16px; }
+                                SettingsSelect {
+                                    height: 27px; width: parent.width; maximum-popup-height: 220px;
+                                    model: root.remote-resolutions;
+                                    current-index <=> root.resolution-selection;
+                                    enabled: root.remote-resolution-enabled;
+                                    selected(index) => {
+                                        root.change-remote-resolution(index);
+                                        root.restore-confirmed-resolution();
+                                    }
+                                }
+                                if root.remote-resolution-feedback != "": Text {
+                                    text: root.remote-resolution-feedback; wrap: word-wrap;
+                                    color: HageTheme.text-muted; font-size: 10.5px;
+                                }
+                            }
+                        }
+
+                        if root.control-center-submenu == "audio": VerticalLayout {
+                            padding: 6px;
+                            spacing: 2px;
+                            MenuRadioItem {
+                                label: StreamStrings.audio;
+                                check-style: true;
+                                selected: root.audio-enabled;
+                                clicked => { root.toggle-audio(); }
+                            }
+                            if root.microphone-visible: MenuRadioItem {
+                                label: root.microphone-tooltip != "" ? root.microphone-tooltip : "麦克风";
+                                check-style: true;
+                                selected: root.microphone-active;
+                                enabled: !root.view-only;
+                                clicked => { root.toggle-microphone(); }
+                            }
+                        }
+
+                        if root.control-center-submenu == "security": VerticalLayout {
+                            padding: 6px;
+                            spacing: 2px;
+                            MenuRadioItem {
+                                label: "隐私防窥";
+                                tag: root.privacy-active ? "已开启" : (root.privacy-unsupported ? "不支持" : "");
+                                check-style: true;
+                                selected: root.privacy-active;
+                                enabled: root.privacy-visible && root.privacy-can-toggle;
+                                clicked => { root.toggle-privacy(); }
+                            }
+                            MenuRadioItem {
+                                label: "断开自动锁屏";
+                                check-style: true;
+                                selected: root.lock-on-disconnect;
+                                enabled: !root.view-only;
+                                clicked => { root.toggle-lock-on-disconnect(); }
+                            }
+                            MenuRadioItem {
+                                label: StreamStrings.view-only;
+                                check-style: true;
+                                selected: root.view-only;
+                                clicked => { root.toggle-mouse-control(); }
+                            }
+                        }
+
+                        if root.control-center-submenu == "input": VerticalLayout {
+                            padding: 8px;
+                            spacing: 8px;
+                            if root.game-mouse-available: MenuRadioItem {
+                                label: StreamStrings.game-mode;
+                                tag: "Esc";
+                                check-style: true;
+                                selected: root.game-mode-enabled;
+                                clicked => {
+                                    root.close-control-menus();
+                                    input-focus.focus();
+                                    root.toggle-game-mode();
+                                }
+                            }
+                            if root.game-mouse-available: MenuSectionDivider {}
+                            SensitivityRow {
+                                label: StreamStrings.mouse-sensitivity;
+                                percent <=> root.mouse-sensitivity-percent;
+                                commit => { root.commit-input-sensitivity(); }
+                            }
+                            SensitivityRow {
+                                label: StreamStrings.wheel-sensitivity;
+                                percent <=> root.wheel-sensitivity-percent;
+                                commit => { root.commit-input-sensitivity(); }
+                            }
+                            if root.swap-macos-ctrl-cmd-visible: HorizontalLayout {
+                                height: 28px; spacing: 8px;
+                                Text {
+                                    text: StreamStrings.swap-macos-ctrl-cmd;
+                                    color: HageTheme.text-secondary; font-size: 11px; overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: 36px; height: 28px; horizontal-stretch: 0;
+                                    ToggleSwitch {
+                                        x: 0px; y: (parent.height - self.height) / 2;
+                                        checked <=> root.swap-macos-ctrl-cmd;
+                                        toggled(enabled) => { root.save-swap-macos-ctrl-cmd(enabled); }
+                                    }
+                                }
+                            }
+                            if root.sensitivity-error != "": Text {
+                                text: root.sensitivity-error; color: HageTheme.text-muted; font-size: 11px; wrap: word-wrap;
+                            }
+                        }
+
+                        if root.control-center-submenu == "tools": VerticalLayout {
+                            padding: 6px;
+                            spacing: 2px;
+                            MenuRadioItem {
+                                label: StreamStrings.select-file;
+                                enabled: !root.view-only;
+                                clicked => {
+                                    root.close-control-menus();
+                                    root.select-file();
+                                }
+                            }
+                            MenuRadioItem {
+                                label: root.clipboard-enabled ? StreamStrings.clipboard-disable : StreamStrings.clipboard-enable;
+                                check-style: true;
+                                selected: root.clipboard-globally-enabled && root.clipboard-enabled;
+                                enabled: !root.view-only && root.clipboard-globally-enabled;
+                                clicked => { root.toggle-clipboard(); }
+                            }
+                            MenuRadioItem {
+                                label: StreamStrings.show-stats;
+                                check-style: true;
+                                selected: root.title-stats-open || root.stats-visible;
+                                clicked => {
+                                    let open = !root.title-stats-open;
+                                    root.close-control-menus();
+                                    root.title-stats-open = open;
+                                }
+                            }
+                            MenuSectionDivider {}
+                            MenuRadioItem {
+                                label: root.control-expanded ? StreamStrings.collapse-control : StreamStrings.expand-control;
+                                check-style: true;
+                                selected: root.control-expanded;
+                                clicked => {
+                                    root.close-control-menus();
+                                    root.control-expanded = !root.control-expanded;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            video-menu-panel := StreamControlSurface {
+                visible: root.video-menu-open;
                 x: root.video-menu-x; y: root.video-menu-y;
                 width: root.video-menu-width; height: root.video-menu-height;
+                border-radius: 10px;
                 z: 11;
                 TouchArea {
                     mouse-cursor: default;
@@ -3475,100 +4492,78 @@ export component StreamWindow inherits Window {
                     content-height: root.settings-content-height;
                     horizontal-scrollbar-policy: always-off;
                     vertical-scrollbar-policy: as-needed;
-                    VerticalLayout {
+                    video-menu-body := VerticalLayout {
                         width: root.video-menu-width;
-                        height: root.settings-content-height;
-                        padding: 10px; spacing: 8px;
-                        padding-right: root.settings-content-height > root.video-menu-height ? 24px : 10px;
-                        if root.remote-resolution-visible: VerticalLayout {
-                            spacing: 4px;
-                            Text { text: StreamStrings.remote-resolution; color: HageTheme.text-secondary; font-size: 11px; height: 18px; }
-                            SettingsSelect {
-                                height: 27px;
-                                width: parent.width;
-                                maximum-popup-height: 240px;
-                                model: root.remote-resolutions;
-                                current-index <=> root.resolution-selection;
-                                enabled: root.remote-resolution-enabled;
-                                selected(index) => {
-                                    root.change-remote-resolution(index);
-                                    // Restore the host-confirmed value after selection.
-                                    root.restore-confirmed-resolution();
+                        padding: 0px;
+                        spacing: 0px;
+
+                        QualitySettingsPanel {
+                            video-settings-enabled: root.video-settings-enabled;
+                            video-settings-feedback: root.video-settings-feedback;
+                            video-quality-index: root.video-quality-index;
+                            frame-rate-index: root.frame-rate-index;
+                            adaptation-policy-index: root.adaptation-policy-index;
+                            high-frame-rate-supported: root.high-frame-rate-supported;
+                            color-444-supported: root.color-444-supported;
+                            color-mode-index: root.color-mode-index;
+                            video-sharpening-index: root.video-sharpening-index;
+                            native-video-size-index: root.native-video-size-index;
+                            native-size-feedback-code: root.native-size-feedback-code;
+                            remote-resolution-visible: root.remote-resolution-visible;
+                            remote-resolution-enabled: root.remote-resolution-enabled;
+                            remote-resolutions: root.remote-resolutions;
+                            resolution-selection <=> root.resolution-selection;
+                            remote-resolution-feedback: root.remote-resolution-feedback;
+                            session-relay-enabled: root.session-relay-enabled;
+                            session-relay-available: root.session-relay-available;
+                            custom-expanded <=> root.quality-custom-expanded;
+                            include-display-controls: true;
+                            change-video-settings(q, fps, pref) => { root.change-video-settings(q, fps, pref); }
+                            change-color-444(en) => { root.change-color-444(en); }
+                            change-video-sharpening(lvl) => { root.change-video-sharpening(lvl); }
+                            set-native-video-size(en) => { root.set-native-video-size(en); }
+                            change-remote-resolution(idx) => { root.change-remote-resolution(idx); }
+                            restore-confirmed-resolution => { root.restore-confirmed-resolution(); }
+                            toggle-session-relay => { root.toggle-session-relay(); }
+                        }
+
+                        MenuSectionDivider {}
+
+                        VerticalLayout {
+                            padding-left: 10px;
+                            padding-right: 14px;
+                            padding-top: 4px;
+                            padding-bottom: 10px;
+                            spacing: 8px;
+                            SensitivityRow {
+                                label: StreamStrings.mouse-sensitivity;
+                                percent <=> root.mouse-sensitivity-percent;
+                                commit => { root.commit-input-sensitivity(); }
+                            }
+                            SensitivityRow {
+                                label: StreamStrings.wheel-sensitivity;
+                                percent <=> root.wheel-sensitivity-percent;
+                                commit => { root.commit-input-sensitivity(); }
+                            }
+                            if root.swap-macos-ctrl-cmd-visible: HorizontalLayout {
+                                height: 28px; spacing: 8px;
+                                Text {
+                                    text: StreamStrings.swap-macos-ctrl-cmd;
+                                    color: HageTheme.text-secondary; font-size: 11px; overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: 36px; height: 28px; horizontal-stretch: 0;
+                                    ToggleSwitch {
+                                        x: 0px; y: (parent.height - self.height) / 2;
+                                        checked <=> root.swap-macos-ctrl-cmd;
+                                        toggled(enabled) => { root.save-swap-macos-ctrl-cmd(enabled); }
+                                    }
                                 }
                             }
-                        }
-                        if root.remote-resolution-visible && root.remote-resolution-feedback != "": Text {
-                            text: root.remote-resolution-feedback; wrap: word-wrap;
-                            color: HageTheme.text-muted; font-size: 11px; height: 24px;
-                        }
-                        VideoSettingRow {
-                            label: StreamStrings.video-quality;
-                            options: [StreamStrings.quality-low, StreamStrings.quality-medium, StreamStrings.quality-high];
-                            selected: root.video-quality-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(index, root.frame-rate-index, root.adaptation-policy-index); }
-                        }
-                        VideoSettingRow {
-                            label: StreamStrings.frame-rate; options: root.high-frame-rate-supported ? root.all-frame-rates : root.standard-frame-rates;
-                            selected: root.frame-rate-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(root.video-quality-index, index, root.adaptation-policy-index); }
-                        }
-                        VideoSettingRow {
-                            label: StreamStrings.adaptation-policy;
-                            options: [StreamStrings.priority-frame-rate, StreamStrings.priority-quality, StreamStrings.priority-balanced];
-                            selected: root.adaptation-policy-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(root.video-quality-index, root.frame-rate-index, index); }
-                        }
-                        VideoSettingRow {
-                            label: StreamStrings.color-mode;
-                            options: [StreamStrings.color-mode-420, StreamStrings.color-mode-444];
-                            selected: root.color-mode-index;
-                            enabled: root.video-settings-enabled && root.color-444-supported;
-                            choose(index) => { root.change-color-444(index == 1); }
-                        }
-                        if root.video-settings-enabled && !root.color-444-supported: Text {
-                            text: StreamStrings.color-mode-444-hint;
-                            wrap: word-wrap;
-                            color: HageTheme.text-muted; font-size: 10.5px;
-                        }
-                        VideoSettingRow {
-                            label: StreamStrings.video-sharpening;
-                            options: [StreamStrings.sharpening-off, StreamStrings.sharpening-medium, StreamStrings.sharpening-strong];
-                            selected: root.video-sharpening-index;
-                            enabled: true;
-                            choose(index) => { root.change-video-sharpening(index); }
-                        }
-                        if !root.video-settings-enabled || root.video-settings-feedback != "": Text {
-                            text: root.video-settings-enabled ? root.video-settings-feedback : StreamStrings.video-settings-unavailable; wrap: word-wrap;
-                            color: HageTheme.text-muted; font-size: 11px;
-                        }
-                        SensitivityRow {
-                            label: StreamStrings.mouse-sensitivity;
-                            percent <=> root.mouse-sensitivity-percent;
-                            commit => { root.commit-input-sensitivity(); }
-                        }
-                        SensitivityRow {
-                            label: StreamStrings.wheel-sensitivity;
-                            percent <=> root.wheel-sensitivity-percent;
-                            commit => { root.commit-input-sensitivity(); }
-                        }
-                        if root.swap-macos-ctrl-cmd-visible: HorizontalLayout {
-                            height: 28px; spacing: 8px;
-                            Text {
-                                text: StreamStrings.swap-macos-ctrl-cmd;
-                                color: HageTheme.text-secondary; font-size: 11px; overflow: elide;
-                                vertical-alignment: center;
+                            if root.sensitivity-error != "": Text {
+                                text: root.sensitivity-error; color: HageTheme.text-muted; font-size: 11px; wrap: word-wrap;
                             }
-                            Rectangle {
-                                width: 36px; height: 28px; horizontal-stretch: 0;
-                                ToggleSwitch {
-                                    x: 0px; y: (parent.height - self.height) / 2;
-                                    checked <=> root.swap-macos-ctrl-cmd;
-                                    toggled(enabled) => { root.save-swap-macos-ctrl-cmd(enabled); }
-                                }
-                            }
-                        }
-                        if root.sensitivity-error != "": Text {
-                            text: root.sensitivity-error; color: HageTheme.text-muted; font-size: 11px; wrap: word-wrap;
                         }
                     }
                 }

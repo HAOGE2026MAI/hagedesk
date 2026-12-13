@@ -1,4 +1,5 @@
 #include "application/gui_application.h"
+#include "application/isolated_fir_trace.h"
 #include "application/login_launch_policy.h"
 
 #include <SDL3/SDL.h>
@@ -66,6 +67,7 @@
 #include "platform/video_renderer.h"
 #include "rendering/slint_video_presenter.h"
 #include "rendering/video_geometry.h"
+#include "rendering/video_presentation_size.h"
 #include "rendering/video_frame_diagnostics.h"
 #include "hagedesk/machine_identity.h"
 #include "hagedesk/server_bootstrap.h"
@@ -132,6 +134,27 @@ namespace crossdesk {
 namespace {
 
 using namespace std::chrono_literals;
+
+bool IsValidIsolatedTestInstance(PathManager& path_manager) {
+#if defined(_WIN32) && CROSSDESK_PORTABLE
+  const char* instance = std::getenv("HAGEDESK_ISOLATED_TEST");
+  if (!instance) return false;
+  std::ifstream arm(path_manager.GetCachePath().parent_path() / "isolated-test.arm",
+                    std::ios::binary);
+  std::string token;
+  if (!std::getline(arm, token)) return false;
+  if (!token.empty() && token.back() == '\r') token.pop_back();
+  if (token.size() < 8 || token.size() > 64 ||
+      token.find_first_not_of(
+          "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") !=
+          std::string::npos) {
+    return false;
+  }
+  return instance == std::string("HageDeskTest-" + token);
+#else
+  return false;
+#endif
+}
 
 bool IsPreciseScrollEvent([[maybe_unused]] const slint::Window& window) {
 #ifdef __APPLE__
@@ -1207,6 +1230,42 @@ struct GuiApplication::StreamView {
   std::string endpoint;
   unsigned endpoint_window_number = 1;
   ConfigCenter::StreamWindowSize normal_size{1280, 720};
+  bool native_pixel_size = false;
+  bool native_size_entered_fullscreen = false;
+  bool native_size_restore_fullscreen = false;
+  bool native_size_restore_maximized = false;
+  bool native_size_layout_applied = false;
+  bool native_size_pending_restore = false;
+  bool native_size_restoring = false;
+  int native_size_settle_ticks = 0;
+  std::chrono::steady_clock::time_point native_size_mismatch_since{};
+  std::chrono::steady_clock::time_point native_size_next_reapply{};
+  int native_size_source_width = 0;
+  int native_size_source_height = 0;
+  int native_size_expected_width = 0;
+  int native_size_expected_height = 0;
+  int native_size_feedback_code = 0;
+  int native_pan_offset_x = 0;
+  int native_pan_offset_y = 0;
+  video_presentation::NativeViewport native_viewport;
+  video_presentation::ColorMode native_color_mode =
+      video_presentation::ColorMode::kUnknown;
+  video_presentation::DegradationPolicy native_policy =
+      video_presentation::DegradationPolicy::kUnknown;
+  bool dwm_trace_enabled = false;
+  bool dwm_trace_pending = false;
+  uint64_t dwm_last_frame = 0;
+  std::ofstream dwm_trace;
+  struct RenderTraceState {
+    std::mutex mutex;
+    bool enabled = false;
+    std::ofstream file;
+    uint64_t last_new_sequence = 0;
+    uint64_t rows_written = 0;
+    std::atomic<int64_t> pending_input_steady_us{-1};
+  };
+  std::shared_ptr<RenderTraceState> render_trace_state =
+      std::make_shared<RenderTraceState>();
   int position_attempts = 2;
 #if defined(_WIN32)
   WindowsStreamFullscreen windows_fullscreen;
@@ -1273,7 +1332,9 @@ struct GuiApplication::StreamView {
     window->set_fullscreen_enabled(fullscreen);
     window->set_window_maximized(maximized);
 #endif
-    if (position_attempts > 0 || !Visible() || fullscreen || maximized) return;
+    if (position_attempts > 0 || !Visible() || fullscreen || maximized ||
+        native_pixel_size || native_size_pending_restore || native_size_restoring)
+      return;
     const auto size = native.size();
     const float scale = native.scale_factor();
     if (!(scale > 0)) return;
@@ -1516,6 +1577,12 @@ struct GuiApplication::SlintUi {
   int localized_language = -1;
   LoginLaunchTrayPolicy login_launch_tray;
   slint::Timer video_timer;
+#if _WIN32
+  slint::Timer isolated_test_timer;
+  std::filesystem::path isolated_test_commands;
+  size_t isolated_test_command_line = 0;
+  std::chrono::steady_clock::time_point isolated_test_next_poll{};
+#endif
 #if defined(__APPLE__)
   bool keychain_preparation_started = false;
   std::future<bool> keychain_preparation;
@@ -1582,9 +1649,12 @@ int GuiApplication::Run(bool login_launch) {
   if (!config_center_)
     config_center_ = std::make_unique<ConfigCenter>(cache_path_ + "/config.ini");
   local_machine_id_ = hagedesk::GetMachineId();
-  hagedesk::PrepareMachineIdentityStorage(path_manager_->GetConfigPath(),
-                                          path_manager_->GetCachePath(),
-                                          local_machine_id_);
+  const bool isolated_test = IsValidIsolatedTestInstance(*path_manager_);
+  if (!isolated_test) {
+    hagedesk::PrepareMachineIdentityStorage(path_manager_->GetConfigPath(),
+                                            path_manager_->GetCachePath(),
+                                            local_machine_id_);
+  }
 #if defined(__linux__) && !defined(__OHOS__)
   if (config_center_->IsIpDirectOnly() &&
       (HeadlessConsole::Instance().active() || std::getenv("CROSSDESK_HEADLESS_ACTIVE"))) {
@@ -1597,7 +1667,7 @@ int GuiApplication::Run(bool login_launch) {
   }
 #endif
 #ifdef _WIN32
-  if (SupportsServiceAutostart() && SharedHostIdentity::Configured()) {
+  if (!isolated_test && SupportsServiceAutostart() && SharedHostIdentity::Configured()) {
     // User-session features attach after unlock; the persistent host keeps
     // its transport, capture and input across this transition.
     if (IsUnattendedEnabled() && !IsCurrentSessionUserDesktopActive()) {
@@ -1635,9 +1705,11 @@ int GuiApplication::Run(bool login_launch) {
   }
 #endif
   InitializeTrustedDevices(path_manager_->GetConfigPath() / "trusted-devices");
-  hagedesk::BackupMachineIdentityFiles(path_manager_->GetConfigPath(),
-                                       path_manager_->GetCachePath(),
-                                       local_machine_id_);
+  if (!isolated_test) {
+    hagedesk::BackupMachineIdentityFiles(path_manager_->GetConfigPath(),
+                                         path_manager_->GetCachePath(),
+                                         local_machine_id_);
+  }
 #ifdef __APPLE__
   StartMacPermissionMigration(false);
 #endif
@@ -1664,18 +1736,20 @@ int GuiApplication::Run(bool login_launch) {
   if (!InitializeSettings()) return -1;
 #endif
 #ifdef _WIN32
-  // Older credential caches and trust stores are available after settings initialization.
   std::string autostart_migration_error;
-  MigrateServiceAutostart(true, autostart_migration_error);
-  // Upgrade an already-enabled standalone host before the GUI opens its peer.
-  // Until an identity is attached the GUI can still run on its own identity,
-  // e.g. before its first connection has obtained a device ID.
-  if (SupportsServiceAutostart() && IsUnattendedEnabled() && !shared_identity_) {
-    std::string error;
-    if (!SetGuiAutostart(true, error)) {
-      LOG_WARN("Could not upgrade the unattended host: {}", error);
-      // A pre-existing, armed machine identity still owns the network peer.
-      if (IsUnattendedEnabled() && SharedHostIdentity::Configured()) return -1;
+  if (!isolated_test) {
+    // Older credential caches and trust stores are available after settings initialization.
+    MigrateServiceAutostart(true, autostart_migration_error);
+    // Upgrade an already-enabled standalone host before the GUI opens its peer.
+    // Until an identity is attached the GUI can still run on its own identity,
+    // e.g. before its first connection has obtained a device ID.
+    if (SupportsServiceAutostart() && IsUnattendedEnabled() && !shared_identity_) {
+      std::string error;
+      if (!SetGuiAutostart(true, error)) {
+        LOG_WARN("Could not upgrade the unattended host: {}", error);
+        // A pre-existing, armed machine identity still owns the network peer.
+        if (IsUnattendedEnabled() && SharedHostIdentity::Configured()) return -1;
+      }
     }
   }
 #endif
@@ -1742,6 +1816,35 @@ int GuiApplication::Run(bool login_launch) {
       LoginLaunchTrayPolicy::Action::kShowMainWindow) {
     PresentInitialMainWindow();
   }
+#if defined(_WIN32) && CROSSDESK_PORTABLE
+  if (IsValidIsolatedTestInstance(*path_manager_)) {
+    const auto portable_root = path_manager_->GetCachePath().parent_path();
+    ui_->isolated_test_commands = portable_root / "isolated-test-commands.txt";
+    ui_->isolated_test_timer.start(
+          slint::TimerMode::SingleShot, std::chrono::milliseconds(1500), [this] {
+            const auto root = path_manager_->GetCachePath().parent_path();
+            std::ifstream input(root / "isolated-test-connect.txt", std::ios::binary);
+            std::string ticket;
+            std::getline(input, ticket);
+            if (!ticket.empty() && ticket.back() == '\r') ticket.pop_back();
+            const auto separator = ticket.find('@');
+            if (separator == std::string::npos || separator == 0 ||
+                separator + 1 >= ticket.size()) {
+              LOG_WARN("Isolated test connection ticket is missing or invalid");
+              return;
+            }
+            const std::string remote_id = ticket.substr(0, separator);
+            const std::string password = ticket.substr(separator + 1);
+            if (!gallery::Workspace::ValidId(remote_id) || password.size() > 128) {
+              LOG_WARN("Isolated test connection ticket failed validation");
+              return;
+            }
+            LOG_INFO("Isolated test connecting to temporary host {}", remote_id);
+            ConnectTo(remote_id, password.c_str(), false);
+          });
+    LOG_INFO("Isolated test connection timer scheduled");
+  }
+#endif
   UpdateTickInterval();
   slint::run_event_loop(slint::EventLoopMode::RunUntilQuit);
   Cleanup();
@@ -2067,7 +2170,7 @@ void GuiApplication::InitializeUi() {
   ui_->main->set_hage_windows_titlebar(true);
 #endif
   BindHageDeskCallbacks();
-  RestoreHubSessionAsync();
+  if (!IsValidIsolatedTestInstance(*path_manager_)) RestoreHubSessionAsync();
   InitializeSystemTray();
   UpdateLocalization();
   SyncMainWindow();
@@ -3293,6 +3396,10 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       props->video_settings_ = action.vs;
       props->video_settings_pending_ = true;
       props->video_settings_failed_ = false;
+      props->video_settings_fallback_reason_ = 0;
+      props->video_settings_change_cause_ =
+          static_cast<int>(VideoSettingsChangeCause::kManual);
+      props->video_settings_first_frame_confirmed_ = false;
       props->video_settings_request_tick_ = SDL_GetTicks();
     }
     config_center_->SetControllerVideoPreference(
@@ -3307,11 +3414,22 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     action.type = ControlType::video_settings;
     {
       std::lock_guard lock(props->video_settings_mutex_);
-      if (!props->video_settings_supported_) return;
-      if (enabled && !props->color_444_supported_) return;
+      if (!props->video_settings_supported_) {
+        props->video_settings_fallback_reason_ =
+            static_cast<int>(VideoSettingsFallbackReason::kPeerLegacy);
+        return;
+      }
+      if (enabled && !props->color_444_supported_) {
+        props->video_settings_fallback_reason_ =
+            static_cast<int>(VideoSettingsFallbackReason::kColor444Unsupported);
+        return;
+      }
       action.vs = props->video_settings_;
       action.vs.color_444 = enabled;
       action.vs.accepted = false;
+      action.vs.change_cause =
+          static_cast<int>(VideoSettingsChangeCause::kManual);
+      action.vs.fallback_reason = 0;
       action.vs.request_id = props->video_settings_.request_id + 1;
       const auto message = action.to_json();
       if (MiniRtcSendReliableDataFrame(props->peer_, message.data(), message.size(),
@@ -3320,9 +3438,19 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       props->video_settings_ = action.vs;
       props->video_settings_pending_ = true;
       props->video_settings_failed_ = false;
+      props->video_settings_fallback_reason_ = 0;
+      props->video_settings_change_cause_ =
+          static_cast<int>(VideoSettingsChangeCause::kManual);
+      props->video_settings_first_frame_confirmed_ = false;
       props->video_settings_request_tick_ = SDL_GetTicks();
     }
     config_center_->SetControllerColor444(enabled);
+  });
+  stream->on_set_native_video_size([this, &view](bool enabled) {
+    SetNativeVideoSize(view, enabled);
+  });
+  stream->on_pan_native_video([this, &view](float delta_x, float delta_y) {
+    PanNativeVideo(view, delta_x, delta_y);
   });
   stream->on_change_video_sharpening([this, &view](int level) {
     const int clamped = std::clamp(level, 0, 2);
@@ -3397,7 +3525,7 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     std::vector<std::string> paths;
   };
   stream->window().on_file_dropped(
-      [this, window = slint::ComponentWeakHandle(stream), session = view.session,
+      [this, &view, window = slint::ComponentWeakHandle(stream), session = view.session,
        pending = std::weak_ptr<DropBatch>{}](const slint::SharedString& path) mutable {
         const auto target = window.lock();
         if (!target || (*target)->get_modal_visible() || (*target)->get_fullscreen_transitioning() ||
@@ -3413,8 +3541,13 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
         std::optional<VideoPoint> point;
         {
           std::lock_guard lock(session->video_frame_mutex_);
-          point = MapVideoPoint(local->x, y, stream->get_video_area_width(),
-              stream->get_video_area_height(), session->video_width_, session->video_height_);
+          point = view.native_pixel_size && view.native_viewport.cropped
+              ? MapNativeVideoPoint(local->x, y, stream->get_video_area_width(),
+                  stream->get_video_area_height(), session->video_width_, session->video_height_,
+                  view.native_pan_offset_x, view.native_pan_offset_y,
+                  stream->window().scale_factor())
+              : MapVideoPoint(local->x, y, stream->get_video_area_width(),
+                  stream->get_video_area_height(), session->video_width_, session->video_height_);
         }
         if (!point) return;
         const auto message = UiText(localization::Literal(
@@ -3510,6 +3643,14 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       ConnectTo(remote_id, saved_pw.c_str(), remember, true, false);
     }
   });
+  stream->on_toggle_session_relay([this, &view] {
+    const auto& props = view.session;
+    if (props->lan_session_ || !IdConnectionsAllowed() || config_center_->IsForceRelay()) return;
+    const std::string remote_id = props->remote_id_;
+    const bool enable_relay = !props->session_force_relay_;
+    LOG_INFO("Session-only safe relay toggle requested for {}: {}", remote_id, enable_relay);
+    ForceReconnectRemoteSession(remote_id, false, false, enable_relay);
+  });
   stream->on_pointer_input([this, &view](slint::PointerEventButton button,
                                         slint::PointerEventKind kind, float x,
                                         float y) {
@@ -3589,6 +3730,399 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
   stream->on_keyboard_pointer_changed([this, &view] { UpdateStreamKeyboardCapture(view); });
 }
 
+void GuiApplication::SetDwmTrace(StreamView& view, bool enabled) {
+#if defined(_WIN32) && CROSSDESK_PORTABLE
+  if (view.dwm_trace_enabled == enabled) return;
+  view.dwm_trace_enabled = enabled;
+  if (!enabled) {
+    view.presenter.SetAfterRenderCallback({});
+    view.dwm_trace.close();
+    isolated_fir_trace::Shutdown();
+    return;
+  }
+  const auto path = path_manager_->GetCachePath().parent_path() / "dwm-frames.csv";
+  view.dwm_trace.open(path, std::ios::binary | std::ios::trunc);
+  if (!view.dwm_trace ||
+      !isolated_fir_trace::Install(path_manager_->GetCachePath().parent_path())) {
+    view.dwm_trace_enabled = false;
+    view.dwm_trace.close();
+    return;
+  }
+  view.dwm_trace
+      << "wall_us,steady_us,sequence,latency_frame_id,decoded_us,capture_time_us,"
+         "received_time_us,dwm_qpc_us,c_frame_displayed,c_frames_dropped,"
+         "new_dwm_frame,flush_hr,timing_hr\n";
+  std::weak_ptr<RemoteSession> weak_session = view.session;
+  view.presenter.SetAfterRenderCallback(
+      [this, weak_session](uint64_t sequence, const VideoLatencyFrame& timing) {
+        if (exit_ || !ui_) return;
+        const auto session = weak_session.lock();
+        if (!session) return;
+        auto* view = FindStreamView(session->remote_id_);
+        if (!view || !view->dwm_trace_enabled || view->dwm_trace_pending) return;
+        view->dwm_trace_pending = true;
+        slint::invoke_from_event_loop([this, session, sequence, timing] {
+          if (exit_ || !ui_) return;
+          auto* view = FindStreamView(session->remote_id_);
+          if (!view) return;
+          view->dwm_trace_pending = false;
+          if (view->dwm_trace_enabled) RecordDwmAfterSwap(*view, sequence, timing);
+        });
+      });
+#else
+  (void)view;
+  (void)enabled;
+#endif
+}
+
+void GuiApplication::RecordDwmAfterSwap(
+    StreamView& view, uint64_t sequence, const VideoLatencyFrame& timing) {
+#if defined(_WIN32) && CROSSDESK_PORTABLE
+  const HRESULT flush_hr = DwmFlush();
+  DWM_TIMING_INFO info{};
+  info.cbSize = sizeof(info);
+  const HRESULT timing_hr = DwmGetCompositionTimingInfo(nullptr, &info);
+  static const LONGLONG frequency = [] {
+    LARGE_INTEGER value{};
+    QueryPerformanceFrequency(&value);
+    return value.QuadPart;
+  }();
+  const auto steady_now = std::chrono::steady_clock::now();
+  const auto wall_us = std::chrono::duration_cast<std::chrono::microseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
+  const auto steady_us = std::chrono::duration_cast<std::chrono::microseconds>(
+      steady_now.time_since_epoch()).count();
+  const auto capture_us = std::chrono::duration_cast<std::chrono::microseconds>(
+      timing.capture_time.time_since_epoch()).count();
+  const auto received_us = std::chrono::duration_cast<std::chrono::microseconds>(
+      timing.received_time.time_since_epoch()).count();
+  const uint64_t dwm_qpc_us = SUCCEEDED(timing_hr) && frequency > 0
+      ? static_cast<uint64_t>(info.qpcFrameDisplayed * 1000000ULL / frequency)
+      : 0;
+  // qpcFrameDisplayed is unavailable on some Windows/DWM configurations. A
+  // successful post-swap DwmFlush is still a real presentation-completion
+  // endpoint; steady_us is an upper bound, not an advertised QPC timestamp.
+  const bool new_frame = SUCCEEDED(flush_hr);
+  view.dwm_last_frame = info.cFrameDisplayed;
+  view.dwm_trace << wall_us << ',' << steady_us << ',' << sequence << ','
+                 << timing.id << ',' << timing.decoded_timestamp_us << ','
+                 << capture_us << ',' << received_us << ',' << dwm_qpc_us << ','
+                 << info.cFrameDisplayed << ',' << info.cFramesDropped << ','
+                 << (new_frame ? 1 : 0) << ',' << flush_hr << ',' << timing_hr << '\n';
+  view.dwm_trace.flush();
+  if (new_frame) timing.MarkPresented(steady_now);
+#else
+  (void)view;
+  (void)sequence;
+  (void)timing;
+#endif
+}
+
+void GuiApplication::NoteRemoteInputDispatched(const std::string& remote_id) {
+  auto* view = FindStreamView(remote_id);
+  if (!view || !view->render_trace_state) return;
+  auto& state = *view->render_trace_state;
+  if (!state.enabled) return;
+  const int64_t now_us = static_cast<int64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+  int64_t expected = -1;
+  state.pending_input_steady_us.compare_exchange_strong(
+      expected, now_us, std::memory_order_acq_rel);
+}
+
+void GuiApplication::SetRenderTrace(StreamView& view, bool enabled) {
+#if defined(_WIN32) && CROSSDESK_PORTABLE
+  if (!view.render_trace_state) return;
+  auto& state = *view.render_trace_state;
+  if (!enabled) {
+    if (view.renderer) view.renderer->SetRenderTraceCallback({});
+    std::lock_guard lock(state.mutex);
+    state.enabled = false;
+    if (state.file.is_open()) {
+      state.file.flush();
+      state.file.close();
+    }
+    return;
+  }
+  if (!ui_ || ui_->isolated_test_commands.empty()) return;
+  const auto path =
+      ui_->isolated_test_commands.parent_path() / "render-trace.csv";
+  {
+    std::lock_guard lock(state.mutex);
+    if (state.file.is_open()) state.file.close();
+    state.file.open(path, std::ios::binary | std::ios::trunc);
+    if (!state.file) {
+      state.enabled = false;
+      return;
+    }
+    state.file << "wall_us,steady_us,sequence,width,height,result,"
+               << "new_texture_upload,same_sequence_redraw,cuda_busy_defer,"
+               << "cuda_fence_wait_us,cuda_map_us,cuda_memcpy_us,"
+               << "cuda_unmap_us,scale_pass_us,gl_draw_us,"
+               << "input_to_next_frame_ms\n";
+    state.file.flush();
+    state.last_new_sequence = 0;
+    state.rows_written = 0;
+    state.pending_input_steady_us.store(-1, std::memory_order_release);
+    state.enabled = true;
+  }
+  if (!view.renderer) return;
+  view.renderer->SetRenderTraceCallback(
+      [weak = std::weak_ptr<StreamView::RenderTraceState>(
+           view.render_trace_state)](
+          const VideoRenderer::RenderTraceSample& sample) {
+        auto state_ptr = weak.lock();
+        if (!state_ptr) return;
+        std::lock_guard lock(state_ptr->mutex);
+        if (!state_ptr->enabled || !state_ptr->file) return;
+        double input_ms = -1.0;
+        if (sample.result == VideoRenderer::RenderResult::rendered &&
+            sample.sequence != 0 &&
+            sample.sequence != state_ptr->last_new_sequence) {
+          state_ptr->last_new_sequence = sample.sequence;
+          const int64_t inp = state_ptr->pending_input_steady_us.exchange(
+              -1, std::memory_order_acq_rel);
+          if (inp > 0 && static_cast<int64_t>(sample.steady_us) >= inp) {
+            input_ms = static_cast<double>(
+                           static_cast<int64_t>(sample.steady_us) - inp) /
+                       1000.0;
+          }
+        }
+        char buf[384];
+        const int n = std::snprintf(
+            buf, sizeof(buf),
+            "%llu,%llu,%llu,%d,%d,%d,%d,%d,%d,%llu,%llu,%llu,%llu,%llu,%llu,%.3f\n",
+            static_cast<unsigned long long>(sample.wall_us),
+            static_cast<unsigned long long>(sample.steady_us),
+            static_cast<unsigned long long>(sample.sequence), sample.width,
+            sample.height, static_cast<int>(sample.result),
+            sample.new_texture_upload ? 1 : 0,
+            sample.same_sequence_redraw ? 1 : 0,
+            sample.cuda_busy_defer ? 1 : 0,
+            static_cast<unsigned long long>(sample.cuda_fence_wait_us),
+            static_cast<unsigned long long>(sample.cuda_map_us),
+            static_cast<unsigned long long>(sample.cuda_memcpy_us),
+            static_cast<unsigned long long>(sample.cuda_unmap_us),
+            static_cast<unsigned long long>(sample.scale_pass_us),
+            static_cast<unsigned long long>(sample.gl_draw_us), input_ms);
+        if (n > 0) {
+          state_ptr->file.write(buf, static_cast<std::streamsize>(n));
+          if ((++state_ptr->rows_written % 30) == 0 ||
+              sample.new_texture_upload || input_ms >= 0.0) {
+            state_ptr->file.flush();
+          }
+        }
+      });
+#else
+  (void)view;
+  (void)enabled;
+#endif
+}
+
+void GuiApplication::TickIsolatedTest() {
+#if defined(_WIN32) && CROSSDESK_PORTABLE
+  if (!ui_ || ui_->isolated_test_commands.empty()) return;
+  const auto now = std::chrono::steady_clock::now();
+  if (now < ui_->isolated_test_next_poll) return;
+  ui_->isolated_test_next_poll = now + 100ms;
+  std::ifstream input(ui_->isolated_test_commands, std::ios::binary);
+  if (!input) return;
+  std::vector<std::string> lines;
+  for (std::string line; std::getline(input, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    lines.push_back(std::move(line));
+  }
+  if (lines.size() < ui_->isolated_test_command_line) {
+    LOG_WARN("Isolated test command file was truncated; ignoring the remainder");
+    ui_->isolated_test_command_line = lines.size();
+    return;
+  }
+  if (ui_->isolated_test_command_line >= lines.size()) return;
+  const std::string line = lines[ui_->isolated_test_command_line++];
+  std::istringstream command(line);
+  std::string action;
+  if (!(command >> action) || action[0] == '#') return;
+  LOG_INFO("Isolated test command: {}", line);
+
+  auto view = std::find_if(ui_->streams.begin(), ui_->streams.end(),
+                           [](const auto& entry) {
+                             return entry.second.session &&
+                                 !entry.second.session->closing_ &&
+                                 (entry.second.window->window().is_visible() ||
+                                  entry.second.window->window().is_minimized());
+                           });
+  if (action == "wait") {
+    int milliseconds = 0;
+    if ((command >> milliseconds) && milliseconds >= 0 && milliseconds <= 86400000) {
+      ui_->isolated_test_next_poll = now + std::chrono::milliseconds(milliseconds);
+    }
+    return;
+  }
+  if (action == "exit") {
+    for (auto& entry : ui_->streams) SetRenderTrace(entry.second, false);
+    exit_ = true;
+    return;
+  }
+  if (view == ui_->streams.end()) {
+    LOG_WARN("Isolated test command has no active stream: {}", action);
+    return;
+  }
+  auto& stream = *view->second.window;
+  if (action == "size") {
+    int width = 0;
+    int height = 0;
+    if ((command >> width >> height) && width >= 640 && height >= 360 &&
+        width <= 7680 && height <= 4320) {
+      view->second.normal_size = {width, height};
+      stream.window().set_size(slint::LogicalSize(
+          {static_cast<float>(width), static_cast<float>(height)}));
+    }
+    return;
+  }
+  if (action == "move") {
+    int x = 0;
+    int y = 0;
+    if (command >> x >> y) {
+      stream.window().set_position(slint::PhysicalPosition({x, y}));
+    }
+    return;
+  }
+  if (action == "pan") {
+    int x = 0;
+    int y = 0;
+    if (command >> x >> y) SetNativeVideoPanOrigin(view->second, x, y);
+    return;
+  }
+  if (action == "dwmtrace") {
+    int value = 0;
+    if (command >> value) SetDwmTrace(view->second, value != 0);
+    return;
+  }
+  if (action == "rendertrace") {
+    int value = 0;
+    if (command >> value) SetRenderTrace(view->second, value != 0);
+    return;
+  }
+  if (action == "occlude") {
+    int value = 0;
+    if (command >> value) {
+      const HWND hwnd = stream.window().win32_hwnd();
+      if (hwnd) ShowWindow(hwnd, value != 0 ? SW_SHOWMINNOACTIVE : SW_RESTORE);
+    }
+    return;
+  }
+  if (action == "pointer") {
+    float x = 0.0f;
+    float y = 0.0f;
+    if (command >> x >> y) {
+      controlled_remote_id_ = view->second.session->remote_id_;
+      SendPointerInput(0, 3, x, y, false, false);
+    }
+    return;
+  }
+  if (action == "display" || action == "color" || action == "native" ||
+      action == "stats") {
+    int value = 0;
+    if (!(command >> value)) return;
+    if (action == "display") {
+      stream.invoke_activate_display_tab(value, false);
+    } else if (action == "color") {
+      stream.invoke_change_color_444(value != 0);
+    } else if (action == "native") {
+      stream.invoke_set_native_video_size(value != 0);
+    } else {
+      view->second.session->net_traffic_stats_button_pressed_ = value != 0;
+    }
+    return;
+  }
+  if (action == "mark" || action == "probe") {
+    std::string label;
+    command >> label;
+    int source_width = 0;
+    int source_height = 0;
+    {
+      std::lock_guard lock(view->second.session->video_frame_mutex_);
+      source_width = view->second.session->video_width_;
+      source_height = view->second.session->video_height_;
+    }
+    int settings_fallback_reason = 0;
+    int settings_change_cause = 0;
+    int observed_color_mode = 0;
+    {
+      std::lock_guard lock(view->second.session->video_settings_mutex_);
+      settings_fallback_reason = view->second.session->video_settings_fallback_reason_;
+      settings_change_cause = view->second.session->video_settings_change_cause_;
+      observed_color_mode = view->second.session->observed_video_color_mode_;
+    }
+    const auto& native = stream.window();
+    const auto size = native.size();
+    const auto position = native.position();
+    const HWND hwnd = native.win32_hwnd();
+    nlohmann::json event{
+        {"event", "mark"}, {"label", label},
+        {"remote_id", view->second.session->remote_id_},
+        {"pid", static_cast<uint64_t>(GetCurrentProcessId())},
+        {"hwnd", reinterpret_cast<uintptr_t>(hwnd)},
+        {"window_width", size.width}, {"window_height", size.height},
+        {"window_x", position.x}, {"window_y", position.y},
+        {"scale_factor", native.scale_factor()},
+        {"dpi", hwnd ? GetDpiForWindow(hwnd) : 0},
+        {"source_width", source_width}, {"source_height", source_height},
+        {"selected_display", view->second.session->selected_display_.load()},
+        {"native_size_index", stream.get_native_video_size_index()},
+        {"native_size_feedback", stream.get_native_size_feedback_code()},
+        {"requested_color_index", stream.get_color_mode_index()},
+        {"confirmed_color_mode", static_cast<int>(view->second.native_color_mode)},
+        {"confirmed_policy", static_cast<int>(view->second.native_policy)},
+        {"observed_color_mode", observed_color_mode},
+        {"settings_fallback_reason", settings_fallback_reason},
+        {"settings_change_cause", settings_change_cause},
+        {"settings_feedback", std::string(stream.get_video_settings_feedback())},
+        {"fullscreen", stream.get_fullscreen_enabled()},
+        {"maximized", native.is_maximized()},
+        {"normal_width", view->second.normal_size.width},
+        {"normal_height", view->second.normal_size.height},
+        {"restore_maximized", view->second.native_size_restore_maximized},
+        {"restore_in_progress", view->second.native_size_restoring},
+        {"dwm_trace_enabled", view->second.dwm_trace_enabled},
+        {"native_cropped", view->second.native_viewport.cropped},
+        {"native_source_x", view->second.native_viewport.source_x},
+        {"native_source_y", view->second.native_viewport.source_y},
+        {"native_crop_width", view->second.native_viewport.crop_width},
+        {"native_crop_height", view->second.native_viewport.crop_height},
+        {"native_pan_offset_x", view->second.native_pan_offset_x},
+        {"native_pan_offset_y", view->second.native_pan_offset_y},
+        {"stats", std::string(stream.get_stats_resolution())},
+    };
+    if (action == "probe") {
+      float probe_x = 0;
+      float probe_y = 0;
+      command >> probe_x >> probe_y;
+      event["event"] = "map_probe";
+      event["probe_x"] = probe_x;
+      event["probe_y"] = probe_y;
+      const auto mapped = MapRemotePointer(
+          *view->second.session, probe_x, probe_y, false);
+      event["mapped_valid"] = mapped.has_value();
+      if (mapped) {
+        event["mapped_source_x"] = mapped->x * source_width;
+        event["mapped_source_y"] = mapped->y * source_height;
+      }
+    }
+    std::ofstream events(path_manager_->GetCachePath().parent_path() /
+                             "isolated-test-events.jsonl",
+                         std::ios::binary | std::ios::app);
+    events << event.dump() << '\n';
+    LOG_INFO("Isolated test mark {} hwnd={} stats={}", label,
+             reinterpret_cast<uintptr_t>(hwnd), event["stats"].get<std::string>());
+    return;
+  }
+  LOG_WARN("Unknown isolated test command: {}", action);
+#endif
+}
+
 void GuiApplication::UpdateTickInterval() {
   const auto visible = [](const auto& window) {
     return window->window().is_visible() && !window->window().is_minimized();
@@ -3617,6 +4151,7 @@ void GuiApplication::Tick() {
     if (ShutdownDrained()) slint::quit_event_loop();
     return;
   }
+  TickIsolatedTest();
   PollDiagnosticExport();
 #ifdef _WIN32
   PollReceiveFolderDialog();
@@ -5213,12 +5748,20 @@ void GuiApplication::SyncStreamCursor(StreamView& view) {
     frame_width = props->video_width_;
     frame_height = props->video_height_;
   }
+  if (view.native_pixel_size && view.native_viewport.cropped) {
+    frame_width = view.native_viewport.crop_width;
+    frame_height = view.native_viewport.crop_height;
+  }
   stream->set_remote_cursor_frame_width(frame_width);
   stream->set_remote_cursor_frame_height(frame_height);
   stream->set_remote_cursor_scale_factor(
       bitmap ? std::max(bitmap->scale_factor, 0.01f) : 1.0f);
-  stream->set_remote_cursor_display_width(cursor_space_width);
-  stream->set_remote_cursor_display_height(cursor_space_height);
+  stream->set_remote_cursor_display_width(
+      view.native_pixel_size && view.native_viewport.cropped
+          ? frame_width : cursor_space_width);
+  stream->set_remote_cursor_display_height(
+      view.native_pixel_size && view.native_viewport.cropped
+          ? frame_height : cursor_space_height);
 
   if (bitmap && bitmap != view.stream_cursor_pixels.lock()) {
     const auto* texture = view.cursor_textures.Find(id);
@@ -5960,9 +6503,24 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     std::lock_guard lock(props->video_frame_mutex_);
     if (props->video_width_ > 0 && props->video_height_ > 0) {
       const float width = stream->get_video_area_width(), height = stream->get_video_area_height();
-      const float scale = std::min(width / props->video_width_, height / props->video_height_);
-      game_cursor_x = width * 0.5f + (game_cursor->x - 0.5f) * props->video_width_ * scale;
-      stream->set_game_cursor_y(height * 0.5f + (game_cursor->y - 0.5f) * props->video_height_ * scale);
+      if (view.native_pixel_size && view.native_viewport.cropped) {
+        const auto& viewport = view.native_viewport;
+        const float source_x = game_cursor->x * props->video_width_;
+        const float source_y = game_cursor->y * props->video_height_;
+        if (source_x >= viewport.source_x && source_y >= viewport.source_y &&
+            source_x < viewport.source_x + viewport.crop_width &&
+            source_y < viewport.source_y + viewport.crop_height) {
+          const float window_scale = std::max(stream->window().scale_factor(), 0.01f);
+          game_cursor_x = (source_x - viewport.source_x) / window_scale;
+          stream->set_game_cursor_y((source_y - viewport.source_y) / window_scale);
+        } else {
+          stream->set_game_cursor_y(-1);
+        }
+      } else {
+        const float scale = std::min(width / props->video_width_, height / props->video_height_);
+        game_cursor_x = width * 0.5f + (game_cursor->x - 0.5f) * props->video_width_ * scale;
+        stream->set_game_cursor_y(height * 0.5f + (game_cursor->y - 0.5f) * props->video_height_ * scale);
+      }
     }
   }
   stream->set_game_cursor_x(game_cursor_x);
@@ -6001,16 +6559,31 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     std::lock_guard lock(props->video_settings_mutex_);
     // Preview subscriptions share the requested settings. Reverting on a
     // delayed reply would send the previous frame rate back to the host.
+    const bool zh_ui =
+        (localization_language_index_ == 0 || localization_language_index_ == 3);
     const bool waiting_for_reply = props->video_settings_pending_ &&
         SDL_GetTicks() - props->video_settings_request_tick_ > 5000;
     stream->set_video_settings_enabled(status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
                                      props->video_settings_supported_);
-    stream->set_video_settings_feedback(UiText(
-        props->video_settings_failed_
-            ? localization::video_settings_failed[localization_language_index_]
-            : waiting_for_reply
-                ? localization::video_settings_pending[localization_language_index_]
-                : ""));
+    const video_presentation::ColorMode observed_color =
+        props->observed_video_color_mode_ == 2
+            ? video_presentation::ColorMode::k444
+            : props->observed_video_color_mode_ == 1
+                  ? video_presentation::ColorMode::k420
+                  : video_presentation::ColorMode::kUnknown;
+    video_presentation::SettingsFeedback feedback{};
+    feedback.waiting_for_reply = waiting_for_reply;
+    feedback.failed = props->video_settings_failed_;
+    feedback.ack_received = props->applied_video_settings_.accepted;
+    feedback.first_frame_confirmed = props->video_settings_first_frame_confirmed_;
+    feedback.fallback_reason = props->video_settings_fallback_reason_;
+    feedback.change_cause = props->video_settings_change_cause_;
+    feedback.actual_width = props->observed_video_width_;
+    feedback.actual_height = props->observed_video_height_;
+    feedback.actual_color = observed_color;
+    feedback.zh_labels = zh_ui;
+    stream->set_video_settings_feedback(
+        UiText(video_presentation::FormatVideoSettingsFeedback(feedback)));
     view.confirmed_frame_rate = props->confirmed_frame_rate_.Get();
     stream->set_video_quality_index(props->video_settings_.quality);
     stream->set_high_frame_rate_supported(props->high_frame_rate_supported_);
@@ -6020,8 +6593,31 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     stream->set_color_444_supported(props->color_444_supported_);
     stream->set_color_mode_index(props->video_settings_.color_444 ? 1 : 0);
     stream->set_video_sharpening_index(config_center_->GetVideoSharpeningLevel());
+    const bool global_relay = config_center_->IsForceRelay();
+    stream->set_session_relay_enabled(props->session_force_relay_ || global_relay);
+    stream->set_session_relay_available(!props->lan_session_ && IdConnectionsAllowed() && !global_relay);
+    const bool format_confirmed = !props->video_settings_pending_ &&
+        !props->video_settings_failed_ && props->applied_video_settings_.accepted;
+    if (format_confirmed) {
+      if (props->applied_video_settings_.color_444) {
+        view.native_color_mode =
+            (observed_color == video_presentation::ColorMode::k444)
+                ? video_presentation::ColorMode::k444
+                : (observed_color == video_presentation::ColorMode::k420
+                       ? video_presentation::ColorMode::k420
+                       : video_presentation::ColorMode::k444);
+      } else {
+        view.native_color_mode = video_presentation::ColorMode::k420;
+      }
+      view.native_policy = video_presentation::PolicyFromPreference(
+          props->applied_video_settings_.preference);
+    } else {
+      view.native_color_mode = video_presentation::ColorMode::kUnknown;
+      view.native_policy = video_presentation::DegradationPolicy::kUnknown;
+    }
   }
   view.ObserveWindowState();
+  SyncNativeVideoSize(view);
   stream->set_stats_visible(props->net_traffic_stats_button_pressed_);
 
   SyncDisplayWindows(view);
@@ -6084,7 +6680,9 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   ui::UpdateModelRows(*view.stats_model, std::move(stats_rows));
   {
     std::lock_guard lock(props->video_frame_mutex_);
-    stream->set_stats_resolution(UiText(FormatResolution(props->video_width_, props->video_height_)));
+    SyncNativeVideoGeometry(view, props->video_width_, props->video_height_);
+    stream->set_stats_resolution(UiText(VideoPresentationStats(
+        view, props->video_width_, props->video_height_)));
   }
   const auto mode = props->traversal_mode_.load();
   const bool direct = mode == MiniRtcTraversalP2P &&
@@ -6248,6 +6846,474 @@ void GuiApplication::SyncSessionVideoStats() {
   }
 }
 
+namespace {
+constexpr int kNativeSizeFeedbackNone = 0;
+constexpr int kNativeSizeFeedbackWaitingFrame = 1;
+constexpr int kNativeSizeFeedbackDisplayTooSmall = 2;
+constexpr int kNativeSizeFeedbackWouldUpscale = 3;
+constexpr int kNativeSizeFeedbackBelowMinimum = 4;
+constexpr int kNativeSizeFeedbackDisplayUnavailable = 5;
+constexpr int kNativeSizeFeedbackApplyFailed = 6;
+constexpr int kNativeSizeFeedbackPannable = 7;
+}  // namespace
+
+void GuiApplication::SetNativeVideoSize(StreamView& view, bool enabled) {
+  auto& stream = view.window;
+  if (!enabled) {
+    if (view.native_pixel_size || view.native_size_pending_restore) {
+      LeaveNativeVideoSize(view, true);
+    } else {
+      stream->set_native_video_size_index(0);
+      view.native_size_entered_fullscreen = false;
+      view.native_size_restore_fullscreen = false;
+      view.native_size_restore_maximized = false;
+      view.native_size_layout_applied = false;
+      view.native_size_pending_restore = false;
+    }
+    SetNativeSizeFeedback(view, kNativeSizeFeedbackNone);
+    stream->window().request_redraw();
+    return;
+  }
+
+  if (!view.native_pixel_size) {
+    // Capture the pre-mode state before touching it. normal_size is the last
+    // non-fullscreen, non-maximized client size.
+    view.ObserveWindowState();
+    view.native_size_restore_fullscreen = view.Fullscreen();
+    view.native_size_restore_maximized =
+        !view.native_size_restore_fullscreen && stream->window().is_maximized();
+    view.native_pixel_size = true;
+    view.native_size_entered_fullscreen = false;
+    view.native_size_layout_applied = false;
+    view.native_size_pending_restore = false;
+    view.native_size_settle_ticks = 0;
+    view.native_size_mismatch_since = {};
+    view.native_size_next_reapply = {};
+    view.native_size_source_width = 0;
+    view.native_size_source_height = 0;
+    view.native_size_expected_width = 0;
+    view.native_size_expected_height = 0;
+    view.native_pan_offset_x = 0;
+    view.native_pan_offset_y = 0;
+    view.native_viewport = {};
+    stream->set_native_video_size_index(1);
+    SetNativeSizeFeedback(view, kNativeSizeFeedbackNone);
+  }
+  SyncNativeVideoSize(view);
+}
+
+void GuiApplication::SetNativeSizeFeedback(StreamView& view, int code) {
+  if (view.native_size_feedback_code == code) return;
+  view.native_size_feedback_code = code;
+  view.window->set_native_size_feedback_code(code);
+}
+
+void GuiApplication::LeaveNativeVideoSize(StreamView& view, bool restore_layout) {
+  struct RestoreGuard {
+    bool& active;
+    explicit RestoreGuard(bool& value) : active(value) { active = true; }
+    ~RestoreGuard() { active = false; }
+  } restore_guard(view.native_size_restoring);
+  auto& stream = view.window;
+  auto& window = stream->window();
+  view.native_pixel_size = false;
+  view.native_size_source_width = 0;
+  view.native_size_source_height = 0;
+  view.native_size_expected_width = 0;
+  view.native_size_expected_height = 0;
+  view.native_pan_offset_x = 0;
+  view.native_pan_offset_y = 0;
+  view.native_viewport = {};
+  view.native_size_settle_ticks = 0;
+  view.native_size_mismatch_since = {};
+  view.native_size_next_reapply = {};
+  stream->set_native_video_size_index(0);
+  stream->set_native_crop_active(false);
+#if defined(__APPLE__)
+  if (restore_layout && view.native_size_layout_applied &&
+      IsStreamWindowFullscreenTransitioning(window.appkit_view())) {
+    view.native_size_pending_restore = true;
+    view.native_size_settle_ticks = 2;
+    return;
+  }
+#endif
+
+  if (!restore_layout || !view.native_size_layout_applied) {
+    view.native_size_entered_fullscreen = false;
+    view.native_size_restore_fullscreen = false;
+    view.native_size_restore_maximized = false;
+    view.native_size_layout_applied = false;
+    view.native_size_pending_restore = false;
+    return;
+  }
+
+  if (view.native_size_entered_fullscreen && view.Fullscreen()) {
+    // Finish the size restoration after the fullscreen transition settles.
+    stream->invoke_toggle_fullscreen();
+    view.native_size_entered_fullscreen = false;
+    view.native_size_pending_restore = true;
+    view.native_size_settle_ticks = 2;
+    return;
+  }
+  if (view.Fullscreen()) {
+    // The user owns this fullscreen state. Do not resize underneath it.
+    view.native_size_entered_fullscreen = false;
+    view.native_size_restore_fullscreen = false;
+    view.native_size_restore_maximized = false;
+    view.native_size_layout_applied = false;
+    view.native_size_pending_restore = false;
+    return;
+  }
+
+  if (window.is_maximized()) window.set_maximized(false);
+  window.set_size(slint::LogicalSize({static_cast<float>(view.normal_size.width),
+                                      static_cast<float>(view.normal_size.height)}));
+  if (view.native_size_restore_maximized) window.set_maximized(true);
+  if (view.native_size_restore_fullscreen) stream->invoke_toggle_fullscreen();
+  view.native_size_entered_fullscreen = false;
+  view.native_size_restore_fullscreen = false;
+  view.native_size_restore_maximized = false;
+  view.native_size_layout_applied = false;
+  view.native_size_pending_restore = false;
+  window.request_redraw();
+}
+
+void GuiApplication::RestorePendingNativeWindow(StreamView& view) {
+  if (!view.native_size_pending_restore) return;
+  struct RestoreGuard {
+    bool& active;
+    explicit RestoreGuard(bool& value) : active(value) { active = true; }
+    ~RestoreGuard() { active = false; }
+  } restore_guard(view.native_size_restoring);
+  if (view.native_size_settle_ticks > 0) {
+    --view.native_size_settle_ticks;
+    return;
+  }
+  auto& stream = view.window;
+  auto& window = stream->window();
+#if defined(__APPLE__)
+  if (IsStreamWindowFullscreenTransitioning(window.appkit_view())) {
+    view.native_size_settle_ticks = 2;
+    return;
+  }
+#endif
+  if (view.Fullscreen()) {
+    stream->invoke_toggle_fullscreen();
+    view.native_size_settle_ticks = 2;
+    return;
+  }
+  if (window.is_maximized()) window.set_maximized(false);
+  window.set_size(slint::LogicalSize({static_cast<float>(view.normal_size.width),
+                                      static_cast<float>(view.normal_size.height)}));
+  if (view.native_size_restore_maximized) window.set_maximized(true);
+  if (view.native_size_restore_fullscreen) stream->invoke_toggle_fullscreen();
+  view.native_size_entered_fullscreen = false;
+  view.native_size_restore_fullscreen = false;
+  view.native_size_restore_maximized = false;
+  view.native_size_layout_applied = false;
+  view.native_size_pending_restore = false;
+  window.request_redraw();
+}
+
+void GuiApplication::SyncNativeVideoSize(StreamView& view) {
+  auto& stream = view.window;
+  auto& window = stream->window();
+  if (view.native_size_restoring) return;
+  if (!view.native_pixel_size) {
+    RestorePendingNativeWindow(view);
+    return;
+  }
+  if (!view.Visible()) return;
+  if (view.native_size_settle_ticks > 0) {
+    --view.native_size_settle_ticks;
+    return;
+  }
+#if defined(__APPLE__)
+  if (IsStreamWindowFullscreenTransitioning(window.appkit_view())) return;
+#endif
+
+  int source_width = 0;
+  int source_height = 0;
+  {
+    std::lock_guard lock(view.session->video_frame_mutex_);
+    source_width = view.session->video_width_;
+    source_height = view.session->video_height_;
+  }
+  if (source_width <= 0 || source_height <= 0) {
+    view.native_size_expected_width = 0;
+    view.native_size_expected_height = 0;
+    view.native_size_source_width = 0;
+    view.native_size_source_height = 0;
+    view.native_viewport = {};
+    SetNativeSizeFeedback(view, kNativeSizeFeedbackWaitingFrame);
+    return;
+  }
+
+  const auto display = DisplayForSlintWindow(window);
+  SDL_Rect usable{};
+  SDL_Rect full{};
+  const bool has_usable =
+      display != 0 && SDL_GetDisplayUsableBounds(display, &usable);
+  const bool has_full = display != 0 && SDL_GetDisplayBounds(display, &full);
+
+  // Slint and SDL use physical pixels on Windows/Linux. SDL display bounds are
+  // screen points on macOS while the window and video are in physical pixels.
+  float bounds_scale = 1.0f;
+#if defined(__APPLE__)
+  bounds_scale = std::max(window.scale_factor(), 0.01f);
+#endif
+  const auto to_physical = [bounds_scale](int value) {
+    return static_cast<int>(std::lround(value * bounds_scale));
+  };
+  const float scale = std::max(window.scale_factor(), 0.01f);
+  const int minimum_width = std::max(
+      1, static_cast<int>(std::lround(stream->get_minimum_client_width() * scale)));
+  const int minimum_height = std::max(
+      1, static_cast<int>(std::lround(stream->get_minimum_client_height() * scale)));
+
+  const auto decision = video_presentation::DecideNativeWindowSize(
+      source_width, source_height, stream->get_windowed_video_area_top(), scale,
+      has_usable ? to_physical(usable.w) : 0,
+      has_usable ? to_physical(usable.h) : 0,
+      has_full ? to_physical(full.w) : 0,
+      has_full ? to_physical(full.h) : 0, minimum_width, minimum_height);
+
+  if (decision.action == video_presentation::NativeSizeAction::kReject) {
+    int feedback = kNativeSizeFeedbackWouldUpscale;
+    switch (decision.reject) {
+      case video_presentation::NativeSizeReject::kNoFrame:
+        feedback = kNativeSizeFeedbackWaitingFrame;
+        break;
+      case video_presentation::NativeSizeReject::kDisplayUnavailable:
+        feedback = kNativeSizeFeedbackDisplayUnavailable;
+        break;
+      case video_presentation::NativeSizeReject::kDisplayTooSmall:
+        feedback = kNativeSizeFeedbackDisplayTooSmall;
+        break;
+      case video_presentation::NativeSizeReject::kBelowMinimumWindow:
+        feedback = kNativeSizeFeedbackBelowMinimum;
+        break;
+      case video_presentation::NativeSizeReject::kWouldUpscale:
+      case video_presentation::NativeSizeReject::kNone:
+        feedback = kNativeSizeFeedbackWouldUpscale;
+        break;
+    }
+    LeaveNativeVideoSize(view, true);
+    SetNativeSizeFeedback(view, feedback);
+    return;
+  }
+  if (!decision.exact) {
+    // Defensive: the decision helper must never return a non-exact request.
+    LeaveNativeVideoSize(view, true);
+    SetNativeSizeFeedback(view, kNativeSizeFeedbackWouldUpscale);
+    return;
+  }
+
+  if (decision.pannable) {
+#if defined(__APPLE__)
+    // The Metal presenter has no source-crop contract yet. Keep the previous
+    // rejection instead of claiming native pixels while it scales the image.
+    LeaveNativeVideoSize(view, true);
+    SetNativeSizeFeedback(view, kNativeSizeFeedbackDisplayTooSmall);
+    return;
+#else
+    view.native_size_source_width = source_width;
+    view.native_size_source_height = source_height;
+    view.native_size_expected_width = 0;
+    view.native_size_expected_height = 0;
+    view.native_size_mismatch_since = {};
+    view.native_size_next_reapply = {};
+    if (view.native_size_layout_applied || view.Fullscreen() || window.is_maximized()) {
+      view.native_size_layout_applied = true;
+      SetNativeSizeFeedback(view, kNativeSizeFeedbackPannable);
+      return;
+    }
+    window.set_size(slint::PhysicalSize(
+        {static_cast<uint32_t>(decision.client_width),
+         static_cast<uint32_t>(decision.client_height)}));
+    view.native_size_layout_applied = true;
+    view.native_size_settle_ticks = 1;
+    SetNativeSizeFeedback(view, kNativeSizeFeedbackPannable);
+    window.request_redraw();
+    return;
+#endif
+  }
+
+  if (decision.action == video_presentation::NativeSizeAction::kFullscreen) {
+    if (!view.Fullscreen()) {
+      stream->invoke_toggle_fullscreen();
+      view.native_size_entered_fullscreen = true;
+      view.native_size_layout_applied = true;
+      view.native_size_settle_ticks = 2;
+      return;
+    }
+    view.native_size_source_width = source_width;
+    view.native_size_source_height = source_height;
+    view.native_size_expected_width = 0;
+    view.native_size_expected_height = 0;
+    view.native_size_mismatch_since = {};
+    view.native_size_next_reapply = {};
+    SetNativeSizeFeedback(view, kNativeSizeFeedbackNone);
+    return;
+  }
+
+  // Windowed exact size.
+  if (view.Fullscreen()) {
+    stream->invoke_toggle_fullscreen();
+    view.native_size_entered_fullscreen = false;
+    view.native_size_layout_applied = true;
+    view.native_size_settle_ticks = 2;
+    return;
+  }
+  if (window.is_maximized()) {
+    window.set_maximized(false);
+    view.native_size_layout_applied = true;
+    view.native_size_settle_ticks = 2;
+    return;
+  }
+
+  const auto actual = window.size();
+  const bool same_source = view.native_size_source_width == source_width &&
+                           view.native_size_source_height == source_height &&
+                           view.native_size_expected_width == decision.client_width &&
+                           view.native_size_expected_height == decision.client_height;
+  if (same_source && actual.width ==
+                         static_cast<uint32_t>(decision.client_width) &&
+      actual.height == static_cast<uint32_t>(decision.client_height)) {
+    view.native_size_mismatch_since = {};
+    view.native_size_next_reapply = {};
+    SetNativeSizeFeedback(view, kNativeSizeFeedbackNone);
+    return;
+  }
+
+  // A user resize or a window-manager clamp is corrected on the next ticks.
+  // Stop claiming 1:1 if the requested physical client size cannot be applied.
+  const auto now = std::chrono::steady_clock::now();
+  if (same_source) {
+    if (view.native_size_mismatch_since ==
+        std::chrono::steady_clock::time_point{}) {
+      view.native_size_mismatch_since = now;
+    } else if (now - view.native_size_mismatch_since > 1500ms) {
+      LeaveNativeVideoSize(view, true);
+      SetNativeSizeFeedback(view, kNativeSizeFeedbackApplyFailed);
+      return;
+    }
+    if (now < view.native_size_next_reapply) return;
+    view.native_size_next_reapply = now + 100ms;
+  } else {
+    view.native_size_mismatch_since = {};
+    view.native_size_next_reapply = {};
+  }
+
+  window.set_size(slint::PhysicalSize(
+      {static_cast<uint32_t>(decision.client_width),
+       static_cast<uint32_t>(decision.client_height)}));
+  view.native_size_layout_applied = true;
+  view.native_size_source_width = source_width;
+  view.native_size_source_height = source_height;
+  view.native_size_expected_width = decision.client_width;
+  view.native_size_expected_height = decision.client_height;
+  view.native_size_settle_ticks = 1;
+  SetNativeSizeFeedback(view, kNativeSizeFeedbackNone);
+  window.request_redraw();
+}
+
+void GuiApplication::SyncNativeVideoGeometry(
+    StreamView& view, int source_width, int source_height) {
+  auto& stream = view.window;
+  const auto& window = stream->window();
+  const float scale = std::max(window.scale_factor(), 0.01f);
+  const auto size = window.size();
+  const int top = std::max(0, static_cast<int>(std::lround(
+      stream->get_video_area_top() * scale)));
+  const int content_width = std::max(1, static_cast<int>(size.width));
+  const int content_height = std::max(1, static_cast<int>(size.height) - top);
+  view.native_viewport = view.native_pixel_size
+      ? video_presentation::NativeViewportFor(
+          source_width, source_height, content_width, content_height, top,
+          view.native_pan_offset_x, view.native_pan_offset_y)
+      : video_presentation::NativeViewport{};
+  const bool cropped = view.native_pixel_size && view.native_viewport.cropped;
+  stream->set_native_crop_active(cropped);
+  stream->set_native_crop_x(view.native_viewport.source_x);
+  stream->set_native_crop_y(view.native_viewport.source_y);
+  stream->set_native_crop_width(view.native_viewport.crop_width);
+  stream->set_native_crop_height(view.native_viewport.crop_height);
+}
+
+void GuiApplication::SetNativeVideoPanOrigin(
+    StreamView& view, int source_x, int source_y) {
+  if (!view.native_pixel_size) return;
+  int source_width = 0;
+  int source_height = 0;
+  {
+    std::lock_guard lock(view.session->video_frame_mutex_);
+    source_width = view.session->video_width_;
+    source_height = view.session->video_height_;
+  }
+  if (source_width <= 0 || source_height <= 0) return;
+  const auto& window = view.window->window();
+  const float scale = std::max(window.scale_factor(), 0.01f);
+  const auto size = window.size();
+  const int top = std::max(0, static_cast<int>(std::lround(
+      view.window->get_video_area_top() * scale)));
+  const auto current = video_presentation::NativeViewportFor(
+      source_width, source_height, std::max(1, static_cast<int>(size.width)),
+      std::max(1, static_cast<int>(size.height) - top), top,
+      view.native_pan_offset_x, view.native_pan_offset_y);
+  if (current.crop_width <= 0 || current.crop_height <= 0) return;
+  const int max_x = source_width - current.crop_width;
+  const int max_y = source_height - current.crop_height;
+  const int clamped_x = std::clamp(source_x, 0, max_x);
+  const int clamped_y = std::clamp(source_y, 0, max_y);
+  view.native_pan_offset_x = clamped_x - max_x / 2;
+  view.native_pan_offset_y = clamped_y - max_y / 2;
+  SyncNativeVideoGeometry(view, source_width, source_height);
+  view.window->window().request_redraw();
+}
+
+void GuiApplication::PanNativeVideo(
+    StreamView& view, float delta_x, float delta_y) {
+  if (!view.native_pixel_size || !view.native_viewport.cropped) return;
+  const float scale = std::max(view.window->window().scale_factor(), 0.01f);
+  SetNativeVideoPanOrigin(
+      view,
+      view.native_viewport.source_x - static_cast<int>(std::lround(delta_x * scale)),
+      view.native_viewport.source_y - static_cast<int>(std::lround(delta_y * scale)));
+}
+
+std::string GuiApplication::VideoPresentationStats(
+    const StreamView& view, int source_width, int source_height) const {
+  if (source_width <= 0 || source_height <= 0) return {};
+  const auto& stream = view.window;
+  const auto size = stream->window().size();
+  const float scale = std::max(stream->window().scale_factor(), 0.01f);
+  const int content_width = std::max(1, static_cast<int>(size.width));
+  const int content_height = std::max(
+      1, static_cast<int>(size.height) -
+             static_cast<int>(std::lround(stream->get_video_area_top() * scale)));
+  const auto display = view.native_pixel_size && view.native_viewport.width > 0
+      ? video_presentation::Size{view.native_viewport.width,
+                                 view.native_viewport.height}
+      : video_presentation::Fit(source_width, source_height,
+                                content_width, content_height);
+  if (!display.width || !display.height) {
+    return FormatResolution(source_width, source_height);
+  }
+  video_presentation::PresentationStats stats;
+  stats.source_width = source_width;
+  stats.source_height = source_height;
+  stats.display_width = display.width;
+  stats.display_height = display.height;
+  stats.native_pixels = view.native_pixel_size;
+  stats.cropped = view.native_viewport.cropped;
+  stats.color = view.native_color_mode;
+  stats.policy = view.native_policy;
+  stats.zh_labels =
+      (localization_language_index_ == 0 || localization_language_index_ == 3);
+  return video_presentation::FormatPresentationStats(stats);
+}
+
 void GuiApplication::SyncStreamVideoFrame(
     StreamView& view, std::optional<double> timer_lateness_ms) {
   const auto& props = view.session;
@@ -6263,10 +7329,11 @@ void GuiApplication::SyncStreamVideoFrame(
     frame.timing = props->video_frame_timing_;
   }
 
+  SyncNativeVideoGeometry(view, frame.width, frame.height);
   const auto result = view.presenter.Present(frame);
   if (result.width > 0 && result.height > 0) {
-    view.window
-        ->set_stats_resolution(UiText(FormatResolution(result.width, result.height)));
+    view.window->set_stats_resolution(UiText(
+        VideoPresentationStats(view, result.width, result.height)));
   }
   props->frame_count_ += result.new_frames;
 }
@@ -7929,9 +8996,19 @@ std::optional<VideoPoint> GuiApplication::MapRemotePointer(
     bounds = view->VideoFrame();
   }
   if (!bounds) return std::nullopt;
-  if (!apply_sensitivity) return bounds->Normalize({x, y});
+  const auto map_point = [&](VideoPoint point) -> std::optional<VideoPoint> {
+    if (!gallery && view->native_pixel_size && view->native_viewport.cropped) {
+      std::lock_guard lock(session.video_frame_mutex_);
+      return MapNativeVideoPoint(
+          point.x, point.y, width, height, session.video_width_, session.video_height_,
+          view->native_pan_offset_x, view->native_pan_offset_y,
+          view->window->window().scale_factor());
+    }
+    return bounds->Normalize(point);
+  };
+  if (!apply_sensitivity) return map_point({x, y});
   if (!gallery && view->sensitivity_capture == StreamView::SensitivityCapture::Active)
-    return bounds->Normalize(view->sensitivity_motion.Position());
+    return map_point(view->sensitivity_motion.Position());
 
   const auto& cursor = gallery ? ui_->wall->global<ui::RemoteCursor>()
                                : view->window->global<ui::RemoteCursor>();
@@ -7954,7 +9031,7 @@ std::optional<VideoPoint> GuiApplication::MapRemotePointer(
     cursor.set_adjusted_y(y);
     cursor.set_adjusted_x(x);
   }
-  const auto point = bounds->Normalize({x, y});
+  const auto point = map_point({x, y});
   cursor.set_outside_video(!point);
   // The stream takes over local hover after this callback. Do not send the
   // covered move, press or scroll to the peer.
@@ -8068,6 +9145,7 @@ void GuiApplication::SendPointerInput(int button, int kind, float x, float y,
   ui_->pointer_x = point->x;
   ui_->pointer_y = point->y;
   SendRemoteInput(action);
+  NoteRemoteInputDispatched(props->remote_id_);
 }
 
 void GuiApplication::SendScrollInput(float delta_x, float delta_y, float x,
@@ -8093,6 +9171,7 @@ void GuiApplication::SendScrollInput(float delta_x, float delta_y, float x,
   ui_->pointer_y = point->y;
   SyncPointerShift(shift);
   SendRemoteInput(action, delta, precise);
+  NoteRemoteInputDispatched(props->remote_id_);
 }
 
 void GuiApplication::SendKeyInput(const std::string& text, bool pressed,
@@ -8116,6 +9195,7 @@ void GuiApplication::SendKeyInput(const std::string& text, bool pressed,
 
   const int virtual_key = SlintKeyToWindowsVk(text);
   keyboard_.SendWindowKey(virtual_key, pressed, shift, text == "\x13");
+  NoteRemoteInputDispatched(props->remote_id_);
 }
 
 void GuiApplication::OpenFileDialog(const std::string& title,

@@ -62,11 +62,11 @@ void ApplyTitlebarTheme(HWND window, const ui::StreamWindow& stream) {
     theme.set_highlight_text(ToColor(GetSysColor(COLOR_HIGHLIGHTTEXT)));
     return;
   }
-  // Clean modern desktop Light (#f6f8fb) and Dark (#131b2c) titlebar palette
-  // matching HageTheme.sidebar-bg across both the main workspace and remote stream windows.
-  const COLORREF active = dark ? RGB(19, 27, 44) : RGB(246, 248, 251);
-  const COLORREF inactive = dark ? RGB(15, 22, 38) : RGB(239, 243, 248);
-  const COLORREF active_text = dark ? RGB(248, 250, 252) : RGB(17, 24, 39);
+  // UU/Chrome-aligned silver-gray Light (#d7dce0) and deep slate Dark (#1a2130)
+  // stream titlebar palette so the pure white active display tab pops cleanly.
+  const COLORREF active = dark ? RGB(26, 33, 48) : RGB(215, 220, 224);
+  const COLORREF inactive = dark ? RGB(19, 25, 38) : RGB(227, 231, 235);
+  const COLORREF active_text = dark ? RGB(241, 245, 249) : RGB(38, 38, 38);
   const COLORREF muted_text = dark ? RGB(148, 163, 184) : RGB(107, 114, 128);
   const COLORREF highlight = dark ? RGB(59, 130, 246) : RGB(37, 99, 235);
   theme.set_active_background(ToColor(active));
@@ -86,7 +86,7 @@ void ApplyCaptionColor(HWND window, const ui::StreamWindow& stream, bool active)
   (void)hr;
 #ifdef DWMWA_BORDER_COLOR
   if (!theme.get_high_contrast()) {
-    const COLORREF border = theme.get_dark_mode() ? RGB(30, 41, 59) : RGB(230, 235, 242);
+    const COLORREF border = theme.get_dark_mode() ? RGB(30, 41, 59) : RGB(205, 211, 217);
     DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border, sizeof(border));
   }
 #endif

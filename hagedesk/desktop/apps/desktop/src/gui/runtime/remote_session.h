@@ -221,6 +221,7 @@ struct RemoteSession {
   uint64_t last_initial_frame_refresh_ms_ = 0;
   int initial_frame_refresh_attempts_ = 0;
   bool force_h264_fallback_ = false;
+  bool session_force_relay_ = false;
   uint64_t last_stall_refresh_ms_ = 0;
   int stall_refresh_attempts_ = 0;
   int stall_reconnect_attempts_ = 0;
@@ -257,13 +258,21 @@ struct RemoteSession {
   std::mutex video_settings_mutex_;
   ConfirmedVideoFrameRate confirmed_frame_rate_;
   // Requested and confirmed settings for this remote session only.
-  VideoSettings video_settings_{2, 60, 2, 0, false, false};
+  VideoSettings video_settings_{2, 60, 2, 0, false, false, 0, 0, 0, 0};
   bool video_settings_supported_ = false;
   bool color_444_supported_ = false;
-  VideoSettings applied_video_settings_{2, 60, 2, 0, false, false};
+  VideoSettings applied_video_settings_{2, 60, 2, 0, false, false, 0, 0, 0, 0};
   bool video_settings_pending_ = false;
   bool video_settings_failed_ = false;
   uint64_t video_settings_request_tick_ = 0;
+  int video_settings_fallback_reason_ = 0;  // VideoSettingsFallbackReason
+  int video_settings_change_cause_ = 0;     // VideoSettingsChangeCause
+  bool video_settings_first_frame_confirmed_ = false;
+  int observed_video_width_ = 0;
+  int observed_video_height_ = 0;
+  int observed_video_color_mode_ = 0;  // 0: unknown, 1: 4:2:0, 2: 4:4:4
+  int baseline_display_width_ = 0;
+  int baseline_display_height_ = 0;
   std::mutex privacy_status_mutex_;
   PrivacyStatus privacy_status_{};
   bool privacy_status_received_ = false;

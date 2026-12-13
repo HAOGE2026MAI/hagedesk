@@ -595,9 +595,17 @@ void PeerEventHandler::OnReceiveDataBuffer(
       if (remote_action.vs.request_id != props->video_settings_.request_id) return;
       props->video_settings_pending_ = false;
       props->video_settings_failed_ = !remote_action.vs.accepted;
+      props->video_settings_fallback_reason_ = remote_action.vs.fallback_reason;
+      if (remote_action.vs.change_cause != 0) {
+        props->video_settings_change_cause_ = remote_action.vs.change_cause;
+      }
+      props->video_settings_first_frame_confirmed_ = false;
       if (remote_action.vs.accepted) {
         props->video_settings_ = remote_action.vs;
         props->applied_video_settings_ = remote_action.vs;
+        if (remote_action.vs.fallback_reason == 0) {
+          props->video_settings_fallback_reason_ = 0;
+        }
       } else {
         const auto request_id = props->video_settings_.request_id;
         props->video_settings_ = props->applied_video_settings_;
@@ -614,12 +622,22 @@ void PeerEventHandler::OnReceiveDataBuffer(
         !runtime->IsAuthorizedController(remote_id))
       return;
     const auto& settings = remote_action.vs;
-    const bool base_accepted =
-        (settings.frame_rate <= 60 || ScreenCapturer::kSupportsHighFrameRate) &&
-        MiniRtcUpdateVideoSettings(
-            bound_peer, wire_id.data(), wire_id.size(),
-            static_cast<MiniRtcVideoQuality>(settings.quality), settings.frame_rate,
-            static_cast<MiniRtcVideoDegradationPreference>(settings.preference)) == 0;
+    int fallback_reason = static_cast<int>(VideoSettingsFallbackReason::kNone);
+    bool base_accepted = false;
+    if (settings.frame_rate > 60 && !ScreenCapturer::kSupportsHighFrameRate) {
+      fallback_reason =
+          static_cast<int>(VideoSettingsFallbackReason::kHighFrameRateUnsupported);
+    } else if (MiniRtcUpdateVideoSettings(
+                   bound_peer, wire_id.data(), wire_id.size(),
+                   static_cast<MiniRtcVideoQuality>(settings.quality),
+                   settings.frame_rate,
+                   static_cast<MiniRtcVideoDegradationPreference>(
+                       settings.preference)) == 0) {
+      base_accepted = true;
+    } else {
+      fallback_reason =
+          static_cast<int>(VideoSettingsFallbackReason::kEncoderReconfigFailed);
+    }
     bool actual_color_444 = false;
     bool color_444_ok = true;
     if (base_accepted) {
@@ -643,6 +661,10 @@ void PeerEventHandler::OnReceiveDataBuffer(
         } else if (settings.color_444) {
           color_444_ok = false;
           actual_color_444 = false;
+          fallback_reason = static_cast<int>(
+              MiniRtcSupportsHevc444Encode()
+                  ? VideoSettingsFallbackReason::kCodecNotHevc
+                  : VideoSettingsFallbackReason::kColor444Unsupported);
           std::unique_lock lock(runtime->connection_status_mutex_);
           runtime->color_444_controllers_.erase(remote_id);
           runtime->devices_.SetPreferBgraNative(
@@ -652,11 +674,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
     }
     remote_action.vs.color_444 = actual_color_444;
     remote_action.vs.accepted = base_accepted && color_444_ok;
+    remote_action.vs.fallback_reason = fallback_reason;
     LOG_INFO(
         "Video settings: source={} request={} quality={} fps={} preference={} "
-        "color_444={} accepted={}",
+        "color_444={} accepted={} cause={} fallback_reason={}",
         source_id, settings.request_id, settings.quality, settings.frame_rate,
-        settings.preference, remote_action.vs.color_444, remote_action.vs.accepted);
+        settings.preference, remote_action.vs.color_444, remote_action.vs.accepted,
+        remote_action.vs.change_cause, remote_action.vs.fallback_reason);
     remote_action.type = ControlType::video_settings_status;
     const auto message = remote_action.to_json();
     PeerSendReliableDataFrameToPeer(bound_peer, message.data(), message.size(),
@@ -792,6 +816,14 @@ void PeerEventHandler::OnReceiveDataBuffer(
     auto props = runtime->FindRemoteSession(remote_id);
     if (props && remote_action.d >= 0) {
       props->selected_display_.store(remote_action.d);
+      {
+        std::lock_guard lock(props->video_settings_mutex_);
+        props->video_settings_change_cause_ =
+            static_cast<int>(VideoSettingsChangeCause::kDisplaySwitch);
+        props->video_settings_first_frame_confirmed_ = false;
+        props->baseline_display_width_ = 0;
+        props->baseline_display_height_ = 0;
+      }
       LOG_DEBUG("Host confirmed display switch to {} for {}",
                 remote_action.d + 1, remote_id);
     }

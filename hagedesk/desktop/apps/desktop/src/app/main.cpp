@@ -9,9 +9,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #ifdef _WIN32
@@ -101,6 +103,32 @@ void PrintServiceCliUsage() {
 
 std::filesystem::path GetSiblingServiceExecutablePath() {
   return crossdesk::platform::SiblingExecutablePath(L"hagedesk_service.exe");
+}
+
+std::string IsolatedTestInstance(int argc, char* argv[]) {
+#if CROSSDESK_PORTABLE
+  constexpr std::string_view prefix = "--isolated-test=";
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view argument(argv[i]);
+    if (argument.compare(0, prefix.size(), prefix) != 0) continue;
+    const std::string token(argument.substr(prefix.size()));
+    if (token.size() < 8 || token.size() > 64 ||
+        token.find_first_not_of(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") !=
+            std::string::npos) {
+      return {};
+    }
+    std::ifstream arm(
+        crossdesk::platform::SiblingExecutablePath(L"isolated-test.arm"),
+        std::ios::binary);
+    std::string expected;
+    if (!std::getline(arm, expected)) return {};
+    if (!expected.empty() && expected.back() == '\r') expected.pop_back();
+    if (expected != token) return {};
+    return "HageDeskTest-" + token;
+  }
+#endif
+  return {};
 }
 
 bool IsServiceCliCommand(const char* arg) {
@@ -287,7 +315,8 @@ static int ExitForExistingInstance(
   return result == crossdesk::platform::InstanceResult::kAlreadyRunning ? 0 : 1;
 }
 
-static int RunApplication(int argc, char* argv[], bool login_launch) {
+static int RunApplication(int argc, char* argv[], bool login_launch,
+                          bool isolated_test = false) {
   // The instance guards are held before any configuration or logger is opened.
   auto path_manager = std::make_unique<crossdesk::PathManager>("CrossDesk");
   crossdesk::InitLogger(path_manager->GetLogPath().string());
@@ -300,6 +329,10 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   crossdesk::get_logger()->info(
       "CrossDesk executable: {}",
       std::filesystem::path(crossdesk::platform::CurrentExecutablePath()).u8string());
+  if (isolated_test) {
+    crossdesk::get_logger()->info(
+        "Isolated test instance: managed service and daemon startup disabled");
+  }
 #endif
 
   if (HasArgument(argc, argv, "--child")) {
@@ -309,13 +342,13 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   }
 
 #ifdef _WIN32
-  TryStartManagedWindowsService();
+  if (!isolated_test) TryStartManagedWindowsService();
 #endif
 
   // Keep the startup configuration: loading it also repairs invalid settings.
   auto config = std::make_unique<crossdesk::ConfigCenter>(
       (path_manager->GetCachePath() / "config.ini").string());
-  bool enable_daemon = config->IsEnableDaemon();
+  bool enable_daemon = !isolated_test && config->IsEnableDaemon();
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (!config->MigrateAutostart()) {
     crossdesk::get_logger()->warn(
@@ -515,18 +548,32 @@ int main(int argc, char* argv[]) {
   }
 #endif
   using crossdesk::platform::InstanceRole;
-  crossdesk::platform::SingleInstanceGuard launcher_instance;
-  crossdesk::platform::SingleInstanceGuard client_instance;
+#ifdef _WIN32
+  const std::string isolated_instance = IsolatedTestInstance(argc, argv);
+#else
+  const std::string isolated_instance;
+#endif
+  const std::string instance_name =
+      isolated_instance.empty() ? "HageDesk" : isolated_instance;
+#ifdef _WIN32
+  if (!isolated_instance.empty()) {
+    _putenv_s("HAGEDESK_ISOLATED_TEST", isolated_instance.c_str());
+  }
+#endif
+  crossdesk::platform::SingleInstanceGuard launcher_instance(instance_name);
+  crossdesk::platform::SingleInstanceGuard client_instance(instance_name);
   const bool login_launch = HasArgument(argc, argv, "--autostart");
   const bool child = HasArgument(argc, argv, "--child");
+  const bool isolated_test = !isolated_instance.empty();
   if (!child) {
     const auto result = AcquireInstance(launcher_instance, InstanceRole::kLauncher);
     if (result != InstanceResult::kAcquired)
-      return ExitForExistingInstance(result, !login_launch);
+      return ExitForExistingInstance(result, !login_launch && !isolated_test);
   }
   const auto result = AcquireInstance(client_instance, InstanceRole::kClient);
   if (result != InstanceResult::kAcquired)
-    return ExitForExistingInstance(result, !child && !login_launch);
+    return ExitForExistingInstance(result,
+                                   !child && !login_launch && !isolated_test);
 
 #ifdef __linux__
   const int exit_code = crossdesk::RunWithLinuxDisplay(
@@ -543,6 +590,6 @@ int main(int argc, char* argv[]) {
   }
   return exit_code;
 #else
-  return RunApplication(argc, argv, login_launch);
+  return RunApplication(argc, argv, login_launch, isolated_test);
 #endif
 }

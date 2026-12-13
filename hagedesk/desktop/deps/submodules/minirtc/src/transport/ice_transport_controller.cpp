@@ -1,4 +1,5 @@
 #include "ice_transport_controller.h"
+#include "timeline_trace.h"
 #include "video_frame_rate.h"
 
 #include <algorithm>
@@ -381,6 +382,29 @@ void IceTransportController::Create(bool offer_peer, std::string remote_user_id,
                     sender_it->second->video_send_diagnostics.OnPacketSent(
                         packet->capture_time().us(), self->clock_->CurrentTimeMs(),
                         packet->is_first_packet_of_frame(), packet->Marker());
+                    const uint32_t key_flag = packet->is_key_frame() ? 1u : 0u;
+                    if (packet->is_key_frame() &&
+                        packet->is_first_packet_of_frame()) {
+                      minirtc::timeline_trace::Emit(
+                          kMiniRtcTimelineHostPacketFirst, 0, packet->Ssrc(),
+                          packet->Timestamp(), packet->SequenceNumber(),
+                          static_cast<uint32_t>(send_size), 0, 0, key_flag,
+                          self->last_active_stream_);
+                    }
+                    if (packet->is_key_frame() && packet->Marker()) {
+                      minirtc::timeline_trace::Emit(
+                          kMiniRtcTimelineHostPacketLast, 0, packet->Ssrc(),
+                          packet->Timestamp(), packet->SequenceNumber(),
+                          static_cast<uint32_t>(send_size), 0, 0, key_flag,
+                          self->last_active_stream_);
+                    }
+                    if ((packet->SequenceNumber() & 0x0F) == 0) {
+                      minirtc::timeline_trace::Emit(
+                          kMiniRtcTimelineHostRtpSample, 0, packet->Ssrc(),
+                          packet->Timestamp(), packet->SequenceNumber(),
+                          static_cast<uint32_t>(send_size), 0, 0, key_flag,
+                          self->last_active_stream_);
+                    }
                   }
                   sender_it->second->transceiver->OnSentRtpPacket(
                       std::move(packet));
@@ -885,17 +909,28 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
   // pending key-frame requests intact for the first frame after readiness.
   if (!media_transport_ready_.load()) {
     context->video_send_diagnostics.EndAdmissionRun();
+    minirtc::timeline_trace::Emit(
+        kMiniRtcTimelineHostAdmission, 1, context->ssrc.value_or(0), 0, 0, 0,
+        0, 0, 0, channel_name);
     return 0;
   }
 
   if (task_queue_encode_) {
     if (!video_frame_cadences_[channel_name].Accept(
-            clock_->CurrentTimeUs(), media_config_.max_frame_rate))
+            clock_->CurrentTimeUs(), media_config_.max_frame_rate)) {
+      minirtc::timeline_trace::Emit(
+          kMiniRtcTimelineHostAdmission, 2, context->ssrc.value_or(0), 0, 0, 0,
+          0, 0, 0, channel_name);
       return 0;
+    }
     if (context->awaiting_budget_keyframe &&
         clock_->CurrentTimeMs() <
-            context->keyframe_retry_after_ms.load(std::memory_order_relaxed))
+            context->keyframe_retry_after_ms.load(std::memory_order_relaxed)) {
+      minirtc::timeline_trace::Emit(
+          kMiniRtcTimelineHostAdmission, 3, context->ssrc.value_or(0), 0, 0, 0,
+          0, 0, 0, channel_name);
       return 0;
+    }
     context->capture_input_frame_total.fetch_add(1,
                                                  std::memory_order_relaxed);
     {
@@ -918,6 +953,9 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
       if (context->video_rate_control.DropFrame(
               clock_->CurrentTimeUs(), media_config_.max_frame_rate,
               keyframe_pending)) {
+        minirtc::timeline_trace::Emit(
+            kMiniRtcTimelineHostAdmission, 4, context->ssrc.value_or(0), 0, 0, 0,
+            0, 0, keyframe_pending ? 1u : 0u, channel_name);
         return 0;
       }
     }
@@ -938,6 +976,10 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
         // the queue's expected delay and oldest packet exceed their limits.
         context->RecordPacerRejection(expected_queue_full,
                                       oldest_packet_expired);
+        minirtc::timeline_trace::Emit(
+            kMiniRtcTimelineHostAdmission, 5, context->ssrc.value_or(0), 0, 0, 0,
+            static_cast<int32_t>(expected_queue.ms()),
+            static_cast<int32_t>(oldest_wait.ms()), 0, channel_name);
         return 0;
       }
     }
@@ -947,6 +989,9 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
     if (context->encode_frame_queued) {
       context->encode_queue_dropped_frame_total.fetch_add(
           1, std::memory_order_relaxed);
+      minirtc::timeline_trace::Emit(
+          kMiniRtcTimelineHostAdmission, 6, context->ssrc.value_or(0), 0, 0, 0,
+          0, 0, 0, channel_name);
       return 0;
     }
 
@@ -1057,6 +1102,10 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
         }
       }
     }
+
+    minirtc::timeline_trace::Emit(
+        kMiniRtcTimelineHostAdmission, 0, context->ssrc.value_or(0), 0, 0, 0,
+        source_width, source_height, force_i_frame ? 1u : 0u, channel_name);
 
     std::weak_ptr<IceTransportController> weak_self = shared_from_this();
     std::weak_ptr<StreamContext> weak_context = context;
@@ -2266,6 +2315,8 @@ void IceTransportController::FullIntraRequest(uint32_t media_ssrc) {
   }
 
   if (media_ssrc != 0 && channel_name.empty()) {
+    minirtc::timeline_trace::Emit(kMiniRtcTimelineHostFirRecv, -1, media_ssrc,
+                                  0, 0, 0, 0, 0, 0, "");
     LOG_WARN("Ignoring FIR for unknown media SSRC {}", media_ssrc);
     return;
   }
@@ -2521,6 +2572,11 @@ int IceTransportController::OnVideoEncoded(
       context->discarded_keyframe_capture_us =
           std::max(context->discarded_keyframe_capture_us,
                    encoded_frame.CapturedTimestamp());
+      minirtc::timeline_trace::Emit(
+          kMiniRtcTimelineHostEncodeEnd, 1, context->ssrc.value_or(0), 0, 0,
+          static_cast<uint32_t>(encoded_frame.Size()),
+          encoded_frame.QualityStats().qp, static_cast<int32_t>(budget),
+          1u, channel_name);
       FullIntraRequest(channel_name);
       return 0;
     }
@@ -2533,6 +2589,13 @@ int IceTransportController::OnVideoEncoded(
     if (keyframe) {
       uint32_t rtp_timestamp = 0;
       const int result = enqueue(&rtp_timestamp);
+      minirtc::timeline_trace::Emit(
+          kMiniRtcTimelineHostEncodeEnd, result < 0 ? -1 : 0,
+          context->ssrc.value_or(0), rtp_timestamp, 0,
+          static_cast<uint32_t>(encoded_frame.Size()),
+          encoded_frame.QualityStats().qp,
+          static_cast<int32_t>(encoded_frame.EncodedWidth()), 1u,
+          channel_name);
       if (result < 0) {
         if (!context->awaiting_budget_keyframe) {
           context->awaiting_budget_keyframe_since_ms = now_ms;
@@ -2603,7 +2666,15 @@ int IceTransportController::OnVideoEncoded(
        encoded_frame.CapturedTimestamp() <= context->discarded_keyframe_capture_us)) {
     return 0;
   }
-  return enqueue(nullptr);
+  uint32_t rtp_timestamp = 0;
+  const int result = enqueue(&rtp_timestamp);
+  minirtc::timeline_trace::Emit(
+      kMiniRtcTimelineHostEncodeEnd, result < 0 ? -1 : 0,
+      context->ssrc.value_or(0), rtp_timestamp, 0,
+      static_cast<uint32_t>(encoded_frame.Size()),
+      encoded_frame.QualityStats().qp,
+      static_cast<int32_t>(encoded_frame.EncodedWidth()), 0u, channel_name);
+  return result;
 }
 
 int IceTransportController::SendAudio(const MiniRtcAudioFrame* audio_frame,
@@ -2749,6 +2820,11 @@ void IceTransportController::SetRelayPath(bool relay_path,
        upgraded_from_relay] {
         if (!controller_) return;
         cc_route_id_ = route_id;
+        minirtc::timeline_trace::Emit(
+            kMiniRtcTimelineRouteChange, relay_path ? 1 : 0,
+            static_cast<uint32_t>(route_id), 0,
+            static_cast<uint32_t>(normalized_host_direct ? 1 : 0), 0,
+            upgraded_from_relay ? 1 : 0, 0, relay_path ? 1u : 0u, "");
         ResetFecAdaptation(false);
         const auto now = webrtc_clock_->CurrentTime();
         if (paced_sender_) {
@@ -3095,16 +3171,29 @@ void IceTransportController::OnReceiveCompleteFrame(
         reservation->backlog->pending > kMaxDecodeBacklog) {
       codec->RecoverAtKeyFrame();
     }
+    const uint32_t frame_rtp_ts = received_frame->RtpTimestamp();
+    const bool frame_is_key = received_frame->IsKeyFrame();
+    const uint32_t frame_bytes = static_cast<uint32_t>(received_frame->Size());
+    const uint32_t frame_ssrc =
+        stream_context ? stream_context->ssrc.value_or(0) : 0;
     int num_frame_returned = codec->Decode(
         std::move(received_frame),
         [weak_self, on_receive_video, remote_user_id, channel_name,
-         user_data, weak_context = std::weak_ptr<StreamContext>(stream_context),
+         user_data, frame_rtp_ts, frame_is_key, frame_bytes, frame_ssrc,
+         weak_context = std::weak_ptr<StreamContext>(stream_context),
          reservation = std::move(reservation)](const DecodedFrame* decoded_frame) {
           auto stream_context = weak_context.lock();
           if (!decoded_frame || !stream_context) return;
           // Asynchronous decoders deliver here on their own thread, so keep
           // the reset atomic rather than tied to the Decode call.
           stream_context->decode_inputs_without_output.store(0, std::memory_order_relaxed);
+          minirtc::timeline_trace::Emit(
+              kMiniRtcTimelineCtrlDecodeResult, 0, frame_ssrc, frame_rtp_ts, 0,
+              frame_bytes, 1,
+              static_cast<int32_t>(
+                  ((decoded_frame->DecodedWidth() & 0xFFFF) << 16) |
+                  (decoded_frame->DecodedHeight() & 0xFFFF)),
+              (frame_is_key ? 1u : 0u) | 2u, channel_name);
           const int64_t decoded_us = decoded_frame->DecodedTimestamp();
           int64_t last = stream_context->last_decode_us.load(std::memory_order_relaxed);
           while (decoded_us > last &&
@@ -3147,6 +3236,10 @@ void IceTransportController::OnReceiveCompleteFrame(
                            channel_name.size(), user_data);
         });
     if (num_frame_returned < 0 && transceiver) {
+      minirtc::timeline_trace::Emit(
+          kMiniRtcTimelineCtrlDecodeResult, num_frame_returned, frame_ssrc,
+          frame_rtp_ts, 0, frame_bytes, num_frame_returned, 0,
+          frame_is_key ? 1u : 0u, channel_name);
       LOG_WARN("Decoder failed for stream [{}], requesting key frame",
                channel_name);
       transceiver->RequestKeyFrame();

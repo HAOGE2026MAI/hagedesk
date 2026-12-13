@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -12,6 +13,15 @@
 #include "rendering/video_latency.h"
 
 namespace crossdesk {
+
+// Physical-pixel rectangle in the uploaded source texture. Used only for
+// original-pixel panning; ordinary fit rendering passes no crop.
+struct VideoCrop {
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+};
 
 // Platform-independent contract for the native stream video renderer.
 //
@@ -39,6 +49,24 @@ public:
     int width = 0;
     int height = 0;
     uint64_t sequence = 0;
+  };
+
+  struct RenderTraceSample {
+    uint64_t wall_us = 0;
+    uint64_t steady_us = 0;
+    uint64_t sequence = 0;
+    int width = 0;
+    int height = 0;
+    RenderResult result = RenderResult::idle;
+    bool new_texture_upload = false;
+    bool same_sequence_redraw = false;
+    bool cuda_busy_defer = false;
+    uint64_t cuda_fence_wait_us = 0;
+    uint64_t cuda_map_us = 0;
+    uint64_t cuda_memcpy_us = 0;
+    uint64_t cuda_unmap_us = 0;
+    uint64_t scale_pass_us = 0;
+    uint64_t gl_draw_us = 0;
   };
 
   virtual ~VideoRenderer() = default;
@@ -75,6 +103,12 @@ public:
 
   // Post-scale Contrast Adaptive Sharpening (0=off, 1=medium, 2=strong).
   virtual void SetSharpeningLevel(int level) { (void)level; }
+
+  // Optional per-frame instrumentation hook (zero timing overhead when unset).
+  virtual void SetRenderTraceCallback(
+      std::function<void(const RenderTraceSample&)> cb) {
+    (void)cb;
+  }
 };
 
 // Exactly one factory implementation is linked for the target platform.

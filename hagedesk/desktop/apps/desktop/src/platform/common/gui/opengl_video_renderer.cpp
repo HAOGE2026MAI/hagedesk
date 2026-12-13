@@ -434,12 +434,32 @@ struct OpenGlVideoRenderer::Impl {
   GLint corner_radius_location = -1;
   GLint video_enabled_location = -1;
   GLint source_size_location = -1;
+  GLint source_crop_offset_location = -1;
+  GLint source_crop_scale_location = -1;
   GLint filter_direction_location = -1;
   GLint packed_video_location = -1;
   GLint rgb_video_location = -1;
   GLint yuv444_video_location = -1;
   GLint cas_sharpness_location = -1;
   std::atomic<int> sharpening_level_{1};
+  std::mutex trace_mutex;
+  std::function<void(const RenderTraceSample &)> trace_callback;
+  std::atomic<bool> trace_enabled{false};
+  RenderTraceSample *active_trace = nullptr;
+  bool in_scale_pass = false;
+
+  int UploadCudaFrameTracked(CudaOpenGlVideoBuffer *resource,
+                             const MiniRtcNativeVideoFrame *frame) {
+    if (!active_trace) {
+      return UploadCudaFrameToOpenGlBuffer(resource, frame);
+    }
+    CudaUploadTimings timings;
+    const int rc = UploadCudaFrameToOpenGlBuffer(resource, frame, &timings);
+    active_trace->cuda_map_us += timings.map_us;
+    active_trace->cuda_memcpy_us += timings.memcpy_us;
+    active_trace->cuda_unmap_us += timings.unmap_us;
+    return rc;
+  }
   bool displayed_yuv444 = false;
 #if defined(_WIN32)
   D3D11OpenGlVideo d3d_video;
@@ -456,7 +476,7 @@ struct OpenGlVideoRenderer::Impl {
   bool scaling_available = false;
   GLenum framebuffer_target = GL_FRAMEBUFFER;
   GLenum framebuffer_binding = GL_FRAMEBUFFER_BINDING;
-  std::array<int, 4> logged_render_size{};
+  std::array<int, 8> logged_render_size{};
   int texture_width = 0;
   int texture_height = 0;
   int cpu_texture_width = 0;
@@ -506,8 +526,17 @@ struct OpenGlVideoRenderer::Impl {
     if (!slot.fence) {
       return true;
     }
+    const auto wait_t0 = active_trace
+        ? std::chrono::steady_clock::now()
+        : std::chrono::steady_clock::time_point{};
     const GLenum wait_result =
         gl.client_wait_sync(slot.fence, 0, 0);
+    if (active_trace) {
+      active_trace->cuda_fence_wait_us += static_cast<uint64_t>(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now() - wait_t0)
+              .count());
+    }
     if (wait_result == GL_WAIT_FAILED) {
       LOG_WARN("CUDA/OpenGL glClientWaitSync failed, error={}", glGetError());
       DisableCudaInterop();
@@ -670,6 +699,7 @@ struct OpenGlVideoRenderer::Impl {
         LOG_WARN("CUDA/OpenGL upload ring was busy on {} upload attempts",
                  cuda_busy_upload_attempts);
       }
+      if (active_trace) active_trace->cuda_busy_defer = true;
       return CudaUploadResult::busy;
     }
 
@@ -678,7 +708,7 @@ struct OpenGlVideoRenderer::Impl {
     const size_t y_bytes = static_cast<size_t>(frame->width) * frame->height;
     const size_t packed_size = is_yuv444 ? y_bytes * 3U : y_bytes * 3U / 2U;
     if (!PrepareCudaSlot(slot, packed_size, frame) ||
-        UploadCudaFrameToOpenGlBuffer(slot.resource, frame) != 0) {
+        UploadCudaFrameTracked(slot.resource, frame) != 0) {
       DisableCudaInterop();
       return CudaUploadResult::unavailable;
     }
@@ -716,7 +746,18 @@ struct OpenGlVideoRenderer::Impl {
     gl.uniform_1f(cas_sharpness_location, cas_sharpness);
     gl.uniform_2f(filter_direction_location, filter_x, filter_y);
     glViewport(0, 0, target_width, target_height);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    {
+      const auto draw_t0 = (active_trace && !in_scale_pass)
+          ? std::chrono::steady_clock::now()
+          : std::chrono::steady_clock::time_point{};
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+      if (active_trace && !in_scale_pass) {
+        active_trace->gl_draw_us += static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - draw_t0)
+                .count());
+      }
+    }
   }
 
   bool PrepareScaleTarget(size_t index, int width, int height) {
@@ -739,10 +780,32 @@ struct OpenGlVideoRenderer::Impl {
     if (!scaling_available) {
       return false;
     }
+    // The scaling passes share the final shader program. Never let a previous
+    // native crop leak into an offscreen fit/downscale pass.
+    gl.uniform_2f(source_crop_offset_location, 0.0f, 0.0f);
+    gl.uniform_2f(source_crop_scale_location, 1.0f, 1.0f);
     if (scaled_sequence == uploaded_sequence &&
         scale_sizes[1] == std::pair{output_width, output_height}) {
       return true;
     }
+
+    struct ScalePassScope {
+      Impl *impl = nullptr;
+      std::chrono::steady_clock::time_point t0{};
+      ~ScalePassScope() {
+        if (!impl) return;
+        impl->in_scale_pass = false;
+        if (impl->active_trace) {
+          impl->active_trace->scale_pass_us += static_cast<uint64_t>(
+              std::chrono::duration_cast<std::chrono::microseconds>(
+                  std::chrono::steady_clock::now() - t0)
+                  .count());
+        }
+      }
+    } scale_scope{active_trace ? this : nullptr,
+                  active_trace ? std::chrono::steady_clock::now()
+                               : std::chrono::steady_clock::time_point{}};
+    if (active_trace) in_scale_pass = true;
 
     GLint previous_framebuffer = 0;
     glGetIntegerv(framebuffer_binding, &previous_framebuffer);
@@ -822,6 +885,8 @@ struct OpenGlVideoRenderer::Impl {
     corner_radius_location = -1;
     video_enabled_location = -1;
     source_size_location = -1;
+    source_crop_offset_location = -1;
+    source_crop_scale_location = -1;
     filter_direction_location = -1;
     packed_video_location = -1;
     rgb_video_location = -1;
@@ -941,6 +1006,8 @@ uniform sampler2D uv_texture;
 uniform sampler2D v_texture;
 uniform vec2 target_size;
 uniform vec2 source_size;
+uniform vec2 source_crop_offset;
+uniform vec2 source_crop_scale;
 uniform vec2 filter_direction;
 uniform float packed_video;
 uniform float rgb_video;
@@ -1028,6 +1095,7 @@ void main() {
       surface_point.y <= video_rect.y + video_rect.w) {
     vec2 frame_texcoord =
         (surface_point - video_rect.xy) / video_rect.zw;
+    frame_texcoord = frame_texcoord * source_crop_scale + source_crop_offset;
     vec3 sample_color = sample_video(frame_texcoord);
     if (filter_direction.x + filter_direction.y > 0.5) {
       // Keep the source color space through both scaling passes.
@@ -1041,10 +1109,10 @@ void main() {
     // high-contrast clipped edges (zero white-panel tint, zero halos).
     if (cas_sharpness > 0.001) {
       vec2 texel = 1.0 / max(source_size, vec2(1.0));
-      vec3 n = yuv_to_rgb(sample_video(clamp(frame_texcoord + vec2(0.0, -texel.y), vec2(0.0), vec2(1.0))));
-      vec3 s = yuv_to_rgb(sample_video(clamp(frame_texcoord + vec2(0.0,  texel.y), vec2(0.0), vec2(1.0))));
-      vec3 w = yuv_to_rgb(sample_video(clamp(frame_texcoord + vec2(-texel.x, 0.0), vec2(0.0), vec2(1.0))));
-      vec3 e = yuv_to_rgb(sample_video(clamp(frame_texcoord + vec2( texel.x, 0.0), vec2(0.0), vec2(1.0))));
+      vec3 n = yuv_to_rgb(sample_video(clamp(frame_texcoord + vec2(0.0, -texel.y), source_crop_offset, source_crop_offset + source_crop_scale)));
+      vec3 s = yuv_to_rgb(sample_video(clamp(frame_texcoord + vec2(0.0,  texel.y), source_crop_offset, source_crop_offset + source_crop_scale)));
+      vec3 w = yuv_to_rgb(sample_video(clamp(frame_texcoord + vec2(-texel.x, 0.0), source_crop_offset, source_crop_offset + source_crop_scale)));
+      vec3 e = yuv_to_rgb(sample_video(clamp(frame_texcoord + vec2( texel.x, 0.0), source_crop_offset, source_crop_offset + source_crop_scale)));
       vec3 mn = min(c, min(min(n, s), min(w, e)));
       vec3 mx = max(c, max(max(n, s), max(w, e)));
       vec3 d_max = max(mx, vec3(0.00001));
@@ -1127,6 +1195,10 @@ void main() {
       impl_->gl.get_uniform_location(impl_->program, "video_enabled");
   impl_->source_size_location =
       impl_->gl.get_uniform_location(impl_->program, "source_size");
+  impl_->source_crop_offset_location =
+      impl_->gl.get_uniform_location(impl_->program, "source_crop_offset");
+  impl_->source_crop_scale_location =
+      impl_->gl.get_uniform_location(impl_->program, "source_crop_scale");
   impl_->filter_direction_location =
       impl_->gl.get_uniform_location(impl_->program, "filter_direction");
   impl_->packed_video_location =
@@ -1142,6 +1214,7 @@ void main() {
       impl_->v_texture_location < 0 || impl_->target_size_location < 0 ||
       impl_->video_rect_location < 0 || impl_->corner_radius_location < 0 ||
       impl_->video_enabled_location < 0 || impl_->source_size_location < 0 ||
+      impl_->source_crop_offset_location < 0 || impl_->source_crop_scale_location < 0 ||
       impl_->filter_direction_location < 0 || impl_->packed_video_location < 0 ||
       impl_->rgb_video_location < 0 || impl_->yuv444_video_location < 0 ||
       impl_->cas_sharpness_location < 0) {
@@ -1448,12 +1521,57 @@ OpenGlVideoRenderer::RenderOutcome
 OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
                                   int target_width, int target_height,
                                   int top_inset_pixels,
-                                  int corner_radius_pixels, bool transparent_top_inset) {
+                                  int corner_radius_pixels, bool transparent_top_inset,
+                                  const VideoCrop* source_crop) {
+  RenderTraceSample trace_sample;
+  const bool trace_on = impl_->trace_enabled.load(std::memory_order_relaxed);
+  bool trace_new_upload = false;
+  RenderOutcome final_outcome{RenderResult::failed};
+  struct TraceScope {
+    Impl *impl = nullptr;
+    RenderTraceSample *sample = nullptr;
+    bool *new_upload = nullptr;
+    RenderOutcome *outcome = nullptr;
+    ~TraceScope() {
+      if (!impl) return;
+      impl->active_trace = nullptr;
+      sample->steady_us = static_cast<uint64_t>(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now().time_since_epoch())
+              .count());
+      sample->wall_us = static_cast<uint64_t>(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::system_clock::now().time_since_epoch())
+              .count());
+      sample->result = outcome->result;
+      sample->sequence = outcome->sequence;
+      sample->width = outcome->width;
+      sample->height = outcome->height;
+      sample->new_texture_upload = *new_upload;
+      sample->same_sequence_redraw =
+          outcome->result == RenderResult::rendered && !*new_upload &&
+          outcome->sequence != 0;
+      std::function<void(const RenderTraceSample &)> cb;
+      {
+        std::lock_guard lock(impl->trace_mutex);
+        cb = impl->trace_callback;
+      }
+      if (cb) cb(*sample);
+    }
+  };
+  TraceScope trace_scope;
+  if (trace_on) {
+    impl_->active_trace = &trace_sample;
+    trace_scope.impl = impl_.get();
+    trace_scope.sample = &trace_sample;
+    trace_scope.new_upload = &trace_new_upload;
+    trace_scope.outcome = &final_outcome;
+  }
   if (!IsReady()) {
-    return {RenderResult::failed};
+    return final_outcome = {RenderResult::failed};
   }
   if (target_width <= 0 || target_height <= 0) {
-    return {RenderResult::idle};
+    return final_outcome = {RenderResult::idle};
   }
 
   size_t slot_index = kFrameSlotCount;
@@ -1813,6 +1931,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
     }
 #endif
     if (updated) {
+      trace_new_upload = true;
       impl_->texture_width = source_width;
       impl_->texture_height = source_height;
       impl_->uploaded_stream.assign(remote_id);
@@ -1860,22 +1979,35 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
   int video_y = content_y;
   int video_width = target_width;
   int video_height = content_height;
+  bool crop_active = false;
   if (has_video) {
     source_width = impl_->texture_width;
     source_height = impl_->texture_height;
     sequence = impl_->uploaded_sequence;
-    const double source_aspect =
-        static_cast<double>(source_width) / source_height;
-    const double target_aspect =
-        static_cast<double>(target_width) / content_height;
-    if (source_aspect > target_aspect) {
-      video_height =
-          std::max(1, static_cast<int>(target_width / source_aspect + 0.5));
+    crop_active = source_crop && source_crop->x >= 0 && source_crop->y >= 0 &&
+        source_crop->width > 0 && source_crop->height > 0 &&
+        source_crop->width <= target_width && source_crop->height <= content_height &&
+        source_crop->x + source_crop->width <= source_width &&
+        source_crop->y + source_crop->height <= source_height;
+    if (crop_active) {
+      video_width = source_crop->width;
+      video_height = source_crop->height;
+      video_x = (target_width - video_width) / 2;
       video_y = content_y + (content_height - video_height) / 2;
     } else {
-      video_width =
-          std::max(1, static_cast<int>(content_height * source_aspect + 0.5));
-      video_x = (target_width - video_width) / 2;
+      const double source_aspect =
+          static_cast<double>(source_width) / source_height;
+      const double target_aspect =
+          static_cast<double>(target_width) / content_height;
+      if (source_aspect > target_aspect) {
+        video_height =
+            std::max(1, static_cast<int>(target_width / source_aspect + 0.5));
+        video_y = content_y + (content_height - video_height) / 2;
+      } else {
+        video_width =
+            std::max(1, static_cast<int>(content_height * source_aspect + 0.5));
+        video_x = (target_width - video_width) / 2;
+      }
     }
   }
 
@@ -1918,7 +2050,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
   impl_->gl.enable_vertex_attrib_array(
       static_cast<GLuint>(impl_->texcoord_location));
   const bool is_yuv444 = impl_->displayed_yuv444;
-  const bool downscaled = has_video &&
+  const bool downscaled = has_video && !crop_active &&
       (source_width > video_width || source_height > video_height) &&
       impl_->ScaleVideo(displayed_y_texture, displayed_uv_texture,
                         displayed_v_texture, is_yuv444, source_width,
@@ -1932,6 +2064,17 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
     } else {
       cas_sharpness = downscaled ? 0.90f : (is_yuv444 ? 0.55f : 0.78f);
     }
+  }
+  if (crop_active) {
+    impl_->gl.uniform_2f(impl_->source_crop_offset_location,
+        static_cast<GLfloat>(source_crop->x) / source_width,
+        static_cast<GLfloat>(source_crop->y) / source_height);
+    impl_->gl.uniform_2f(impl_->source_crop_scale_location,
+        static_cast<GLfloat>(source_crop->width) / source_width,
+        static_cast<GLfloat>(source_crop->height) / source_height);
+  } else {
+    impl_->gl.uniform_2f(impl_->source_crop_offset_location, 0.0f, 0.0f);
+    impl_->gl.uniform_2f(impl_->source_crop_scale_location, 1.0f, 1.0f);
   }
   // DWM composites its caption buttons through the transparent top rows.
   // Keep both the video matte and the error clear inside the content area.
@@ -1947,14 +2090,24 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
       video_x, video_y, video_width, video_height,
       std::clamp(corner_radius_pixels, 0, std::min(target_width, target_height) / 2),
       has_video, downscaled, !downscaled && is_yuv444, cas_sharpness);
-  const std::array<int, 4> render_size{
-      source_width, source_height, video_width, video_height};
+  const std::array<int, 8> render_size{
+      source_width, source_height, video_width, video_height,
+      crop_active ? source_crop->x : 0, crop_active ? source_crop->y : 0,
+      crop_active ? source_crop->width : 0, crop_active ? source_crop->height : 0};
   if (has_video && impl_->logged_render_size != render_size) {
-    LOG_INFO("OpenGL video presentation: source={}x{}, display={}x{} physical "
-             "pixels, format={}, filter={}, cas={:.2f}",
-             source_width, source_height, video_width, video_height,
-             is_yuv444 ? "YUV444" : "NV12", downscaled ? "Lanczos2" : "linear",
-             cas_sharpness);
+    if (crop_active) {
+      LOG_INFO("OpenGL video presentation: source={}x{}, viewport={}x{} physical "
+               "pixels, crop_origin={}x{}, format={}, filter=1:1-crop, cas={:.2f}",
+               source_width, source_height, video_width, video_height,
+               source_crop->x, source_crop->y,
+               is_yuv444 ? "YUV444" : "NV12", cas_sharpness);
+    } else {
+      LOG_INFO("OpenGL video presentation: source={}x{}, display={}x{} physical "
+               "pixels, format={}, filter={}, cas={:.2f}",
+               source_width, source_height, video_width, video_height,
+               is_yuv444 ? "YUV444" : "NV12", downscaled ? "Lanczos2" : "linear",
+               cas_sharpness);
+    }
     impl_->logged_render_size = render_size;
   }
 #if CROSSDESK_OPENGL_CUDA_INTEROP
@@ -2048,7 +2201,12 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
     std::lock_guard lock(impl_->frames->mutex);
     impl_->ready.store(false, std::memory_order_release);
   }
-  return outcome;
+  return final_outcome = outcome;
+}
+
+std::pair<uint64_t, VideoLatencyFrame>
+OpenGlVideoRenderer::LastRenderedTiming() const {
+  return {impl_->uploaded_sequence, impl_->uploaded_timing};
 }
 
 bool OpenGlVideoRenderer::CopyLatestNv12(
@@ -2094,6 +2252,14 @@ bool OpenGlVideoRenderer::CopyLatestNv12(
 void OpenGlVideoRenderer::SetSharpeningLevel(int level) {
   impl_->sharpening_level_.store(std::clamp(level, 0, 2),
                                  std::memory_order_relaxed);
+}
+
+void OpenGlVideoRenderer::SetRenderTraceCallback(
+    std::function<void(const RenderTraceSample&)> cb) {
+  std::lock_guard lock(impl_->trace_mutex);
+  impl_->trace_callback = std::move(cb);
+  impl_->trace_enabled.store(static_cast<bool>(impl_->trace_callback),
+                             std::memory_order_release);
 }
 
 } // namespace crossdesk

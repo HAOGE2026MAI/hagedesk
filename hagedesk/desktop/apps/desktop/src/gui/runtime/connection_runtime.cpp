@@ -292,6 +292,7 @@ void GuiRuntime::HandleServerControllerDisconnected(
     connection_host_names_.erase(remote_id);
     controller_history_.erase(remote_id);
     codec_status_controllers_.erase(remote_id);
+    controller_traversal_modes_.erase(remote_id);
     privacy_sessions_.Disconnected(remote_id);
     for (const auto& [id, status] : connection_status_) {
       if (status != MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
@@ -656,7 +657,8 @@ void GuiRuntime::HandleSessionCleanup() {
   }
   for (const auto& [id, request] : reconnects) {
     ConnectTo(id, request.password.c_str(), request.remember_password, true,
-              request.background, request.force_h264_fallback);
+              request.background, request.force_h264_fallback,
+              request.session_force_relay);
   }
 }
 
@@ -742,7 +744,8 @@ std::shared_ptr<GuiRuntime::RemoteSession> GuiRuntime::FindRemoteSession(
 
 int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
                           bool remember_password, bool bypass_presence_check,
-                          bool background, bool force_h264_fallback) {
+                          bool background, bool force_h264_fallback,
+                          bool session_force_relay) {
   if (!IdConnectionsAllowed()) return -1;
   if (IsSelfDevice(remote_id)) {
     LOG_WARN("Blocked self-connection attempt to device_id={}", remote_id);
@@ -763,7 +766,8 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
   if (session_cleanup_tasks_.count(remote_id)) {
     pending_reconnects_[remote_id] = {password ? password : "",
                                       remember_password, background,
-                                      force_h264_fallback};
+                                      force_h264_fallback,
+                                      session_force_relay};
     LOG_INFO("Reconnect queued until previous peer is destroyed");
     return 0;
   }
@@ -822,7 +826,8 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
             keep_stored_password ? std::string(stale->remote_password_)
                                  : std::string(password),
             remember_password, background,
-            force_h264_fallback || stale->force_h264_fallback_};
+            force_h264_fallback || stale->force_h264_fallback_,
+            session_force_relay || stale->session_force_relay_};
         CloseRemoteSession(stale);
         LOG_INFO("Reconnecting after terminal peer status {}",
                  static_cast<int>(status));
@@ -877,6 +882,12 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
         props->peer_events_ = std::make_shared<PeerEventHandler>(*this);
         props->params_.user_data = props->peer_events_.get();
         props->force_h264_fallback_ = force_h264_fallback;
+        props->session_force_relay_ = session_force_relay;
+        if (session_force_relay && !MiniRtcIsRelayOnly(props->params_.turn_mode)) {
+          props->params_.turn_mode = MiniRtcTurnMode::MiniRtcTurnForceUdpTcp;
+          LOG_INFO("Creating session peer for {} with session-only safe relay (TURN/UDP+TCP)",
+                   remote_id);
+        }
         const MiniRtcVideoCodec session_codec =
             force_h264_fallback ? MiniRtcVideoCodec::H264Only
                                 : preferred_video_codec_;
@@ -967,7 +978,8 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
 
 bool GuiRuntime::ForceReconnectRemoteSession(const std::string& remote_id,
                                              bool force_h264_fallback,
-                                             bool is_auto_reconnect) {
+                                             bool is_auto_reconnect,
+                                             std::optional<bool> session_force_relay) {
   if (!IdConnectionsAllowed() || remote_id.empty()) return false;
   auto props = FindRemoteSession(remote_id);
   if (!props || props->lan_session_) return false;
@@ -979,25 +991,27 @@ bool GuiRuntime::ForceReconnectRemoteSession(const std::string& remote_id,
   const bool background =
       props->wall_managed_.load() && !props->stream_window_open_.load();
   const bool use_h264 = force_h264_fallback || props->force_h264_fallback_;
-  if (is_auto_reconnect) {
+  const bool use_relay = session_force_relay.value_or(props->session_force_relay_);
+  if (is_auto_reconnect || session_force_relay.has_value()) {
     auto& tracker = session_reconnect_trackers_[remote_id];
     tracker.preserve_stream_window = !background;
     tracker.force_h264_fallback = use_h264;
+    tracker.session_force_relay = use_relay;
   } else {
     session_reconnect_trackers_.erase(remote_id);
   }
-  pending_reconnects_[remote_id] = {saved_pw, remember, background, use_h264};
+  pending_reconnects_[remote_id] = {saved_pw, remember, background, use_h264, use_relay};
   if (!background) {
     connection_dialog_target_ = remote_id;
     show_connection_status_window_ = true;
   }
   if (!props->closing_.load()) {
-    LOG_INFO("Force reconnecting active remote session {} (force_h264={}, auto={})",
-             remote_id, use_h264, is_auto_reconnect);
+    LOG_INFO("Force reconnecting active remote session {} (force_h264={}, relay={}, auto={})",
+             remote_id, use_h264, use_relay, is_auto_reconnect);
     CloseRemoteSession(props);
   } else {
-    LOG_INFO("Force reconnect queued for closing session {} (force_h264={}, auto={})",
-             remote_id, use_h264, is_auto_reconnect);
+    LOG_INFO("Force reconnect queued for closing session {} (force_h264={}, relay={}, auto={})",
+             remote_id, use_h264, use_relay, is_auto_reconnect);
   }
   return true;
 }

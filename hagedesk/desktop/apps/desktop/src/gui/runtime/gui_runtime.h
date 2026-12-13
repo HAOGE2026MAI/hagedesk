@@ -13,6 +13,7 @@
 #include <deque>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 
 #if defined(_WIN32) || defined(__linux__)
@@ -138,10 +139,12 @@ class GuiRuntime : protected gui_detail::GuiState {
   }
   int ConnectTo(const std::string& remote_id, const char* password,
                 bool remember_password, bool bypass_presence_check = false,
-                bool background = false, bool force_h264_fallback = false);
+                bool background = false, bool force_h264_fallback = false,
+                bool session_force_relay = false);
   bool ForceReconnectRemoteSession(const std::string& remote_id,
                                    bool force_h264_fallback = false,
-                                   bool is_auto_reconnect = false);
+                                   bool is_auto_reconnect = false,
+                                   std::optional<bool> session_force_relay = std::nullopt);
   // UI thread: mute this receiver without stopping audio for other controllers.
   void MuteRemoteAudio(const std::shared_ptr<RemoteSession>& props);
   void UnmuteRemoteAudio(const std::shared_ptr<RemoteSession>& props);

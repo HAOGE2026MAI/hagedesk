@@ -55,15 +55,15 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
     theme.set_custom_caption_buttons(true);
     theme.set_dark_mode(dark_theme);
     if (dark_theme) {
-      theme.set_active_background(slint::Color::from_rgb_uint8(19, 27, 44));
-      theme.set_active_text(slint::Color::from_rgb_uint8(248, 250, 252));
-      theme.set_inactive_background(slint::Color::from_rgb_uint8(15, 22, 38));
+      theme.set_active_background(slint::Color::from_rgb_uint8(26, 33, 48));
+      theme.set_active_text(slint::Color::from_rgb_uint8(241, 245, 249));
+      theme.set_inactive_background(slint::Color::from_rgb_uint8(19, 25, 38));
       theme.set_inactive_text(slint::Color::from_rgb_uint8(148, 163, 184));
       theme.set_highlight(slint::Color::from_rgb_uint8(59, 130, 246));
     } else {
-      theme.set_active_background(slint::Color::from_rgb_uint8(246, 248, 251));
-      theme.set_active_text(slint::Color::from_rgb_uint8(17, 24, 39));
-      theme.set_inactive_background(slint::Color::from_rgb_uint8(239, 243, 248));
+      theme.set_active_background(slint::Color::from_rgb_uint8(215, 220, 224));
+      theme.set_active_text(slint::Color::from_rgb_uint8(38, 38, 38));
+      theme.set_inactive_background(slint::Color::from_rgb_uint8(227, 231, 235));
       theme.set_inactive_text(slint::Color::from_rgb_uint8(107, 114, 128));
       theme.set_highlight(slint::Color::from_rgb_uint8(37, 99, 235));
     }
@@ -183,18 +183,33 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
   ss.set_sharpening_strong("锐利");
   ss.set_mouse_sensitivity("鼠标灵敏度");
   ss.set_wheel_sensitivity("滚轮灵敏度");
+  ss.set_fullscreen("全屏");
+  ss.set_exit_fullscreen("退出全屏");
   stream->set_video_settings_enabled(true);
+  stream->set_high_frame_rate_supported(true);
   stream->set_color_444_supported(true);
-  stream->set_color_mode_index(1);
+  stream->set_color_mode_index(0);
   stream->set_video_sharpening_index(1);
   stream->set_video_quality_index(2);
-  stream->set_frame_rate_index(2);
-  stream->set_adaptation_policy_index(2);
+  stream->set_frame_rate_index(1);
+  stream->set_adaptation_policy_index(1);
+  stream->set_session_relay_enabled(false);
+  stream->set_session_relay_available(true);
+  stream->set_fullscreen_shortcut_label("Ctrl+Alt+F");
   screen.Click(19, top + 19);
   screen.Settle();
   stream->set_video_menu_open(true);
   screen.Settle();
   WritePpm(screen, prefix + "-7-video-settings.ppm");
+
+  // Render UU-aligned Control Center dropdown + Quality submenu side-by-side (Figure 2 & 3 comparison)
+  stream->set_video_menu_open(false);
+  screen.Click(19, top + 19);  // collapse floating toolbar
+  stream->set_control_center_open(true);
+  stream->set_control_center_submenu("quality");
+  screen.Settle();
+  WritePpm(screen, prefix + "-8-control-center-quality.ppm");
+  stream->set_control_center_open(false);
 }
 
 void RenderMainWorkspace(RenderTestPlatform& platform,

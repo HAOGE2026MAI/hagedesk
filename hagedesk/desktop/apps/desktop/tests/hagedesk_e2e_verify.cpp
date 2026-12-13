@@ -16,8 +16,11 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <winsock2.h>
 #include <windows.h>
 #include <d3d11.h>
+#include <io.h>
+#include <share.h>
 #include <dxgi.h>
 #include <wrl/client.h>
 
@@ -39,9 +42,11 @@ using PFNGLCHECKFRAMEBUFFERSTATUSPROC = GLenum(APIENTRY*)(GLenum);
 #include <stream_names.h>
 #include <nlohmann/json.hpp>
 
+#include "gui/application/minirtc_timeline_writer.h"
 #include "platform/common/gui/opengl_video_renderer.h"
 #include "platform/windows/screen_capturer/dxgi_nv12_frames.h"
 #include "platform/windows/screen_capturer/screen_capturer_dxgi.h"
+#include "pacing_diagnostics.h"
 #include "rd_log.h"
 
 #include <algorithm>
@@ -537,6 +542,8 @@ struct VerifyPeer {
   MiniRtcNetTrafficStats last_stats{};
   crossdesk::OpenGlVideoRenderer* renderer = nullptr;
   std::string stream_key = "verify";
+  std::ofstream* pacing_decodes = nullptr;
+  pacing_diag::ImageCapture* pacing_images = nullptr;
 
   // Latency samples (us) from capture timestamp -> decode callback.
   std::vector<double> decode_latencies_ms;
@@ -588,6 +595,9 @@ struct VerifyPeer {
   std::atomic<bool> display_switch_dirty{false};
   std::atomic<uint32_t> host_color_444_requested{false};
   std::atomic<uint32_t> host_vs_req_id{0};
+  std::atomic<int> host_vs_quality{2};
+  std::atomic<int> host_vs_fps{60};
+  std::atomic<int> host_vs_preference{1};
   std::atomic<bool> host_vs_dirty{false};
 };
 
@@ -754,7 +764,7 @@ void OnData(const char* data, size_t size, const char*, size_t, const char* stre
         p->file_chunks_rx.fetch_add(1);
         is_done = ((chunk.header.flags & 0x02) != 0) ||
                   (chunk.header.offset + chunk.payload_size >= chunk.header.total_size);
-        if (is_done || (p->received_file_bytes >= p->last_ack_sent_offset + 256 * 1024)) {
+        if (is_done || (p->received_file_bytes >= p->last_ack_sent_offset + crossdesk::kFileChunkSize)) {
           p->last_ack_sent_offset = p->received_file_bytes;
           ack.magic = crossdesk::kFileAckMagic;
           ack.file_id = chunk.header.file_id;
@@ -852,6 +862,9 @@ void OnData(const char* data, size_t size, const char*, size_t, const char* stre
     } else if (act.type == crossdesk::ControlType::video_settings) {
       p->host_color_444_requested.store(act.vs.color_444);
       p->host_vs_req_id.store(act.vs.request_id);
+      p->host_vs_quality.store(act.vs.quality);
+      p->host_vs_fps.store(act.vs.frame_rate);
+      p->host_vs_preference.store(act.vs.preference);
       p->host_vs_dirty.store(true);
     } else if (act.type == crossdesk::ControlType::video_settings_status) {
       p->last_vs_ack_ok.store(act.vs.accepted);
@@ -1509,7 +1522,8 @@ struct FileSendOutcome {
 FileSendOutcome SendFileSlidingWindow(MiniRtcPeerPtr* peer, VerifyPeer& self_st,
                                       uint32_t file_id, size_t total_bytes,
                                       uint32_t seed, const std::string& fname,
-                                      int timeout_ms = 25000) {
+                                      int timeout_ms = 25000,
+                                      bool relay_file_cap = true) {
   std::vector<uint8_t> payload(total_bytes);
   uint32_t s = seed;
   for (size_t i = 0; i < total_bytes; ++i) {
@@ -1521,18 +1535,31 @@ FileSendOutcome SendFileSlidingWindow(MiniRtcPeerPtr* peer, VerifyPeer& self_st,
   self_st.file_ack_offset.store(0);
   self_st.file_rx_hash.store(0);
 
-  constexpr size_t kWindow = 1024 * 1024;
+  constexpr size_t kDefaultWindow = 1024 * 1024;
+  constexpr size_t kRelayWindow = 64 * 1024;
+  constexpr uint32_t kRelayBytesPerSec = 96 * 1024;
   constexpr size_t kChunk = crossdesk::kFileChunkSize;
   const auto t0 = Clock::now();
+  auto next_send_at = Clock::time_point{};
   size_t off = 0;
   while (off < total_bytes) {
-    if (std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0)
+    const auto now = Clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - t0)
             .count() > timeout_ms) {
       break;
     }
+    const bool use_relay_cap =
+        relay_file_cap &&
+        self_st.traversal_mode.load() == MiniRtcTraversalRelay;
+    const size_t window = use_relay_cap ? kRelayWindow : kDefaultWindow;
     const uint64_t acked = self_st.file_ack_offset.load();
-    if (off > acked + kWindow) {
+    if (off >= acked + window) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      continue;
+    }
+    if (use_relay_cap && next_send_at != Clock::time_point{} &&
+        now < next_send_at) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
       continue;
     }
     const uint32_t n =
@@ -1543,6 +1570,14 @@ FileSendOutcome SendFileSlidingWindow(MiniRtcPeerPtr* peer, VerifyPeer& self_st,
         off == 0 ? &fname : nullptr, off == 0, off + n >= total_bytes);
     MiniRtcSendReliableDataFrame(peer, pkt.data(), pkt.size(),
                                  crossdesk::kFileStream);
+    if (use_relay_cap) {
+      const int64_t interval_us = std::max<int64_t>(
+          1000, static_cast<int64_t>(pkt.size()) * 1000000LL /
+                    static_cast<int64_t>(kRelayBytesPerSec));
+      next_send_at = now + std::chrono::microseconds(interval_us);
+    } else {
+      next_send_at = {};
+    }
     off += n;
   }
   while (!self_st.file_ack_received.load() &&
@@ -1559,8 +1594,21 @@ FileSendOutcome SendFileSlidingWindow(MiniRtcPeerPtr* peer, VerifyPeer& self_st,
 // ---- MODE 2: Cross-WAN Remote Host Daemon (runs on either PC!) ----
 int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
                   MiniRtcTurnMode turn_mode, int duration_sec,
-                  bool multidisplay, const std::string& out_dir) {
+                  bool multidisplay, MiniRtcVideoCodec video_codec,
+                  bool legacy_peer, bool force_no_444, bool enable_srtp,
+                  const std::string& out_dir) {
   std::filesystem::create_directories(out_dir);
+  const auto fault_config = pacing_diag::ReadFaultConfig();
+  if (fault_config.mode != "none") {
+    pacing_diag::PrintFaultConfig(fault_config);
+    if (!pacing_diag::FaultInjector::Instance().Install(fault_config, out_dir)) {
+      std::fprintf(stderr, "FAIL: could not install the process-local fault hook\n");
+      return 1;
+    }
+  }
+  struct FaultShutdown {
+    ~FaultShutdown() { pacing_diag::FaultInjector::Instance().Shutdown(); }
+  } fault_shutdown;
   g_static_refine_idr_logs.store(0);
   std::printf("[HOST_CAPS] NVENC_444=%d NVDEC_444=%d\n",
               MiniRtcSupportsHevc444Encode() ? 1 : 0,
@@ -1578,7 +1626,7 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
   hp.native_video_output = false;
   hp.turn_mode = turn_mode;
   hp.relay_max_bitrate_bps = srv.relay_max_bitrate_bps;
-  hp.enable_srtp = true;
+  hp.enable_srtp = enable_srtp;
   hp.video_content_type = MiniRtcVideoContentType::ScreenContent;
   hp.video_quality = MiniRtcVideoQualityHigh;
   hp.video_frame_rate = 60;
@@ -1595,7 +1643,7 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
   hp.user_data = &host_st;
 
   MiniRtcPeerPtr* host =
-      MiniRtcCreatePeerWithVideoCodec(&hp, out_dir.c_str(), MiniRtcVideoCodec::H265);
+      MiniRtcCreatePeerWithVideoCodec(&hp, out_dir.c_str(), video_codec);
   host_st.self_peer = host;
   host_st.echo_pings = true;
   MiniRtcAddVideoStream(host, "Display1");
@@ -1645,9 +1693,17 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
     DWORD csz = sizeof(cname);
     GetComputerNameA(cname, &csz);
     auto hi = crossdesk::MakeHostInformation(cname[0] ? cname : "RemoteHost",
-                                             disps, true, "1.2.6",
+                                             disps, true,
+                                             legacy_peer ? "1.1.0" : "1.2.9",
                                              crossdesk::HostPlatform::Windows);
-    hi.i.supports_color_444 = MiniRtcSupportsHevc444Encode();
+    // Simulate either legacy pre-v1.2.5 capability omission or 4:4:4 disabled host.
+    hi.i.supports_video_settings = !legacy_peer;
+    hi.i.supports_color_444 =
+        (!legacy_peer && !force_no_444 &&
+         video_codec != MiniRtcVideoCodec::H264 &&
+         video_codec != MiniRtcVideoCodec::H264Only)
+            ? MiniRtcSupportsHevc444Encode()
+            : false;
     const auto msg = hi.to_json();
     MiniRtcSendReliableDataFrame(host, msg.data(), msg.size(),
                                  crossdesk::kControlStream);
@@ -1688,8 +1744,15 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
     while (!stop_aux.load()) {
       const size_t req = host_st.download_req_bytes.exchange(0);
       if (req > 0 && host_st.connected.load()) {
+        const int req_mb = static_cast<int>(
+            std::max<size_t>(1, (req + (1024 * 1024 - 1)) / (1024 * 1024)));
+        const int dl_timeout_ms =
+            (turn_mode == MiniRtcTurnForceUdp ||
+             host_st.traversal_mode.load() != MiniRtcTraversalP2P)
+                ? std::max(95000, req_mb * 22000)
+                : std::max(25000, req_mb * 6000);
         auto res = SendFileSlidingWindow(host, host_st, 202, req, 0xBEEFCAFEu,
-                                         "host_download_5mb.bin", 25000);
+                                         "host_download_5mb.bin", dl_timeout_ms);
         std::printf("[HOST DOWNLOAD] ok=%d bytes=%llu speed=%.2f MB/s time=%.2fs\n",
                     res.ok ? 1 : 0, static_cast<unsigned long long>(res.acked_bytes),
                     (req / (1024.0 * 1024.0)) / std::max(0.001, res.sec), res.sec);
@@ -1726,20 +1789,44 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
     if (host_st.host_vs_dirty.exchange(false)) {
       const bool want_444 = host_st.host_color_444_requested.load() != 0;
       const uint32_t req_id = host_st.host_vs_req_id.load();
-      const auto rp = get_remote();
-      if (cap) cap->SetPreferBgraNative(want_444);
-      const int rc = MiniRtcSetVideoColor444(host, rp.data(), rp.size(), want_444);
-      if (rc == 0) active_444 = want_444;
-      else if (cap) cap->SetPreferBgraNative(active_444);
-      crossdesk::RemoteAction ack{};
-      ack.type = crossdesk::ControlType::video_settings_status;
-      ack.vs = {2, 60, 1, req_id, rc == 0, active_444};
-      const auto msg = ack.to_json();
-      MiniRtcSendReliableDataFrame(host, msg.data(), msg.size(),
-                                   crossdesk::kControlStream);
-      std::printf("[HOST] Applied color_444=%d rc=%d (active=%d)\n",
-                  want_444 ? 1 : 0, rc, active_444 ? 1 : 0);
-      std::fflush(stdout);
+      if (legacy_peer) {
+        std::printf("[HOST LEGACY] Ignoring video_settings request id=%u\n", req_id);
+        std::fflush(stdout);
+      } else {
+        const auto rp = get_remote();
+        const int req_quality = host_st.host_vs_quality.load();
+        const int req_fps = host_st.host_vs_fps.load();
+        const int req_pref = host_st.host_vs_preference.load();
+        const bool is_h264 = video_codec == MiniRtcVideoCodec::H264 ||
+                             video_codec == MiniRtcVideoCodec::H264Only;
+        const bool allow_444 = !force_no_444 && !is_h264;
+        int rc = -1;
+        int fallback_reason = 0;
+        if (allow_444 || !want_444) {
+          if (cap) cap->SetPreferBgraNative(want_444);
+          rc = MiniRtcSetVideoColor444(host, rp.data(), rp.size(), want_444);
+          if (rc != 0 && want_444) {
+            fallback_reason = static_cast<int>(
+                crossdesk::VideoSettingsFallbackReason::kColor444Unsupported);
+          }
+        } else if (want_444) {
+          fallback_reason = static_cast<int>(
+              is_h264 ? crossdesk::VideoSettingsFallbackReason::kCodecNotHevc
+                      : crossdesk::VideoSettingsFallbackReason::kColor444Unsupported);
+        }
+        if (rc == 0) active_444 = want_444;
+        else if (cap) cap->SetPreferBgraNative(active_444);
+        crossdesk::RemoteAction ack{};
+        ack.type = crossdesk::ControlType::video_settings_status;
+        ack.vs = {req_quality, req_fps, req_pref, req_id, rc == 0, active_444,
+                  0, fallback_reason, 0, 0};
+        const auto msg = ack.to_json();
+        MiniRtcSendReliableDataFrame(host, msg.data(), msg.size(),
+                                     crossdesk::kControlStream);
+        std::printf("[HOST] Applied color_444=%d rc=%d (active=%d fallback=%d)\n",
+                    want_444 ? 1 : 0, rc, active_444 ? 1 : 0, fallback_reason);
+        std::fflush(stdout);
+      }
     }
     if (host_st.display_switch_dirty.exchange(false)) {
       const int idx = host_st.requested_display_idx.load();
@@ -1747,19 +1834,23 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
         if (cap) cap->SwitchTo(idx);
         active_display = idx;
       }
-      crossdesk::RemoteAction dack{};
-      dack.type = crossdesk::ControlType::display_switch_ack;
-      dack.d = active_display;
-      const auto msg = dack.to_json();
-      MiniRtcSendReliableDataFrame(host, msg.data(), msg.size(),
-                                   crossdesk::kControlStream);
-      std::printf("[HOST] Switched display -> %d\n", active_display);
+      if (!legacy_peer) {
+        crossdesk::RemoteAction dack{};
+        dack.type = crossdesk::ControlType::display_switch_ack;
+        dack.d = active_display;
+        const auto msg = dack.to_json();
+        MiniRtcSendReliableDataFrame(host, msg.data(), msg.size(),
+                                     crossdesk::kControlStream);
+      }
+      std::printf("[HOST] Switched display -> %d (legacy=%d)\n", active_display,
+                  legacy_peer ? 1 : 0);
       std::fflush(stdout);
     }
   };
 
   if (source_mode == "dxgi") {
     std::atomic<int> cap_nv12{0}, cap_bgra{0}, cap_cpu{0};
+    std::atomic<int> send_ok{0}, send_rejected{0}, last_send_rc{0};
     crossdesk::ScreenCapturerDxgi capturer;
     const int init_rc = capturer.Init(
         60, [&](unsigned char* data, int size, int w, int h, const char* sid,
@@ -1781,7 +1872,11 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
           vf.height = static_cast<unsigned int>(h);
           vf.native_frame = native;
           vf.captured_timestamp = MiniRtcGetSystemTimeMicros(host);
-          MiniRtcSendVideoFrameToPeer(host, &vf, "Display1", rp.data(), rp.size());
+          const int send_rc = MiniRtcSendVideoFrameToPeer(
+              host, &vf, "Display1", rp.data(), rp.size());
+          if (send_rc == 0) ++send_ok;
+          else ++send_rejected;
+          last_send_rc.store(send_rc);
           (void)sid;
         });
     std::vector<crossdesk::HostDisplay> disps;
@@ -1799,8 +1894,28 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
       MiniRtcDestroyPeer(&host);
       return 1;
     }
-    while (std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - start).count() < duration_sec) {
+    const auto stop_file = std::filesystem::path(out_dir) / "stop";
+    auto next_live = start + std::chrono::seconds(5);
+    while (!std::filesystem::exists(stop_file) &&
+           std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - start).count() < duration_sec) {
       process_ctrl(&capturer, disps);
+      if (Clock::now() >= next_live) {
+        MiniRtcNetTrafficStats stats{};
+        {
+          std::lock_guard lk(host_st.mtx);
+          stats = host_st.last_stats;
+        }
+        std::printf("[HOST LIVE] elapsed=%llds cap=%d send_ok=%d send_rejected=%d last_rc=%d tx_v_pkts=%u tx_v_bps=%u tx_total_pkts=%u rtt=%.1f\n",
+                    static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(
+                        Clock::now() - start).count()),
+                    cap_nv12.load() + cap_bgra.load() + cap_cpu.load(),
+                    send_ok.load(), send_rejected.load(), last_send_rc.load(),
+                    stats.video_outbound_stats.rtp_packet_count,
+                    stats.video_outbound_stats.bitrate,
+                    stats.total_outbound_stats.rtp_packet_count, stats.rtt_ms);
+        std::fflush(stdout);
+        next_live += std::chrono::seconds(5);
+      }
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     capturer.Stop();
@@ -1835,8 +1950,10 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
     crossdesk::DxgiNv12Frames nv12_ring(dev.Get());
     crossdesk::DxgiBgraFrames bgra_ring(dev.Get());
     std::vector<uint8_t> bgra_cpu, rgb_gt;
+    const auto stop_file = std::filesystem::path(out_dir) / "stop";
     int frame_idx = 0;
-    while (std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - start).count() < duration_sec) {
+    while (!std::filesystem::exists(stop_file) &&
+           std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - start).count() < duration_sec) {
       process_ctrl(nullptr, disps);
       if (!host_st.connected.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -1899,7 +2016,9 @@ int RunRemoteHost(const ServerProfile& srv, const std::string& source_mode,
 // ---- MODE 3: Real Two-PC Remote Host Acceptance (Controller side) ----
 int RunRemoteAcceptance(const ServerProfile& srv, const std::string& target_id,
                         MiniRtcTurnMode turn_mode, bool cleartype_gt,
-                        bool test_reconnect, const std::string& out_dir) {
+                        bool test_reconnect, MiniRtcVideoCodec video_codec,
+                        int wait_p2p_ms, int file_mb, bool enable_srtp,
+                        const std::string& out_dir) {
   std::filesystem::create_directories(out_dir);
   g_static_refine_idr_logs.store(0);
   OffscreenGlContext gl;
@@ -1919,7 +2038,7 @@ int RunRemoteAcceptance(const ServerProfile& srv, const std::string& target_id,
   cp.hardware_acceleration = true;
   cp.native_video_output = true;
   cp.turn_mode = turn_mode;
-  cp.enable_srtp = true;
+  cp.enable_srtp = enable_srtp;
   cp.video_content_type = MiniRtcVideoContentType::ScreenContent;
   cp.video_quality = MiniRtcVideoQualityHigh;
   cp.video_frame_rate = 60;
@@ -1936,7 +2055,7 @@ int RunRemoteAcceptance(const ServerProfile& srv, const std::string& target_id,
   cp.user_data = &ctrl_st;
 
   MiniRtcPeerPtr* ctrl =
-      MiniRtcCreatePeerWithVideoCodec(&cp, out_dir.c_str(), MiniRtcVideoCodec::H265);
+      MiniRtcCreatePeerWithVideoCodec(&cp, out_dir.c_str(), video_codec);
   ctrl_st.self_peer = ctrl;
   MiniRtcAddDataStream(ctrl, crossdesk::kControlStream, true);
   MiniRtcAddDataStream(ctrl, crossdesk::kClipboardStream, true);
@@ -1997,7 +2116,7 @@ int RunRemoteAcceptance(const ServerProfile& srv, const std::string& target_id,
     } else if (saw_p2p) {
       if (std::chrono::duration_cast<std::chrono::milliseconds>(
               Clock::now() - p2p_since).count() >= 3500) break;
-    } else if (elapsed >= 9000) {
+    } else if (elapsed >= wait_p2p_ms) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(15));
@@ -2201,11 +2320,19 @@ int RunRemoteAcceptance(const ServerProfile& srv, const std::string& target_id,
                 Percentile(ctrl_st.ping_rtts_ms, 1.00));
   }
 
-  // 7) Bidirectional 5 MB File Transfer (Upload + Download, 1 MiB sliding window)
-  {
-    constexpr size_t kFileBytes = 5 * 1024 * 1024;
+  // 7) Bidirectional File Transfer (Upload + Download, 1 MiB sliding window)
+  if (file_mb <= 0) {
+    pump_ms(20000);
+    std::printf("[REMOTE FILE SKIPPED] file_mb=%d (video-only control window=20s)\n", file_mb);
+  } else {
+    const size_t kFileBytes = static_cast<size_t>(std::max(1, file_mb)) * 1024 * 1024;
+    const int kTransferTimeoutMs =
+        (turn_mode == MiniRtcTurnForceUdp ||
+         ctrl_st.traversal_mode.load() != MiniRtcTraversalP2P)
+            ? std::max(95000, file_mb * 22000)
+            : std::max(25000, file_mb * 6000);
     auto up = SendFileSlidingWindow(ctrl, ctrl_st, 99, kFileBytes, 0xCAFEBABEu,
-                                    "wan_upload_5mb.bin", 25000);
+                                    "wan_upload_5mb.bin", kTransferTimeoutMs);
     // Wait briefly for FILE_HASH control echo
     const auto ht0 = Clock::now();
     while (ctrl_st.file_rx_hash.load() == 0 &&
@@ -2218,7 +2345,7 @@ int RunRemoteAcceptance(const ServerProfile& srv, const std::string& target_id,
                 static_cast<unsigned long long>(up.acked_bytes),
                 (kFileBytes / (1024.0 * 1024.0)) / std::max(0.001, up.sec), up.sec);
 
-    // Now test Host -> Controller 5 MB Download!
+    // Now test Host -> Controller File Download!
     ctrl_st.file_done.store(false);
     ctrl_st.file_rx_hash.store(0);
     const std::string req = "DOWNLOAD_REQ:" + std::to_string(kFileBytes);
@@ -2226,7 +2353,7 @@ int RunRemoteAcceptance(const ServerProfile& srv, const std::string& target_id,
     MiniRtcSendReliableDataFrame(ctrl, req.data(), req.size(),
                                  crossdesk::kControlStream);
     while (!ctrl_st.file_done.load() &&
-           std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - dt0).count() < 25000) {
+           std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - dt0).count() < kTransferTimeoutMs) {
       if (renderer.HasPendingFrame("verify") && ctrl_st.last_w.load() > 0) {
         std::vector<uint8_t> tmp;
         RenderAndCapture(gl, renderer, "verify", ctrl_st.last_w.load(),
@@ -2307,7 +2434,531 @@ int RunRemoteAcceptance(const ServerProfile& srv, const std::string& target_id,
   return ctrl_st.video_frames.load() >= 5 ? 0 : 1;
 }
 
+// The paired pacing trial has no input, clipboard or file-transfer stream.
+// The host hands its short-lived join string to the orchestrator through a pipe.
+std::mutex pacing_log_mutex;
+std::ofstream pacing_log_file;
+std::string pacing_log_path;
+
+void FlushPacingLog() {
+  std::lock_guard lock(pacing_log_mutex);
+  if (pacing_log_file) pacing_log_file.flush();
+}
+
+void OnPacingLog(const MiniRtcLogRecord* record, void*) {
+  if (!record || !record->message) return;
+  const std::string msg(record->message, record->message_size);
+  {
+    std::lock_guard lock(pacing_log_mutex);
+    if (!pacing_log_file && !pacing_log_path.empty())
+      pacing_log_file.open(pacing_log_path, std::ios::binary | std::ios::app);
+    if (pacing_log_file) {
+      pacing_log_file << '[' << record->timestamp_us << "] [" << int(record->level) << "] ["
+                      << (record->source_file ? record->source_file : "") << ':'
+                      << record->source_line << "] " << msg << '\n';
+    }
+  }
+  const auto local = msg.find("selected_local=");
+  const auto remote = msg.find(" selected_remote=", local);
+  if (local != std::string::npos && remote != std::string::npos) {
+    const auto end = msg.find_first_of(" ;\r\n", remote + 17);
+    std::printf("PACE_ROUTE %s\n", msg.substr(local, end - local).c_str());
+    return;
+  }
+  for (const char* field : {"NVENC", "NVDEC", "Video admission blocked", "Video recovery degraded",
+                            "Delayed recovery keyframe", "Decoded video gap", "Keyframe recovery queued",
+                            "Pacer wake lateness", "route reset:", "Use video decoder", "Use video encoder"}) {
+    if (msg.find(field) != std::string::npos) {
+      std::printf("PACE_LOG %lld %s\n", static_cast<long long>(record->timestamp_us), msg.c_str());
+      return;
+    }
+  }
+}
+
+int64_t WallUs() {
+  return std::chrono::duration_cast<std::chrono::microseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+struct PacingPeer {
+  VerifyPeer peer;
+  std::mutex decode_mutex;
+  std::ofstream decoded;
+  pacing_diag::ImageCapture images;
+};
+
+int RunPacingSelfTest(const std::string& out_dir) {
+  namespace pd = pacing_diag;
+  WSADATA wsa{};
+  if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 1;
+  SOCKET receiver = socket(AF_INET, SOCK_DGRAM, 0);
+  SOCKET sender = socket(AF_INET, SOCK_DGRAM, 0);
+  sockaddr_in local{};
+  local.sin_family = AF_INET;
+  local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  local.sin_port = 0;
+  int rc = 1;
+  auto cleanup = [&] {
+    if (sender != INVALID_SOCKET) closesocket(sender);
+    if (receiver != INVALID_SOCKET) closesocket(receiver);
+    WSACleanup();
+  };
+  if (receiver == INVALID_SOCKET || sender == INVALID_SOCKET ||
+      bind(receiver, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0) {
+    cleanup(); return 1;
+  }
+  int local_size = sizeof(local);
+  getsockname(receiver, reinterpret_cast<sockaddr*>(&local), &local_size);
+  DWORD timeout = 1000;
+  setsockopt(receiver, SOL_SOCKET, SO_RCVTIMEO,
+             reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+  auto send_rtp = [&](uint16_t sequence, uint32_t timestamp) {
+    std::array<uint8_t, 160> packet{};
+    packet[0] = 0x80;
+    packet[1] = 101;
+    packet[2] = static_cast<uint8_t>(sequence >> 8);
+    packet[3] = static_cast<uint8_t>(sequence);
+    packet[4] = static_cast<uint8_t>(timestamp >> 24);
+    packet[5] = static_cast<uint8_t>(timestamp >> 16);
+    packet[6] = static_cast<uint8_t>(timestamp >> 8);
+    packet[7] = static_cast<uint8_t>(timestamp);
+    packet[11] = 7;
+    return sendto(sender, reinterpret_cast<const char*>(packet.data()), packet.size(), 0,
+                  reinterpret_cast<sockaddr*>(&local), sizeof(local));
+  };
+  auto send_rtx = [&](uint16_t sequence, uint16_t original, uint32_t timestamp) {
+    std::array<uint8_t, 160> packet{};
+    packet[0] = 0x80;
+    packet[1] = 126;
+    packet[2] = static_cast<uint8_t>(sequence >> 8);
+    packet[3] = static_cast<uint8_t>(sequence);
+    packet[4] = static_cast<uint8_t>(timestamp >> 24);
+    packet[5] = static_cast<uint8_t>(timestamp >> 16);
+    packet[6] = static_cast<uint8_t>(timestamp >> 8);
+    packet[7] = static_cast<uint8_t>(timestamp);
+    packet[11] = 7;
+    packet[12] = static_cast<uint8_t>(original >> 8);
+    packet[13] = static_cast<uint8_t>(original);
+    return sendto(sender, reinterpret_cast<const char*>(packet.data()), packet.size(), 0,
+                  reinterpret_cast<sockaddr*>(&local), sizeof(local));
+  };
+  auto receive_sequence = [&]() -> int {
+    std::array<uint8_t, 512> packet{};
+    sockaddr_in from{};
+    int from_size = sizeof(from);
+    const int bytes = recvfrom(receiver, reinterpret_cast<char*>(packet.data()), packet.size(), 0,
+                               reinterpret_cast<sockaddr*>(&from), &from_size);
+    return bytes >= 12 ? (static_cast<int>(packet[2]) << 8) | packet[3] : -1;
+  };
+  const auto root = std::filesystem::path(out_dir);
+  std::filesystem::create_directories(root);
+  pd::Config drop;
+  drop.mode = "drop"; drop.frame_period = 1; drop.packet_stride = 1;
+  drop.packet_offset = 0; drop.max_frames = 2;
+  const auto drop_dir = root / "drop";
+  std::filesystem::create_directories(drop_dir);
+  std::ofstream(drop_dir / "fault.arm") << "test";
+  if (!pd::FaultInjector::Instance().Install(drop, drop_dir)) goto done;
+  send_rtp(1, 1000); send_rtp(2, 1001); send_rtp(3, 1002);
+  if (receive_sequence() != 3) {
+    pd::FaultInjector::Instance().Shutdown(); goto done;
+  }
+  if (pd::FaultInjector::Instance().counters().dropped != 2) {
+    pd::FaultInjector::Instance().Shutdown(); goto done;
+  }
+  pd::FaultInjector::Instance().Shutdown();
+
+  {
+    pd::Config rtx;
+    rtx.mode = "drop";
+    rtx.frame_period = 1;
+    rtx.packet_stride = 1;
+    rtx.packet_offset = 0;
+    rtx.max_frames = 2;
+    rtx.drop_rtx = true;
+    const auto rtx_dir = root / "drop-rtx";
+    std::filesystem::create_directories(rtx_dir);
+    std::ofstream(rtx_dir / "fault.arm") << "test";
+    if (!pd::FaultInjector::Instance().Install(rtx, rtx_dir)) goto done;
+    send_rtp(30, 4000);
+    send_rtp(31, 4001);
+    send_rtp(32, 4002);
+    send_rtx(100, 30, 4000);
+    if (receive_sequence() != 32 ||
+        pd::FaultInjector::Instance().counters().dropped != 3 ||
+        pd::FaultInjector::Instance().counters().rtx_dropped != 1) {
+      pd::FaultInjector::Instance().Shutdown();
+      goto done;
+    }
+    pd::FaultInjector::Instance().Shutdown();
+  }
+
+  {
+    pd::Config reorder;
+    reorder.mode = "reorder"; reorder.frame_period = 1; reorder.packet_stride = 1;
+    reorder.packet_offset = 0; reorder.max_frames = 1;
+    const auto reorder_dir = root / "reorder";
+    std::filesystem::create_directories(reorder_dir);
+    std::ofstream(reorder_dir / "fault.arm") << "test";
+    if (!pd::FaultInjector::Instance().Install(reorder, reorder_dir)) goto done;
+    send_rtp(10, 2000); send_rtp(11, 2001);
+    const int first = receive_sequence();
+    const int second = receive_sequence();
+    if (first != 11 || second != 10 ||
+        pd::FaultInjector::Instance().counters().reordered != 1) {
+      pd::FaultInjector::Instance().Shutdown(); goto done;
+    }
+    pd::FaultInjector::Instance().Shutdown();
+  }
+
+  {
+    pd::Config interleaved;
+    interleaved.mode = "drop"; interleaved.frame_period = 2;
+    interleaved.packet_stride = 1; interleaved.packet_offset = 0;
+    interleaved.max_frames = 2;
+    const auto dir = root / "interleaved";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "fault.arm") << "test";
+    if (!pd::FaultInjector::Instance().Install(interleaved, dir)) goto done;
+    send_rtp(20, 3000); send_rtp(21, 3001); send_rtp(22, 3000);
+    send_rtp(23, 3001); send_rtp(24, 3002);
+    const std::array<int, 2> expected{21, 23};
+    for (const int sequence : expected) {
+      if (receive_sequence() != sequence) {
+        pd::FaultInjector::Instance().Shutdown(); goto done;
+      }
+    }
+    if (pd::FaultInjector::Instance().counters().dropped != 3 ||
+        pd::FaultInjector::Instance().counters().targeted_frames != 2) {
+      pd::FaultInjector::Instance().Shutdown(); goto done;
+    }
+    pd::FaultInjector::Instance().Shutdown();
+  }
+
+  {
+    pd::Config burst;
+    burst.mode = "drop";
+    burst.frame_period = 1;
+    burst.packet_stride = 1;
+    burst.packet_offset = 0;
+    burst.max_frames = 4;
+    burst.burst_on_frames = 2;
+    burst.burst_off_frames = 2;
+    const auto burst_dir = root / "burst";
+    std::filesystem::create_directories(burst_dir);
+    std::ofstream(burst_dir / "fault.arm") << "test";
+    if (!pd::FaultInjector::Instance().Install(burst, burst_dir)) goto done;
+    for (int index = 0; index < 8; ++index) send_rtp(50 + index, 5000 + index);
+    const std::array<int, 4> expected{52, 53, 56, 57};
+    for (const int sequence : expected) {
+      if (receive_sequence() != sequence) {
+        pd::FaultInjector::Instance().Shutdown();
+        goto done;
+      }
+    }
+    if (pd::FaultInjector::Instance().counters().dropped != 4 ||
+        pd::FaultInjector::Instance().counters().targeted_frames != 4) {
+      pd::FaultInjector::Instance().Shutdown();
+      goto done;
+    }
+    pd::FaultInjector::Instance().Shutdown();
+  }
+
+  {
+    pd::Config wall;
+    wall.mode = "drop";
+    wall.frame_period = 1;
+    wall.packet_stride = 1;
+    wall.packet_offset = 0;
+    wall.max_frames = 2;
+    wall.burst_on_ms = 25;
+    wall.burst_off_ms = 10000;
+    const auto wall_dir = root / "wall-burst";
+    std::filesystem::create_directories(wall_dir);
+    std::ofstream(wall_dir / "fault.arm") << "test";
+    if (!pd::FaultInjector::Instance().Install(wall, wall_dir)) goto done;
+    send_rtp(60, 6000);
+    send_rtp(61, 6001);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    send_rtp(62, 6002);
+    if (receive_sequence() != 62 ||
+        pd::FaultInjector::Instance().counters().dropped != 2) {
+      pd::FaultInjector::Instance().Shutdown();
+      goto done;
+    }
+    pd::FaultInjector::Instance().Shutdown();
+  }
+
+  {
+    const auto image_dir = root / "image";
+    std::filesystem::create_directories(image_dir);
+    std::ofstream(image_dir / "image.capture") << "test";
+    std::ofstream(image_dir / "capture.arm") << "test";
+    pd::ImageCapture images;
+    images.Init(image_dir);
+    std::vector<uint8_t> nv12(static_cast<size_t>(2560) * 1440 * 3 / 2, 128);
+    MiniRtcNativeVideoFrame native{};
+    native.struct_size = sizeof(native);
+    native.type = MiniRtcNativeVideoFrameCpuNv12;
+    native.width = 2560; native.height = 1440;
+    native.owner = nv12.data();
+    native.copy_to_nv12 = [](void* owner, uint8_t* destination, size_t size) {
+      std::memcpy(destination, owner, size); return 0;
+    };
+    MiniRtcVideoFrame frame{};
+    frame.native_frame = &native; frame.width = 2560; frame.height = 1440;
+    frame.captured_timestamp = 55;
+    const auto decoded = images.SaveDecoded(frame);
+    std::vector<uint8_t> rgb(static_cast<size_t>(2418) * 1360 * 3, 128);
+    const auto rendered = images.SaveRenderedRgb(1, 55, rgb, 2418, 1360);
+    if (decoded.empty() || rendered.empty() ||
+        !std::filesystem::exists(image_dir / "decoded" / decoded) ||
+        !std::filesystem::exists(image_dir / "rendered" / rendered)) goto done;
+    pd::SyntheticSource source;
+    if (!source.Init(root / "synthetic")) goto done;
+    if (std::filesystem::file_size(root / "synthetic" / "source" / "source_tile.bgra") !=
+        static_cast<size_t>(2560) * 2880 * 4) goto done;
+
+    pd::Config corrupt;
+    corrupt.mode = "corrupt";
+    corrupt.frame_period = 1;
+    corrupt.packet_stride = 1;
+    corrupt.packet_offset = 0;
+    corrupt.max_frames = 1;
+    corrupt.seed = 42;
+    corrupt.corrupt_bytes = 4;
+    const auto corrupt_dir = root / "corrupt";
+    std::filesystem::create_directories(corrupt_dir);
+    std::ofstream(corrupt_dir / "fault.arm") << "test";
+    if (!pd::FaultInjector::Instance().Install(corrupt, corrupt_dir)) goto done;
+    send_rtp(77, 4097);
+    std::vector<uint8_t> recv_buf(256, 0);
+    int n_rx = recvfrom(receiver, reinterpret_cast<char*>(recv_buf.data()),
+                        static_cast<int>(recv_buf.size()), 0, nullptr, nullptr);
+    if (n_rx != 160 || pd::FaultInjector::Instance().counters().corrupted != 1 ||
+        recv_buf[12] != 0 || recv_buf[128] == 0) {
+      pd::FaultInjector::Instance().Shutdown();
+      goto done;
+    }
+    pd::FaultInjector::Instance().Shutdown();
+  }
+  std::printf("PACING_SELFTEST PASS drop=2 reorder=11-before-10 corrupt=1 images=2 synthetic_tile=ok\n");
+  rc = 0;
+done:
+  cleanup();
+  return rc;
+}
+
+int RunPacingPeer(const ServerProfile& srv, const std::string& out_dir,
+                  bool host, int duration_sec, bool enable_srtp,
+                  MiniRtcVideoCodec video_codec,
+                  const std::string& cli_target) {
+  const auto stop_file = std::filesystem::path(out_dir) / "stop";
+  PacingPeer state{{host ? "HOST" : "CTRL"}, {}, {}};
+  state.images.Init(out_dir);
+  OffscreenGlContext gl;
+  crossdesk::OpenGlVideoRenderer renderer;
+  std::ofstream rendered;
+  std::string target, user;
+  if (!host) {
+    if (!cli_target.empty()) {
+      target = cli_target;
+    } else {
+      const auto name = std::filesystem::path(out_dir).filename().string();
+      if (name.size() != 43 || name.compare(0, 11, "HagePacing_") != 0 ||
+          name.find_first_not_of("0123456789abcdef", 11) != std::string::npos) return 2;
+      const auto pipe_name = std::string(R"(\\.\pipe\)") + name;
+      HANDLE pipe = CreateFileA(pipe_name.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                                SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+      if (pipe == INVALID_HANDLE_VALUE) return 2;
+      char ticket[256]{};
+      DWORD received = 0;
+      const auto read = ReadFile(pipe, ticket, sizeof(ticket)-1, &received, nullptr);
+      CloseHandle(pipe);
+      if (!read || received == 0 || received >= sizeof(ticket)-1) return 2;
+      target.assign(ticket, received);
+      SecureZeroMemory(ticket, sizeof(ticket));
+    }
+    const auto at = target.find('@');
+    if (at == std::string::npos || at == 0 || at+1 == target.size()) return 2;
+    user = "C-" + target.substr(0, at);
+    if (!gl.Init() || !renderer.Setup() || !gl.PrepareFbo(2418, 1360)) {
+      std::fprintf(stderr, "PACE_ERROR offscreen renderer unavailable\n");
+      return 1;
+    }
+    renderer.SetSelectedStream("verify");
+    renderer.SetSharpeningLevel(1);
+    state.peer.renderer = &renderer;
+    state.decoded.open(std::filesystem::path(out_dir) / "decoded.csv");
+    rendered.open(std::filesystem::path(out_dir) / "rendered.csv");
+    state.decoded << "wall_us,capture_us,receive_us,decode_us,width,height,preview\n";
+    rendered << "wall_us,sequence,capture_us,width,height,preview\n";
+  }
+
+  MiniRtcParams params{};
+  std::snprintf(params.signal_server_ip, sizeof(params.signal_server_ip), "%s", srv.signal_host.c_str());
+  params.signal_server_port = srv.signal_port;
+  std::snprintf(params.log_path, sizeof(params.log_path), "%s", out_dir.c_str());
+  params.user_id = user.c_str();
+  params.user_data = &state.peer;
+  params.hardware_acceleration = true;
+  params.native_video_output = !host;
+  params.turn_mode = MiniRtcTurnAutoUdpTcp;
+  params.relay_max_bitrate_bps = srv.relay_max_bitrate_bps;
+  params.enable_srtp = enable_srtp;
+  params.video_content_type = MiniRtcVideoContentType::ScreenContent;
+  params.video_quality = MiniRtcVideoQualityHigh;
+  params.video_frame_rate = 60;
+  params.video_degradation_preference = MiniRtcVideoDegradationPreference::MaintainResolution;
+  params.desktop_encoding_mode = MiniRtcDesktopEncodingMode::EncoderDefault;
+  params.on_signal_status = OnSignal;
+  params.on_connection_status = OnConn;
+  params.on_net_status_report = OnNet;
+  state.peer.pacing_decodes = host ? nullptr : &state.decoded;
+  state.peer.pacing_images = host ? nullptr : &state.images;
+  params.on_receive_video_frame = [](const MiniRtcVideoFrame* f, const char* id, size_t len,
+                                     const char* stream, size_t stream_len, void* ud) {
+    if (!f) return;
+    OnVideo(f, id, len, stream, stream_len, ud);
+    auto* p = static_cast<VerifyPeer*>(ud);
+    std::string preview;
+    if (p->pacing_images) preview = p->pacing_images->SaveDecoded(*f);
+    if (p->pacing_decodes) {
+      std::lock_guard lock(p->mtx);
+      *p->pacing_decodes << WallUs() << ',' << f->captured_timestamp << ',' << f->received_timestamp
+                         << ',' << f->decoded_timestamp << ',' << f->width << ',' << f->height
+                         << ',' << preview << '\n';
+    }
+  };
+  params.on_receive_audio_buffer = OnAudio;
+  params.on_receive_data_buffer = [](const char*, size_t, const char*, size_t, const char*, size_t, void*) {};
+  const auto fault_config = host ? pacing_diag::ReadFaultConfig() : pacing_diag::Config{};
+  if (host) {
+    pacing_diag::PrintFaultConfig(fault_config);
+    if (!pacing_diag::FaultInjector::Instance().Install(fault_config, out_dir)) {
+      std::fprintf(stderr, "PACE_ERROR could not install the process-local fault hook\n");
+      return 1;
+    }
+  }
+  auto* peer = MiniRtcCreatePeerWithVideoCodec(&params, out_dir.c_str(), video_codec);
+  if (!peer) return 1;
+  if (host) MiniRtcAddVideoStream(peer, "Display2");
+  MiniRtcAddDataStream(peer, "pacing-sync", true);
+  MiniRtcInit(peer);
+  const auto login_timeout = Clock::now() + std::chrono::seconds(20);
+  while (Clock::now() < login_timeout && !state.peer.signal_ok.load())
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+  if (host) {
+    std::lock_guard lock(state.peer.mtx);
+    if (state.peer.assigned_identity.find('@') != std::string::npos) {
+      std::printf("PACE_JOIN=%s\n", state.peer.assigned_identity.c_str());
+      std::ofstream ready(std::filesystem::path(out_dir) / "host_ready.txt",
+                          std::ios::binary | std::ios::trunc);
+      ready << state.peer.assigned_identity << "\n";
+    }
+  } else if (state.peer.signal_ok) {
+    MiniRtcJoinConnection(peer, target.c_str());
+  }
+  const auto join_timeout = Clock::now() + std::chrono::seconds(50);
+  while (!state.peer.connected && Clock::now() < join_timeout && !std::filesystem::exists(stop_file))
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+  int rc = state.peer.connected ? 0 : 1;
+  std::atomic<int> inputs{0};
+  crossdesk::ScreenCapturerDxgi capture;
+  pacing_diag::SyntheticSource synthetic_source;
+  const bool synthetic = host && pacing_diag::ReadEnvFlag("HAGEDESK_SYNTHETIC");
+  if (synthetic) {
+    if (!synthetic_source.Init(out_dir)) rc = 1;
+    else std::printf("PACE_SOURCE synthetic-NV12 2560x1440 fps=60 preference=1 color_444=false\n");
+  }
+  if (host && !synthetic && rc == 0) {
+    rc = capture.Init(60, [&](unsigned char*, int size, int w, int h, const char*,
+                              const MiniRtcNativeVideoFrame* native) {
+      if (!state.peer.connected || !native || native->type != MiniRtcNativeVideoFrameD3D11Nv12 ||
+          w != 2560 || h != 1440) return;
+      std::string remote;
+      { std::lock_guard lock(state.peer.mtx); remote = state.peer.remote_peer_id; }
+      if (remote.empty()) return;
+      MiniRtcVideoFrame frame{};
+      frame.native_frame = native;
+      frame.width = w; frame.height = h; frame.size = size;
+      frame.captured_timestamp = MiniRtcGetSystemTimeMicros(peer);
+      MiniRtcSendVideoFrameToPeer(peer, &frame, "Display2", remote.data(), remote.size());
+      ++inputs;
+    });
+    const auto displays = capture.GetDisplayInfoList();
+    int selected = -1;
+    for (size_t i=0; i<displays.size(); ++i) {
+      const auto& d = displays[i];
+      if (d.name == "DISPLAY2" && d.right-d.left == 2560 && d.bottom-d.top == 1440)
+        selected = static_cast<int>(i);
+    }
+    if (rc == 0) rc = selected < 0 ? -1 : capture.SwitchTo(selected);
+    if (rc == 0) rc = capture.Start(false);
+    if (rc == 0) std::printf("PACE_SOURCE DISPLAY2 2560x1440 shared-NV12 fps=60 preference=1 color_444=false\n");
+  }
+  uint64_t last_sequence = 0;
+  int draws = 0, last_decodes = 0;
+  auto tick = Clock::now();
+  auto next_source = Clock::now();
+  const auto until = tick + std::chrono::seconds(std::clamp(duration_sec, 10, 240));
+  while (rc == 0 && state.peer.connected && Clock::now() < until && !std::filesystem::exists(stop_file)) {
+    if (host && synthetic && Clock::now() >= next_source) {
+      std::string remote;
+      { std::lock_guard lock(state.peer.mtx); remote = state.peer.remote_peer_id; }
+      if (synthetic_source.SendNext(peer, remote) == 0) ++inputs;
+      const auto now = Clock::now();
+      next_source += std::chrono::microseconds(16666);
+      if (now - next_source > std::chrono::milliseconds(100))
+        next_source = now + std::chrono::microseconds(16666);
+    }
+    if (!host && renderer.HasPendingFrame("verify")) {
+      const auto outcome = renderer.RenderLatest("verify", 2418, 1360, 0, 0, false);
+      if (outcome.result == crossdesk::VideoRenderer::RenderResult::rendered && outcome.sequence != last_sequence) {
+        std::string preview;
+        if (state.images.enabled()) {
+          std::vector<uint8_t> rgb;
+          if (gl.ReadRgbTopDown(rgb, 2418, 1360)) {
+            preview = state.images.SaveRenderedRgb(outcome.sequence,
+                                                   state.images.last_capture_us(), rgb, 2418, 1360);
+          }
+        }
+        rendered << WallUs() << ',' << outcome.sequence << ',' << state.images.last_capture_us()
+                 << ',' << outcome.width << ',' << outcome.height << ',' << preview << '\n';
+        last_sequence = outcome.sequence; ++draws;
+      }
+      glFlush();
+    }
+    if (Clock::now() >= tick) {
+      tick = Clock::now() + std::chrono::seconds(1);
+      std::printf("PACE_SAMPLE wall_us=%lld direct=%d inputs=%d decoded=%d native=%d rendered=%d size=%dx%d\n",
+                  static_cast<long long>(WallUs()), state.peer.traversal_mode == MiniRtcTraversalP2P,
+                  inputs.load(), state.peer.video_frames.load(), state.peer.native_nv12.load(), draws,
+                  state.peer.last_w.load(), state.peer.last_h.load());
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(host ? 15 : 3));
+  }
+  if (host) { capture.Stop(); capture.Destroy(); }
+  FlushPacingLog();
+  MiniRtcDestroyPeer(&peer);
+  FlushPacingLog();
+  if (host) pacing_diag::FaultInjector::Instance().Shutdown();
+  if (!host) renderer.Teardown();
+  std::printf("PACE_END inputs=%d decoded=%d native=%d rendered=%d\n", inputs.load(),
+              state.peer.video_frames.load(), state.peer.native_nv12.load(), draws);
+  return rc == 0 && (host ? inputs.load()>0 : draws>0) ? 0 : 1;
+}
+
 }  // namespace
+
+// Exported only to the diagnostic source TU; the established test pattern stays shared.
+namespace pacing_diag {
+void PacingRenderClearTypeDesktopBgra(std::vector<uint8_t>& bgra,
+                                      std::vector<uint8_t>& rgb_gt,
+                                      int w, int h, int frame_idx) {
+  ::RenderClearTypeDesktopBgra(bgra, rgb_gt, w, h, frame_idx);
+}
+}  // namespace pacing_diag
 
 int main(int argc, char** argv) {
   std::string mode = "loopback";
@@ -2320,6 +2971,12 @@ int main(int argc, char** argv) {
   bool cleartype_gt = false;
   bool multidisplay = false;
   bool test_reconnect = false;
+  bool enable_srtp = true;
+  bool legacy_peer = false;
+  bool no_444 = false;
+  MiniRtcVideoCodec video_codec = MiniRtcVideoCodec::H265;
+  int wait_p2p_ms = 32000;
+  int file_mb = 5;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a.rfind("--mode=", 0) == 0) mode = a.substr(7);
@@ -2333,6 +2990,16 @@ int main(int argc, char** argv) {
     else if (a == "--cleartype-gt") cleartype_gt = true;
     else if (a == "--multidisplay") multidisplay = true;
     else if (a == "--test-reconnect") test_reconnect = true;
+    else if (a == "--srtp=off") enable_srtp = false;
+    else if (a == "--legacy-peer") legacy_peer = true;
+    else if (a == "--no-444") no_444 = true;
+    else if (a == "--codec=h264") video_codec = MiniRtcVideoCodec::H264Only;
+    else if (a == "--codec=h265") video_codec = MiniRtcVideoCodec::H265;
+    else if (a.rfind("--wait-p2p-ms=", 0) == 0) wait_p2p_ms = std::atoi(a.substr(14).c_str());
+    else if (a.rfind("--file-mb=", 0) == 0) file_mb = std::atoi(a.substr(10).c_str());
+  }
+  if (mode == "pacing-selftest") {
+    return RunPacingSelfTest(out_dir);
   }
   if (mode == "caps") {
     std::printf("NVENC_444=%d\nNVDEC_444=%d\n",
@@ -2345,19 +3012,47 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "Failed to load server sidecar: %s\n", sidecar.c_str());
     return 2;
   }
+  const bool pacing_host = mode == "pacing-host";
+  const bool pacing = pacing_host || mode == "pacing-viewer";
+  if (pacing) {
+    if (!pacing_host) {
+      const auto redirect = [&](FILE* stream, const char* name) {
+        FILE* sink = nullptr;
+        if (freopen_s(&sink, "NUL", "w", stream) != 0) return false;
+        FILE* shared = _fsopen((out_dir + name).c_str(), "w", _SH_DENYNO);
+        if (!shared) return false;
+        const bool ok = _dup2(_fileno(shared), _fileno(stream)) == 0;
+        std::fclose(shared);
+        return ok;
+      };
+      if (!redirect(stdout, "/peer-trace.log") || !redirect(stderr, "/peer-errors.log")) return 2;
+    }
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("PACE_PID %lu\n", GetCurrentProcessId());
+  }
   crossdesk::InitLogger(out_dir);
-  MiniRtcConfigureLogging(MiniRtcLogInfo, OnMiniRtcLog, nullptr);
+  crossdesk::TimelineJsonlRecorder timeline_recorder;
+  if (mode == "pacing-host" || mode == "host") {
+    timeline_recorder.Open(std::filesystem::path(out_dir) / "host-timeline.jsonl");
+  } else if (mode == "pacing-viewer" || mode == "remote") {
+    timeline_recorder.Open(std::filesystem::path(out_dir) / "ctrl-timeline.jsonl");
+  }
+  if (pacing) pacing_log_path = out_dir + "/minirtc.log";
+  MiniRtcConfigureLogging(MiniRtcLogInfo, pacing ? OnPacingLog : OnMiniRtcLog, nullptr);
   MiniRtcSetCustomTlsTrust(srv.ca_pem.c_str(), srv.spki_pin.c_str());
+  if (pacing) return RunPacingPeer(srv, out_dir, pacing_host, duration_sec, enable_srtp, video_codec, target);
 
   if (mode == "host") {
-    return RunRemoteHost(srv, source_mode, turn_mode, duration_sec, multidisplay, out_dir);
+    return RunRemoteHost(srv, source_mode, turn_mode, duration_sec, multidisplay,
+                         video_codec, legacy_peer, no_444, enable_srtp, out_dir);
   }
   if (mode == "remote") {
     if (target.empty()) {
       std::fprintf(stderr, "Missing --target=<id@password>\n");
       return 2;
     }
-    return RunRemoteAcceptance(srv, target, turn_mode, cleartype_gt, test_reconnect, out_dir);
+    return RunRemoteAcceptance(srv, target, turn_mode, cleartype_gt, test_reconnect,
+                               video_codec, wait_p2p_ms, file_mb, enable_srtp, out_dir);
   }
   return RunLoopbackSuite(srv, out_dir);
 }

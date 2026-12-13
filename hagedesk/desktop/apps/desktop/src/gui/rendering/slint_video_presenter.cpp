@@ -90,6 +90,8 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
   VideoLatencyFrame gl_pending_timing;
   bool gl_use_pixel_buffers = false;
   VideoRenderer::RenderOutcome gl_last_outcome;
+  AfterRenderCallback after_render_callback;
+  uint64_t gl_after_render_notified_sequence = 0;
   uint64_t gl_requested_sequence = 0;
   bool gl_redraw_pending = false;
   uint64_t gl_last_counted_sequence = 0;
@@ -129,6 +131,7 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
           if (state == slint::RenderingState::RenderingSetup && stream) {
             gl_use_pixel_buffers = false;
             gl_last_outcome = {};
+            gl_after_render_notified_sequence = 0;
             gl_requested_sequence = 0;
             gl_redraw_pending = false;
             gl_last_counted_sequence = 0;
@@ -170,10 +173,18 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
                 rounded_window ? static_cast<int>(std::lround(
                                      kStreamWindowCornerRadius * scale_factor))
                                : 0;
+            VideoCrop source_crop;
+            const VideoCrop* crop = nullptr;
+            if ((*stream)->get_native_crop_active()) {
+              source_crop = {
+                  (*stream)->get_native_crop_x(), (*stream)->get_native_crop_y(),
+                  (*stream)->get_native_crop_width(), (*stream)->get_native_crop_height()};
+              crop = &source_crop;
+            }
             const auto outcome = opengl_renderer->RenderLatest(
                 remote_id, static_cast<int>(window_size.width),
                 static_cast<int>(window_size.height), top_inset, corner_radius,
-                (*stream)->get_windows_titlebar());
+                (*stream)->get_windows_titlebar(), crop);
             if (outcome.result == VideoRenderer::RenderResult::idle) {
               // Keep redraws pending until the surface becomes non-empty.
               gl_requested_sequence = 0;
@@ -241,6 +252,17 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
             return;
           }
 
+          if (state == slint::RenderingState::AfterRendering && opengl_renderer &&
+              after_render_callback &&
+              gl_last_outcome.result == VideoRenderer::RenderResult::rendered) {
+            const auto [sequence, timing] = opengl_renderer->LastRenderedTiming();
+            if (sequence && sequence != gl_after_render_notified_sequence) {
+              gl_after_render_notified_sequence = sequence;
+              after_render_callback(sequence, timing);
+            }
+            return;
+          }
+
           if (state == slint::RenderingState::RenderingTeardown) {
             if (opengl_renderer) {
               opengl_renderer->Teardown();
@@ -256,6 +278,7 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
             gl_pending_sequence = 0;
             gl_pending_frame.clear();
             gl_last_outcome = {};
+            gl_after_render_notified_sequence = 0;
             gl_requested_sequence = 0;
             gl_redraw_pending = false;
           }
@@ -587,6 +610,13 @@ SlintVideoPresenter::PresentResult SlintVideoPresenter::Present(
   result.height = frame.height;
   result.new_frames += impl_->MarkPresented(frame.sequence);
   return result;
+}
+
+void SlintVideoPresenter::SetAfterRenderCallback(AfterRenderCallback callback) {
+#if !defined(__APPLE__) && !defined(__OHOS__)
+  std::lock_guard lock(impl_->gl_mutex);
+  impl_->after_render_callback = std::move(callback);
+#endif
 }
 
 void SlintVideoPresenter::Detach() {

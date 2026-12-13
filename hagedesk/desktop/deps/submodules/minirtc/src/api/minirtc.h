@@ -1197,6 +1197,46 @@ MINIRTC_API MiniRtcJoinFailure MiniRtcParseJoinFailure(const char* message, size
  */
 MINIRTC_API int64_t MiniRtcGetSystemTimeMicros(MiniRtcPeerPtr* peer_ptr);
 
+typedef enum MiniRtcTimelineStage {
+  kMiniRtcTimelineUnknown = 0,
+  kMiniRtcTimelineHostFirRecv = 1,
+  kMiniRtcTimelineHostAdmission = 2,
+  kMiniRtcTimelineHostEncodeEnd = 3,
+  kMiniRtcTimelineHostPacketFirst = 4,
+  kMiniRtcTimelineHostPacketLast = 5,
+  kMiniRtcTimelineRouteChange = 6,
+  kMiniRtcTimelineCtrlFirReq = 7,
+  kMiniRtcTimelineCtrlReassemblyComplete = 8,
+  kMiniRtcTimelineCtrlDecodeResult = 9,
+  kMiniRtcTimelineHostRtpSample = 10,
+  kMiniRtcTimelineCtrlRtpSample = 11,
+  kMiniRtcTimelineCtrlRtcpRrSent = 12,
+  kMiniRtcTimelineHostRtcpRrRecv = 13,
+} MiniRtcTimelineStage;
+
+typedef struct MiniRtcTimelineEvent {
+  int32_t stage;
+  int32_t status;
+  int64_t steady_us;
+  int64_t wall_us;
+  uint32_t ssrc;
+  uint32_t rtp_timestamp;
+  uint32_t seq_nr;
+  uint32_t bytes;
+  int32_t aux0;
+  int32_t aux1;
+  uint32_t flags;
+  char channel[64];
+} MiniRtcTimelineEvent;
+
+typedef void (*MiniRtcTimelineCallback)(const MiniRtcTimelineEvent* event,
+                                        void* user_data);
+
+/// Install or clear (callback == nullptr) a process-local, read-only timeline
+/// trace observer for diagnostic builds and tests.
+MINIRTC_API void MiniRtcSetTimelineCallback(MiniRtcTimelineCallback callback,
+                                            void* user_data);
+
 /// Configure process-wide in-memory custom Root CA PEM and/or leaf SPKI
 /// SHA-256 pin (64 hex chars) for self-hosted TLS without modifying OS trust
 /// stores. Pass nullptr or empty string to clear either value.

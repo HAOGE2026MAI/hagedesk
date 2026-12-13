@@ -7,6 +7,8 @@
 #ifndef _CUDA_OPENGL_INTEROP_H_
 #define _CUDA_OPENGL_INTEROP_H_
 
+#include <cstdint>
+
 #include "minirtc.h"
 
 namespace crossdesk {
@@ -14,6 +16,12 @@ namespace crossdesk {
 bool IsCudaDeviceAvailable();
 
 struct CudaOpenGlVideoBuffer;
+
+struct CudaUploadTimings {
+  uint64_t map_us = 0;
+  uint64_t memcpy_us = 0;
+  uint64_t unmap_us = 0;
+};
 
 // These operations require the matching GL context to be current. The caller
 // owns the GL buffer and must allocate its storage before registering it.
@@ -25,6 +33,9 @@ CudaOpenGlVideoBuffer* CreateCudaOpenGlVideoBuffer(
 // must wait for the previous GL fence. Frames must use the same CUDA context.
 int UploadCudaFrameToOpenGlBuffer(CudaOpenGlVideoBuffer* buffer,
                                  const MiniRtcNativeVideoFrame* frame);
+int UploadCudaFrameToOpenGlBuffer(CudaOpenGlVideoBuffer* buffer,
+                                 const MiniRtcNativeVideoFrame* frame,
+                                 CudaUploadTimings* timings);
 
 // Finish prior GL use before calling. Waits for CUDA work and releases retained
 // frames; the caller may then resize/delete the GL buffer. Accepts null.

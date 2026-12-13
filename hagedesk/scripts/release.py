@@ -605,6 +605,33 @@ def cmd_collect_logs(args: argparse.Namespace) -> None:
     print(f"bundled {count} log file(s) -> {out_zip}")
 
 
+def cmd_build_e2e(args: argparse.Namespace) -> None:
+    if not check_portable_conf() or not check_cuda_conf():
+        raise SystemExit("Run release.py build with the current version before building the E2E verifier")
+    if not args.pacing_trial:
+        run_cmd(["xmake", "build", "hagedesk_e2e_verify"], cwd=DESKTOP)
+        return
+    # Only the isolated trial executable links this translation unit. The shipping
+    # archive and the receiver keep the original setter; no vendor file is written.
+    engine = DESKTOP / "deps" / "submodules" / "minirtc"
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=engine).strip():
+        raise SystemExit("Pacing trial requires a clean MiniRTC tree")
+    original = subprocess.check_output(["git", "show", "HEAD:src/qos/pacing_controller.cc"], cwd=engine).decode("utf-8")
+    setter = "  send_burst_interval_ = burst_interval;"
+    if original.count(setter) != 1:
+        raise SystemExit("Unknown pacing setter; inspect the new baseline before testing")
+    text = original.replace(setter, "  send_burst_interval_ = DiagnosticSendInterval(burst_interval);")
+    output = DESKTOP / "build" / "pacing-policy-test" / "pacing_policy_body.inc"
+    output.parent.mkdir(exist_ok=True)
+    if output.exists():
+        if output.read_text(encoding="utf-8") != text.replace("\r\n", "\n"):
+            raise SystemExit(f"Unrecognized generated test artifact; not overwriting {output}")
+    else:
+        with output.open("x", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    run_cmd(["xmake", "build", "hagedesk_pacing_host_trial"], cwd=DESKTOP)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="HageDesk release & diagnostics CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -614,6 +641,10 @@ def main() -> None:
     p_next = sub.add_parser("next-version", help="Compute next version (满 10 进一位)")
     p_next.add_argument("--apply", action="store_true", help="Write next version to options.lua")
     p_next.set_defaults(func=cmd_next_version)
+
+    p_e2e = sub.add_parser("build-e2e", help="Build the E2E verifier with the configured portable/CUDA baseline")
+    p_e2e.add_argument("--pacing-trial", action="store_true", help="Build only the isolated 40/5 ms host, not a release artifact")
+    p_e2e.set_defaults(func=cmd_build_e2e)
 
     p_build = sub.add_parser("build", help="Configure portable mode and build all 9 release binaries")
     p_build.add_argument("version", help="Target version (e.g. 1.1.1)")

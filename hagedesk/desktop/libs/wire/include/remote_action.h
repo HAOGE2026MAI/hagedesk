@@ -252,6 +252,23 @@ struct PrivacyStatus {
   uint32_t local_unlock_revision;
 };
 
+enum class VideoSettingsChangeCause : int {
+  kManual = 0,
+  kDisplaySwitch = 1,
+  kRouteChange = 2,
+  kBandwidthDowngrade = 3,
+  kRecoveryDowngrade = 4,
+};
+
+enum class VideoSettingsFallbackReason : int {
+  kNone = 0,
+  kColor444Unsupported = 1,
+  kHighFrameRateUnsupported = 2,
+  kEncoderReconfigFailed = 3,
+  kCodecNotHevc = 4,
+  kPeerLegacy = 5,
+};
+
 struct VideoSettings {
   int quality;     // 0: low, 1: medium, 2: high
   int frame_rate;  // One of kVideoFrameRates.
@@ -259,6 +276,11 @@ struct VideoSettings {
   uint32_t request_id;
   bool accepted;   // Only meaningful in video_settings_status.
   bool color_444;  // Optional; request or confirm HEVC YUV 4:4:4 mode.
+  // Optional extensions omitted on the wire when zero for legacy compatibility.
+  int change_cause;     // VideoSettingsChangeCause (0 = manual).
+  int fallback_reason;  // VideoSettingsFallbackReason (0 = none).
+  int actual_width;     // Optional host-reported frame width (0 = unspecified).
+  int actual_height;    // Optional host-reported frame height (0 = unspecified).
 };
 
 struct VideoCodecStatus {

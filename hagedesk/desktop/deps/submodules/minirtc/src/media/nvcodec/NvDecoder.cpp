@@ -670,8 +670,11 @@ int NvDecoder::HandlePictureDisplay(CUVIDPARSERDISPINFO *pDispInfo) {
   if (result == CUDA_SUCCESS &&
       (DecodeStatus.decodeStatus == cuvidDecodeStatus_Error ||
        DecodeStatus.decodeStatus == cuvidDecodeStatus_Error_Concealed)) {
-    printf("Decode Error occurred for picture %d\n",
-           m_decodeSurfaces[pDispInfo->picture_index].decodeOrder);
+    m_displayError.store(true);
+    // Balance the context before an unmap failure can escape the callback.
+    CUDA_DRVAPI_CALL(cuCtxPopCurrent_ld(NULL));
+    NVDEC_API_CALL(cuvidUnmapVideoFrame_ld(m_hDecoder, dpSrcFrame));
+    return 1;
   }
 
   uint8_t *pDecodedFrame = nullptr;

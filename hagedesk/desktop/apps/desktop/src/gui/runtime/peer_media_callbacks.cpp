@@ -58,10 +58,49 @@ void PeerEventHandler::OnReceiveVideoBuffer(
     const auto local_now_us = MiniRtcGetSystemTimeMicros(
         handler->IsDirect() ? handler->DirectPeer() : props->peer_);
     const auto* received_native = GetNativeVideoFrame(video_frame);
-    props->received_video_stats_.Record(
-        received_native ? received_native->width : video_frame->width,
-        received_native ? received_native->height : video_frame->height,
-        timing_now);
+    const int observed_w =
+        received_native ? static_cast<int>(received_native->width) : video_frame->width;
+    const int observed_h =
+        received_native ? static_cast<int>(received_native->height) : video_frame->height;
+    const int observed_color =
+        (received_native &&
+         received_native->type == MiniRtcNativeVideoFrameCudaYuv444)
+            ? 2
+            : 1;
+    props->received_video_stats_.Record(observed_w, observed_h, timing_now);
+    {
+      std::lock_guard lock(props->video_settings_mutex_);
+      const int prev_w = props->observed_video_width_;
+      const int prev_h = props->observed_video_height_;
+      props->observed_video_width_ = observed_w;
+      props->observed_video_height_ = observed_h;
+      props->observed_video_color_mode_ = observed_color;
+      if (observed_w > 0 && observed_h > 0) {
+        if (props->baseline_display_width_ == 0 ||
+            observed_w > props->baseline_display_width_ ||
+            observed_h > props->baseline_display_height_) {
+          props->baseline_display_width_ = observed_w;
+          props->baseline_display_height_ = observed_h;
+          if (props->video_settings_change_cause_ ==
+                  static_cast<int>(VideoSettingsChangeCause::kBandwidthDowngrade) ||
+              props->video_settings_change_cause_ ==
+                  static_cast<int>(VideoSettingsChangeCause::kRecoveryDowngrade)) {
+            props->video_settings_change_cause_ =
+                static_cast<int>(VideoSettingsChangeCause::kManual);
+          }
+        } else if (prev_w > 0 && prev_h > 0 &&
+                   (observed_w < prev_w || observed_h < prev_h) &&
+                   props->video_settings_change_cause_ !=
+                       static_cast<int>(VideoSettingsChangeCause::kDisplaySwitch)) {
+          const auto net = props->net_traffic_stats_.Load();
+          props->video_settings_change_cause_ = static_cast<int>(
+              net.video_inbound_stats.loss_rate > 0.005f
+                  ? VideoSettingsChangeCause::kRecoveryDowngrade
+                  : VideoSettingsChangeCause::kBandwidthDowngrade);
+        }
+        props->video_settings_first_frame_confirmed_ = true;
+      }
+    }
     // Convert only visible thumbnails, off the UI thread. A session retains
     // one latest RGBA image, not an unbounded queue of frames.
     const int preview_width = props->gallery_preview_width_.load();
@@ -128,7 +167,8 @@ void PeerEventHandler::OnReceiveVideoBuffer(
       return;
     }
     const auto timing = props->video_latency_->Frame(
-        video_frame->captured_timestamp, local_now_us, timing_now);
+        video_frame->captured_timestamp, local_now_us, timing_now,
+        video_frame->decoded_timestamp);
     bool background_snapshot_only = false;
     auto native_renderer = props->GetVideoRenderer();
     if (native_renderer && native_renderer->IsActive()) {

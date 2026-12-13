@@ -3,9 +3,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "platform/video_renderer.h"
@@ -55,7 +57,11 @@ public:
   // underlay to Slint's custom rounded window surface.
   RenderOutcome RenderLatest(std::string_view remote_id, int target_width,
                              int target_height, int top_inset_pixels,
-                             int corner_radius_pixels, bool transparent_top_inset = false);
+                             int corner_radius_pixels, bool transparent_top_inset = false,
+                             const VideoCrop* source_crop = nullptr);
+
+  // Valid only on the rendering thread, immediately after RenderLatest.
+  std::pair<uint64_t, VideoLatencyFrame> LastRenderedTiming() const;
 
   // Used during disconnect cleanup so thumbnail generation does not require a
   // second per-frame CPU copy during normal playback.
@@ -64,6 +70,8 @@ public:
                       int *height) const override;
 
   void SetSharpeningLevel(int level) override;
+  void SetRenderTraceCallback(
+      std::function<void(const RenderTraceSample&)> cb) override;
 
 private:
   SubmitResult SubmitNv12Internal(std::string_view remote_id,

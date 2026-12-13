@@ -209,6 +209,7 @@ struct ConnectionState {
     bool remember_password = false;
     bool background = false;
     bool force_h264_fallback = false;
+    bool session_force_relay = false;
   };
   std::unordered_map<std::string, PendingReconnect> pending_reconnects_;
 
@@ -222,6 +223,7 @@ struct ConnectionState {
     bool auto_reconnect_scheduled = false;
     bool preserve_stream_window = false;
     bool force_h264_fallback = false;
+    bool session_force_relay = false;
   };
   std::unordered_map<std::string, SessionReconnectTracker>
       session_reconnect_trackers_;
@@ -245,6 +247,8 @@ struct ConnectionState {
   std::map<std::pair<std::shared_ptr<Thumbnail>, std::string>, IncomingHistory>
       pending_controller_history_;
   std::unordered_set<std::string> codec_status_controllers_;
+  std::unordered_map<std::string, MiniRtcTraversalMode>
+      controller_traversal_modes_;
   // Cursor position is sampled asynchronously after remote mouse input has
   // been injected. Remember the input source so the sampled position is not
   // immediately echoed back to that same controller as stale feedback.

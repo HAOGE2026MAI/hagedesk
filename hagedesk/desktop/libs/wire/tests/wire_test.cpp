@@ -259,8 +259,48 @@ int main() {
 
     ok &= Expect(parsed_vs.from_json(
                      R"({"type":12,"video_settings":{"quality":2,"frame_rate":60,"preference":2,"request_id":9,"accepted":true}})") &&
-                     parsed_vs.vs.accepted && !parsed_vs.vs.color_444,
-                 "legacy video_settings_status without color_444 must default to false");
+                     parsed_vs.vs.accepted && !parsed_vs.vs.color_444 &&
+                     parsed_vs.vs.change_cause == 0 &&
+                     parsed_vs.vs.fallback_reason == 0 &&
+                     parsed_vs.vs.actual_width == 0 &&
+                     parsed_vs.vs.actual_height == 0,
+                 "legacy video_settings_status without optional fields must default safely");
+
+    // Optional fallback/cause/actual dimensions round-trip and omit when zero.
+    ok &= Expect(status_json.find("fallback_reason") == std::string::npos &&
+                     status_json.find("change_cause") == std::string::npos &&
+                     status_json.find("actual_width") == std::string::npos,
+                 "zero optional video_settings fields must stay omitted for legacy wire compatibility");
+
+    crossdesk::RemoteAction status_fallback{};
+    status_fallback.type = crossdesk::ControlType::video_settings_status;
+    status_fallback.vs = {
+        2, 60, 1, 10, false, false,
+        static_cast<int>(crossdesk::VideoSettingsChangeCause::kRouteChange),
+        static_cast<int>(crossdesk::VideoSettingsFallbackReason::kColor444Unsupported),
+        2560, 1440};
+    const auto fb_json = status_fallback.to_json();
+    ok &= Expect(fb_json.find("\"change_cause\":\"route_change\"") != std::string::npos &&
+                     fb_json.find("\"fallback_reason\":\"color_444_unsupported\"") != std::string::npos &&
+                     fb_json.find("\"actual_width\":2560") != std::string::npos &&
+                     fb_json.find("\"actual_height\":1440") != std::string::npos,
+                 "video_settings_status must serialize non-zero cause/fallback/actual size");
+    ok &= Expect(parsed_vs.from_json(fb_json) &&
+                     !parsed_vs.vs.accepted && !parsed_vs.vs.color_444 &&
+                     parsed_vs.vs.change_cause ==
+                         static_cast<int>(crossdesk::VideoSettingsChangeCause::kRouteChange) &&
+                     parsed_vs.vs.fallback_reason ==
+                         static_cast<int>(crossdesk::VideoSettingsFallbackReason::kColor444Unsupported) &&
+                     parsed_vs.vs.actual_width == 2560 &&
+                     parsed_vs.vs.actual_height == 1440,
+                 "video_settings_status fallback/cause/actual size round trip failed");
+
+    ok &= Expect(parsed_vs.from_json(
+                     R"({"type":12,"video_settings":{"quality":2,"frame_rate":60,"preference":1,"request_id":11,"accepted":true,"change_cause":"future_reason","fallback_reason":"future_fallback"}})") &&
+                     parsed_vs.vs.accepted &&
+                     parsed_vs.vs.change_cause == 0 &&
+                     parsed_vs.vs.fallback_reason == 0,
+                 "unknown future video_settings reason tokens must fall back cleanly");
   }
 
   // A display model is optional: advertised only when known, so peers that

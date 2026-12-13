@@ -408,6 +408,55 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
                                   {"request_id", action.vs.request_id},
                                   {"accepted", action.vs.accepted}};
       if (action.vs.color_444) object["video_settings"]["color_444"] = true;
+      if (action.vs.change_cause != 0) {
+        const char* cause = nullptr;
+        switch (static_cast<VideoSettingsChangeCause>(action.vs.change_cause)) {
+          case VideoSettingsChangeCause::kDisplaySwitch:
+            cause = "display_switch";
+            break;
+          case VideoSettingsChangeCause::kRouteChange:
+            cause = "route_change";
+            break;
+          case VideoSettingsChangeCause::kBandwidthDowngrade:
+            cause = "bandwidth_downgrade";
+            break;
+          case VideoSettingsChangeCause::kRecoveryDowngrade:
+            cause = "recovery_downgrade";
+            break;
+          case VideoSettingsChangeCause::kManual:
+          default:
+            break;
+        }
+        if (cause) object["video_settings"]["change_cause"] = cause;
+      }
+      if (action.vs.fallback_reason != 0) {
+        const char* reason = nullptr;
+        switch (static_cast<VideoSettingsFallbackReason>(action.vs.fallback_reason)) {
+          case VideoSettingsFallbackReason::kColor444Unsupported:
+            reason = "color_444_unsupported";
+            break;
+          case VideoSettingsFallbackReason::kHighFrameRateUnsupported:
+            reason = "high_fps_unsupported";
+            break;
+          case VideoSettingsFallbackReason::kEncoderReconfigFailed:
+            reason = "encoder_reconfig_failed";
+            break;
+          case VideoSettingsFallbackReason::kCodecNotHevc:
+            reason = "codec_not_hevc";
+            break;
+          case VideoSettingsFallbackReason::kPeerLegacy:
+            reason = "peer_legacy";
+            break;
+          case VideoSettingsFallbackReason::kNone:
+          default:
+            break;
+        }
+        if (reason) object["video_settings"]["fallback_reason"] = reason;
+      }
+      if (action.vs.actual_width > 0 && action.vs.actual_height > 0) {
+        object["video_settings"]["actual_width"] = action.vs.actual_width;
+        object["video_settings"]["actual_height"] = action.vs.actual_height;
+      }
       break;
     case ControlType::audio_capture:
       object["audio_capture"] = action.a;
@@ -724,6 +773,56 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.vs.request_id = request_id.get<uint32_t>();
         output.vs.accepted = settings.value("accepted", false);
         output.vs.color_444 = settings.value("color_444", false);
+        output.vs.change_cause = 0;
+        if (auto it = settings.find("change_cause"); it != settings.end()) {
+          if (it->is_string()) {
+            const auto s = it->get<std::string>();
+            if (s == "display_switch")
+              output.vs.change_cause = static_cast<int>(VideoSettingsChangeCause::kDisplaySwitch);
+            else if (s == "route_change")
+              output.vs.change_cause = static_cast<int>(VideoSettingsChangeCause::kRouteChange);
+            else if (s == "bandwidth_downgrade")
+              output.vs.change_cause = static_cast<int>(VideoSettingsChangeCause::kBandwidthDowngrade);
+            else if (s == "recovery_downgrade")
+              output.vs.change_cause = static_cast<int>(VideoSettingsChangeCause::kRecoveryDowngrade);
+          } else if (it->is_number_integer()) {
+            const auto v = it->get<int64_t>();
+            if (v >= 0 && v <= static_cast<int64_t>(VideoSettingsChangeCause::kRecoveryDowngrade))
+              output.vs.change_cause = static_cast<int>(v);
+          }
+        }
+        output.vs.fallback_reason = 0;
+        if (auto it = settings.find("fallback_reason"); it != settings.end()) {
+          if (it->is_string()) {
+            const auto s = it->get<std::string>();
+            if (s == "color_444_unsupported")
+              output.vs.fallback_reason = static_cast<int>(VideoSettingsFallbackReason::kColor444Unsupported);
+            else if (s == "high_fps_unsupported")
+              output.vs.fallback_reason = static_cast<int>(VideoSettingsFallbackReason::kHighFrameRateUnsupported);
+            else if (s == "encoder_reconfig_failed")
+              output.vs.fallback_reason = static_cast<int>(VideoSettingsFallbackReason::kEncoderReconfigFailed);
+            else if (s == "codec_not_hevc")
+              output.vs.fallback_reason = static_cast<int>(VideoSettingsFallbackReason::kCodecNotHevc);
+            else if (s == "peer_legacy")
+              output.vs.fallback_reason = static_cast<int>(VideoSettingsFallbackReason::kPeerLegacy);
+          } else if (it->is_number_integer()) {
+            const auto v = it->get<int64_t>();
+            if (v >= 0 && v <= static_cast<int64_t>(VideoSettingsFallbackReason::kPeerLegacy))
+              output.vs.fallback_reason = static_cast<int>(v);
+          }
+        }
+        output.vs.actual_width = 0;
+        output.vs.actual_height = 0;
+        if (auto wit = settings.find("actual_width"), hit = settings.find("actual_height");
+            wit != settings.end() && hit != settings.end() &&
+            wit->is_number_integer() && hit->is_number_integer()) {
+          const auto w = wit->get<int64_t>();
+          const auto h = hit->get<int64_t>();
+          if (w > 0 && w <= 16384 && h > 0 && h <= 16384) {
+            output.vs.actual_width = static_cast<int>(w);
+            output.vs.actual_height = static_cast<int>(h);
+          }
+        }
         break;
       }
       case ControlType::audio_capture:

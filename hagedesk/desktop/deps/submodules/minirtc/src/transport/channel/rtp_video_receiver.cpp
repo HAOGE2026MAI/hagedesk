@@ -1,4 +1,5 @@
 #include "rtp_video_receiver.h"
+#include "../timeline_trace.h"
 
 #include <algorithm>
 #include <iterator>
@@ -233,6 +234,10 @@ void RtpVideoReceiver::CommitPendingFrame(
   if (pending_it == pending_frames_.end()) {
     pending_it = pending_frames_.try_emplace(timestamp).first;
   }
+  if (frame) {
+    frame->SetRtpTimestamp(timestamp);
+    frame->SetIsKeyFrame(is_keyframe);
+  }
   PendingFrame& pending_frame = pending_it->second;
   const int64_t first_arrival_time =
       pending_frame.arrival_time != 0 ? pending_frame.arrival_time
@@ -449,6 +454,13 @@ void RtpVideoReceiver::InsertMediaPacket(RtpPacket& rtp_packet,
       static_cast<uint8_t>(payload_type) == padding_payload_type;
   if (!is_media_payload && !is_media_padding) {
     return;
+  }
+  if (!is_recovered && is_media_payload &&
+      (media_packet->SequenceNumber() & 0x0F) == 0) {
+    minirtc::timeline_trace::Emit(
+        kMiniRtcTimelineCtrlRtpSample, 0, media_packet->Ssrc(),
+        media_packet->Timestamp(), media_packet->SequenceNumber(),
+        static_cast<uint32_t>(media_packet->Size()), 0, 0, 0, log_context_);
   }
 
   // Sequence tracking is a transport concern and must happen after RTP
@@ -1248,6 +1260,12 @@ bool RtpVideoReceiver::Process() {
       if (is_older_than_decoded_frame) {
         dropped_timestamp = it->first;
         dropped_frame = true;
+        minirtc::timeline_trace::Emit(
+            kMiniRtcTimelineCtrlReassemblyComplete, 1, remote_ssrc_.load(),
+            it->first, it->second.last_sequence_number.value_or(0), 0,
+            static_cast<int32_t>(recovery_age_ms),
+            static_cast<int32_t>(it->second.request_generation),
+            it->second.is_keyframe ? 1u : 0u, log_context_);
         pending_frames_.erase(it);
       } else if (newer_complete_keyframe_available) {
         // A complete synchronization point is already available. Do not let
@@ -1255,6 +1273,12 @@ bool RtpVideoReceiver::Process() {
         awaiting_keyframe_ = true;
         dropped_timestamp = it->first;
         dropped_frame = true;
+        minirtc::timeline_trace::Emit(
+            kMiniRtcTimelineCtrlReassemblyComplete, 1, remote_ssrc_.load(),
+            it->first, it->second.last_sequence_number.value_or(0), 0,
+            static_cast<int32_t>(recovery_age_ms),
+            static_cast<int32_t>(it->second.request_generation),
+            it->second.is_keyframe ? 1u : 0u, log_context_);
         pending_frames_.erase(it);
       } else if (it->second.is_complete && awaiting_keyframe_ &&
                  !it->second.is_keyframe) {
@@ -1262,6 +1286,12 @@ bool RtpVideoReceiver::Process() {
         // that repair opportunity; only discard known complete deltas here.
         dropped_timestamp = it->first;
         dropped_frame = true;
+        minirtc::timeline_trace::Emit(
+            kMiniRtcTimelineCtrlReassemblyComplete, 1, remote_ssrc_.load(),
+            it->first, it->second.last_sequence_number.value_or(0), 0,
+            static_cast<int32_t>(recovery_age_ms),
+            static_cast<int32_t>(it->second.request_generation),
+            it->second.is_keyframe ? 1u : 0u, log_context_);
         if (nack_ && it->second.last_sequence_number)
           nack_->ClearUpTo(*it->second.last_sequence_number);
         MarkFrameDiscardedLocked(dropped_timestamp);
@@ -1339,6 +1369,12 @@ bool RtpVideoReceiver::Process() {
         }
         dropped_timestamp = it->first;
         dropped_frame = true;
+        minirtc::timeline_trace::Emit(
+            kMiniRtcTimelineCtrlReassemblyComplete, 1, remote_ssrc_.load(),
+            it->first, it->second.last_sequence_number.value_or(0), 0,
+            static_cast<int32_t>(recovery_age_ms),
+            static_cast<int32_t>(it->second.request_generation),
+            it->second.is_keyframe ? 1u : 0u, log_context_);
         LOG_DEBUG("Video frame recovery timeout: channel={} timestamp={} "
                   "keyframe={} frame_age_ms={} recovery_age_ms={} missing={}",
                   log_context_, it->first, it->second.is_keyframe, frame_age_ms,
@@ -1450,6 +1486,14 @@ bool RtpVideoReceiver::Process() {
       OnCompleteRecoveryFrame(recovery_timestamp, completed_keyframe, now_ms,
                               recovery_request_generation);
       recovery_completed_frames_.fetch_add(1, std::memory_order_relaxed);
+      minirtc::timeline_trace::Emit(
+          kMiniRtcTimelineCtrlReassemblyComplete, 0, remote_ssrc_.load(),
+          recovery_timestamp, 0,
+          static_cast<uint32_t>(completed_frame->Size()),
+          static_cast<int32_t>(completed_frame->CapturedTimestamp() &
+                               0x7FFFFFFF),
+          static_cast<int32_t>(recovery_request_generation),
+          completed_keyframe ? 1u : 0u, log_context_);
       if (on_receive_complete_frame_) {
         on_receive_complete_frame_(std::move(completed_frame));
       }
@@ -1496,6 +1540,10 @@ void RtpVideoReceiver::SendRR() {
   ReceiverReport rtcp_rr;
   RtcpReportBlock report;
 
+  uint32_t rr_media_ssrc = 0;
+  uint32_t rr_last_sr = 0;
+  uint32_t rr_ext_seq = 0;
+  uint32_t rr_delay_sr = 0;
   {
     std::lock_guard<std::mutex> stats_lock(receiver_stats_mtx_);
 
@@ -1540,10 +1588,18 @@ void RtpVideoReceiver::SendRR() {
 
     last_extended_high_seq_num_ = extended_high_seq_num_;
     last_report_cumulative_loss_ = cumulative_loss_;
+    rr_media_ssrc = remote_ssrc_.load();
+    rr_last_sr = last_remote_ntp_timestamp;
+    rr_ext_seq = extended_high_seq_num_;
+    rr_delay_sr = delay_since_last_sr;
   }
 
   rtcp_rr.Build();
-  SendRtcpRR(rtcp_rr);
+  if (SendRtcpRR(rtcp_rr) == 0) {
+    minirtc::timeline_trace::Emit(
+        kMiniRtcTimelineCtrlRtcpRrSent, 0, rr_media_ssrc, rr_last_sr,
+        rr_ext_seq, rr_delay_sr, 0, 0, 0, log_context_);
+  }
 }
 
 void RtpVideoReceiver::StopRtcp() {
@@ -1651,6 +1707,12 @@ bool RtpVideoReceiver::SendKeyFrameRequest(
   // superseded partial delta must not replace a keyframe still arriving.
   if (IsReceivingKeyFrame()) {
     recovery_fir_suppressed_.fetch_add(1, std::memory_order_relaxed);
+    minirtc::timeline_trace::Emit(
+        kMiniRtcTimelineCtrlFirReq, 1, remote_ssrc_.load(),
+        soft_frame_timestamp.value_or(0), sequence_number_fir_, 0,
+        static_cast<int32_t>(
+            keyframe_request_generation_.load(std::memory_order_relaxed)),
+        0, enter_awaiting_state ? 1u : 0u, log_context_);
     return false;
   }
 
@@ -1683,6 +1745,12 @@ bool RtpVideoReceiver::SendKeyFrameRequest(
           next_keyframe_request_ms_.load(std::memory_order_relaxed) &&
       !retry_failed_keyframe) {
     recovery_fir_suppressed_.fetch_add(1, std::memory_order_relaxed);
+    minirtc::timeline_trace::Emit(
+        kMiniRtcTimelineCtrlFirReq, 2, remote_ssrc_.load(),
+        soft_frame_timestamp.value_or(0), sequence_number_fir_, 0,
+        static_cast<int32_t>(
+            keyframe_request_generation_.load(std::memory_order_relaxed)),
+        0, enter_awaiting_state ? 1u : 0u, log_context_);
     return false;
   }
 
@@ -1715,6 +1783,12 @@ bool RtpVideoReceiver::SendKeyFrameRequest(
     next_keyframe_request_ms_.store(now_ms + kFailedFirRetryIntervalMs,
                                     std::memory_order_relaxed);
     recovery_fir_failed_.fetch_add(1, std::memory_order_relaxed);
+    minirtc::timeline_trace::Emit(
+        kMiniRtcTimelineCtrlFirReq, 3, remote_ssrc_.load(),
+        soft_frame_timestamp.value_or(0), sequence_number_fir_, 0,
+        static_cast<int32_t>(
+            keyframe_request_generation_.load(std::memory_order_relaxed)),
+        0, enter_awaiting_state ? 1u : 0u, log_context_);
     LOG_WARN("Failed sending FIR for media SSRC {}", remote_ssrc_.load());
     return false;
   }
@@ -1733,6 +1807,13 @@ bool RtpVideoReceiver::SendKeyFrameRequest(
               log_context_, now_ms - failed_keyframe->arrival_ms);
   }
   recovery_fir_sent_.fetch_add(1, std::memory_order_relaxed);
+  minirtc::timeline_trace::Emit(
+      kMiniRtcTimelineCtrlFirReq, 0, remote_ssrc_.load(),
+      soft_frame_timestamp.value_or(0), sequence_number_fir_, 0,
+      static_cast<int32_t>(
+          keyframe_request_generation_.load(std::memory_order_relaxed)),
+      soft_frame_timestamp ? static_cast<int32_t>(*soft_frame_timestamp) : 0,
+      enter_awaiting_state ? 1u : 0u, log_context_);
   return true;
 }
 

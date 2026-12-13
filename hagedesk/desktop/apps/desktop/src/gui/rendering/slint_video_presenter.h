@@ -48,6 +48,8 @@ public:
   };
 
   using DirtyCallback = std::function<void()>;
+  using AfterRenderCallback =
+      std::function<void(uint64_t sequence, const VideoLatencyFrame& timing)>;
 
   SlintVideoPresenter(std::shared_ptr<VideoRenderer> renderer, std::string remote_id);
   ~SlintVideoPresenter();
@@ -68,6 +70,7 @@ public:
   void Invalidate();
 
   PresentResult Present(const Frame& frame);
+  void SetAfterRenderCallback(AfterRenderCallback callback);
   void Detach();
 
 private:

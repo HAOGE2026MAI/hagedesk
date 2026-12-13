@@ -216,6 +216,20 @@ void FileTransferManager::ProcessQueue(std::shared_ptr<RemoteSession> props) {
         }
         if (cancelled) session->CancelSend();
         else if (stopping_ || !events->IsActive() || (props && (props->closing_ || props->view_only_))) session->Cancel();
+        bool relay_path = false;
+        if (props) {
+          relay_path = props->traversal_mode_.load(std::memory_order_relaxed) ==
+                       MiniRtcTraversalMode::MiniRtcTraversalRelay;
+        } else {
+          std::shared_lock lock(owner_.connection_status_mutex_);
+          const auto it = owner_.controller_traversal_modes_.find(file.remote_id);
+          relay_path = it != owner_.controller_traversal_modes_.end() &&
+                       it->second == MiniRtcTraversalMode::MiniRtcTraversalRelay;
+        }
+        session->SetRateLimit(
+            relay_path ? file_transfer::Session::kRelayMaxInFlightBytes
+                       : file_transfer::Session::kDefaultMaxInFlightBytes,
+            relay_path ? file_transfer::Session::kRelayMaxSendBytesPerSec : 0);
         const bool pumped = session->Pump();
         progress = session->Snapshot();
         const auto now = std::chrono::steady_clock::now();

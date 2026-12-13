@@ -42,6 +42,7 @@ struct VideoLatencyFrame {
   Clock::time_point capture_time{};
   bool capture_valid = true;
   Clock::time_point received_time{};
+  uint64_t decoded_timestamp_us = 0;
   void MarkPresented(Clock::time_point now = Clock::now()) const;
   // GPU completion/submission are estimates: neither confirms screen display.
   void MarkEstimated(Clock::time_point now = Clock::now()) const;
@@ -223,7 +224,8 @@ class VideoLatencyStats
   }
 
   VideoLatencyFrame Frame(uint64_t captured_us, int64_t local_now_us,
-                          Clock::time_point now = Clock::now()) {
+                          Clock::time_point now = Clock::now(),
+                          uint64_t decoded_us = 0) {
     const bool valid_capture = captured_us != 0 && local_now_us > 0 &&
         captured_us <= uint64_t(local_now_us) &&
         uint64_t(local_now_us) - captured_us <= 5'000'000;
@@ -235,6 +237,7 @@ class VideoLatencyStats
                 ? now - std::chrono::microseconds(local_now_us - captured_us)
                 : now,
             valid_capture, now};
+    frame.decoded_timestamp_us = decoded_us;
     RecordStageLocked(frame, VideoFrameStage::received, now, 0);
     return frame;
   }

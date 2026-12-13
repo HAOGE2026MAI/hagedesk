@@ -401,6 +401,9 @@ int NvidiaVideoDecoder::Decode(
     return -1;
   }
 
+  // A previous parse error must not leak into this call; a new reconfigure in
+  // the current parse must not clear an error before it is reported.
+  state_->decoder->ConsumeDisplayError();
   const uint8_t* data = received_frame->Buffer();
   size_t size = received_frame->Size();
 
@@ -419,6 +422,7 @@ int NvidiaVideoDecoder::Decode(
   } catch (const NVDECException& error) {
     LOG_WARN("NVDEC runtime failure, code={}: {}",
              static_cast<int>(error.getErrorCode()), error.what());
+    if (state_ && state_->decoder) state_->decoder->ConsumeDisplayError();
     if (codec_ == VideoCodecType::H265) return -1;
     std::unique_ptr<MediaCodec> software;
     if (codec_ == VideoCodecType::AV1)
@@ -439,6 +443,7 @@ int NvidiaVideoDecoder::Decode(
     // failed input may be a P frame: do not feed it into the fresh decoder.
     return -1;
   }
+  const bool display_error = state_->decoder->ConsumeDisplayError();
   for (size_t i = 0; i < num_frame_returned; ++i) {
     cudaVideoSurfaceFormat format = state_->decoder->GetOutputFormat();
     const bool is_nv12 = format == cudaVideoSurfaceFormat_NV12;
@@ -571,6 +576,14 @@ int NvidiaVideoDecoder::Decode(
     }
   }
 
+  if (display_error) {
+    const int64_t now_ms = clock_ ? clock_->CurrentTimeMs() : 0;
+    if (now_ms - last_display_error_log_ms_ >= 1000) {
+      LOG_WARN("NVDEC discarded a picture with decode errors; requesting a key frame");
+      last_display_error_log_ms_ = now_ms;
+    }
+    return -1;
+  }
   return 0;
 }
 }  // namespace minirtc

@@ -373,7 +373,61 @@ inline int ApplyStreamWindowStrings(
   strings.set_color_mode_444_hint(Text(
       zh_ui ? "需要两端均支持 H.265 4:4:4 硬件编解码"
             : "Requires H.265 4:4:4 hardware codec on both sides"));
+  strings.set_control_center(Text(zh_ui ? "控制中心" : "Control Center"));
+  strings.set_menu_switch_display(Text(zh_ui ? "切换下一个屏幕" : "Next display"));
+  strings.set_menu_quality(Text(zh_ui ? "画质" : "Quality"));
+  strings.set_menu_window(Text(zh_ui ? "窗口" : "Window"));
+  strings.set_menu_audio(Text(zh_ui ? "声音" : "Audio"));
+  strings.set_menu_security(Text(zh_ui ? "安全" : "Security"));
+  strings.set_menu_input(Text(zh_ui ? "外设" : "Peripherals"));
+  strings.set_menu_tools(Text(zh_ui ? "工具" : "Tools"));
+  strings.set_menu_exit_remote(Text(zh_ui ? "退出远控" : "Exit Remote"));
+  strings.set_quality_auto(Text(zh_ui ? "自动 (均衡)" : "Auto (Balanced)"));
+  strings.set_quality_auto_tag(Text(zh_ui ? "自适应" : "Adaptive"));
+  strings.set_quality_original(Text(zh_ui ? "原画" : "Original"));
+  strings.set_quality_original_tag(Text(zh_ui ? "原生画质" : "Native"));
+  strings.set_quality_ultra(Text(zh_ui ? "超清" : "Ultra HD"));
+  strings.set_quality_ultra_tag(Text("1080P"));
+  strings.set_quality_hd(Text(zh_ui ? "高清" : "HD"));
+  strings.set_quality_hd_tag(Text(zh_ui ? "720P 流畅" : "720p"));
+  strings.set_quality_custom(Text(zh_ui ? "自定义" : "Custom"));
+  strings.set_fps_unit(Text(zh_ui ? " 帧" : " fps"));
+  strings.set_color_true(Text(zh_ui ? "真彩" : "True Color"));
+  strings.set_color_true_tag(Text("4:4:4"));
+  strings.set_color_standard(Text(zh_ui ? "常规色彩" : "Standard Color"));
+  strings.set_color_standard_tag(Text("4:2:0"));
+  strings.set_session_relay(Text(zh_ui ? "使用安全中转连接" : "Use safe relay"));
+  strings.set_session_relay_hint(Text(
+      zh_ui ? "画面卡顿时，可提升流畅度，仅本次远控生效。"
+            : "Improves smoothness when stuttering; this session only."));
+  strings.set_session_relay_global_hint(Text(
+      zh_ui ? "已在系统设置中强制开启中转连接。"
+            : "Forced relay is enabled globally in Settings."));
   strings.set_video_sharpening(Text(zh_ui ? "画面锐化" : "Text sharpening"));
+  strings.set_display_mode(Text(zh_ui ? "显示模式" : "Display mode"));
+  strings.set_display_fit_window(Text(zh_ui ? "适应窗口" : "Fit window"));
+  strings.set_display_native_pixels(Text(zh_ui ? "原始像素 1:1" : "Original pixels 1:1"));
+  strings.set_native_size_waiting(Text(
+      zh_ui ? "等待首个视频帧后再应用原始像素尺寸。"
+            : "Waiting for the first video frame before applying original-pixel size."));
+  strings.set_native_size_display_too_small(Text(
+      zh_ui ? "源画面大于当前显示器，无法 1:1 显示；已保持适应窗口。"
+            : "The source frame is larger than this display, so 1:1 is unavailable. Staying in fit-window mode."));
+  strings.set_native_size_would_upscale(Text(
+      zh_ui ? "当前显示器无法在不缩放的情况下按 1:1 显示源画面；已保持适应窗口。"
+            : "This display cannot show the source at 1:1 without scaling. Staying in fit-window mode."));
+  strings.set_native_size_below_minimum(Text(
+      zh_ui ? "源画面小于窗口最小尺寸，无法 1:1 显示；已保持适应窗口。"
+            : "The source frame is smaller than the window minimum, so 1:1 is unavailable. Staying in fit-window mode."));
+  strings.set_native_size_display_unavailable(Text(
+      zh_ui ? "无法读取显示器范围，未应用原始像素模式。"
+            : "Could not read display bounds, so original-pixel mode was not applied."));
+  strings.set_native_size_apply_failed(Text(
+      zh_ui ? "无法将窗口调整为源画面尺寸，未应用 1:1。"
+            : "The window could not be sized to the source frame, so 1:1 was not applied."));
+  strings.set_native_size_pannable(Text(
+      zh_ui ? "已按原始像素 1:1 显示；在画面中按住中键拖动可平移。"
+            : "Original pixels 1:1 are active. Middle-drag inside the video to pan."));
   strings.set_sharpening_off(Text(zh_ui ? "关闭" : "Off"));
   strings.set_sharpening_medium(Text(zh_ui ? "适中" : "Balanced"));
   strings.set_sharpening_strong(Text(zh_ui ? "锐利" : "Sharp"));

@@ -1,6 +1,8 @@
 #include "minirtc_inner.h"
+#include "../transport/timeline_trace.h"
 #include "video_frame_rate.h"
 
+#include <chrono>
 #include <cstring>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -525,4 +527,58 @@ int MiniRtcReconnectSignal(MiniRtcPeerPtr* peer_ptr) {
     return -1;
   }
   return peer_ptr->peer_connection->ForceSignalReconnect();
+}
+
+namespace minirtc::timeline_trace {
+
+std::atomic<MiniRtcTimelineCallback> g_callback{nullptr};
+static std::mutex g_cb_mutex;
+static void* g_user_data = nullptr;
+
+void SetCallback(MiniRtcTimelineCallback callback, void* user_data) {
+  std::lock_guard<std::mutex> lock(g_cb_mutex);
+  g_user_data = user_data;
+  g_callback.store(callback, std::memory_order_release);
+}
+
+void EmitImpl(MiniRtcTimelineStage stage, int32_t status, uint32_t ssrc,
+              uint32_t rtp_timestamp, uint32_t seq_nr, uint32_t bytes,
+              int32_t aux0, int32_t aux1, uint32_t flags,
+              std::string_view channel) {
+  MiniRtcTimelineEvent ev{};
+  ev.stage = static_cast<int32_t>(stage);
+  ev.status = status;
+  ev.steady_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                     std::chrono::steady_clock::now().time_since_epoch())
+                     .count();
+  ev.wall_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+                   .count();
+  ev.ssrc = ssrc;
+  ev.rtp_timestamp = rtp_timestamp;
+  ev.seq_nr = seq_nr;
+  ev.bytes = bytes;
+  ev.aux0 = aux0;
+  ev.aux1 = aux1;
+  ev.flags = flags;
+  if (!channel.empty()) {
+    const size_t n = channel.size() < sizeof(ev.channel) - 1
+                         ? channel.size()
+                         : sizeof(ev.channel) - 1;
+    std::memcpy(ev.channel, channel.data(), n);
+    ev.channel[n] = '\0';
+  }
+  std::lock_guard<std::mutex> lock(g_cb_mutex);
+  MiniRtcTimelineCallback cb = g_callback.load(std::memory_order_acquire);
+  if (!cb) {
+    return;
+  }
+  cb(&ev, g_user_data);
+}
+
+}  // namespace minirtc::timeline_trace
+
+void MiniRtcSetTimelineCallback(MiniRtcTimelineCallback callback,
+                                void* user_data) {
+  minirtc::timeline_trace::SetCallback(callback, user_data);
 }

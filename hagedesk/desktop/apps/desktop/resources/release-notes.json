@@ -1,17 +1,17 @@
 {
   "zh-CN": [
-    "【远程会话窗口样式统一与图标重排】远程控制窗口顶部栏、悬浮工具栏与弹出卡片全面对齐新版现代浅色/暗色设计，新增线性简约工具栏图标；实时信号/计时器与会话保护盾牌移至顶部栏左侧显示器标签后方。",
-    "【全局字体清晰度与对比度优化】Windows 默认字体显式优先使用 Microsoft YaHei UI，消除半像素字号与图标偏移导致的发虚感；加深主文字（#111827）与导航功能文字（#1F2937）对比度，提升侧边栏与功能栏字号至 14px 并规范字重。",
-    "【预览叠加文案清晰度提升】加深主界面预览卡片底部暗色渐变遮罩，并为「进入桌面 →」及副标题增加轻柔文字阴影，各种壁纸背景下均清晰可读。"
+    "【远控顶栏布局与标签样式对齐】远控窗口顶栏升级为清透银灰底色（#d7dce0，暗色同步适配）与底部凹角圆弧的浏览器式纯白标签，左侧按「品牌图标 → 设备名 → 会话保护盾牌 → 显示屏标签 → + → 信号与计时器」重排，统一 12px 常规字重与高可读中性字色。",
+    "【全新「控制中心」与 UU 风格画质分项】顶栏右上角升级为「控制中心」多级下拉菜单；「画质」分项重构为画质档位（自动/原画/超清 1080P/高清 720P/自定义）、降序帧率（144/120/60/30 帧）、色彩模式（真彩 4:4:4 / 常规色彩 4:2:0）及「仅本次远控生效」的安全中转连接开关。",
+    "【画面呈现、回退反馈与中转传输增强】完善画质/色彩回退原因与实际尺寸反馈、原始像素 1:1 中键平移，限制 TURN 中转下后台文件传输速率以保障画面流畅，并引入 NVDEC 坏帧防护与时间线追踪。"
   ],
   "zh-Hant": [
-    "【遠端會話視窗樣式統一與圖示重排】遠端控制視窗頂部列、懸浮工具列與彈出卡片全面對齊新版現代淺色/暗色設計，新增線性簡約工具列圖示；即時訊號/計時器與會話保護盾牌移至頂部列左側顯示器標籤後方。",
-    "【全域字體清晰度與對比度最佳化】Windows 預設字體顯式優先使用 Microsoft YaHei UI，消除半像素字號與圖示偏移導致的發虛感；加深主文字（#111827）與導覽功能文字（#1F2937）對比度，提升側邊欄與功能列字號至 14px 並規範字重。",
-    "【預覽疊加文案清晰度提升】加深主介面預覽卡片底部暗色漸層遮罩，並為「進入桌面 →」及副標題增加輕柔文字陰影，各種桌布背景下皆清晰可讀。"
+    "【遠控頂部列版面與標籤樣式對齊】遠控視窗頂部列升級為清透銀灰底色（#d7dce0，暗色同步適配）與底部凹角圓弧的瀏覽器式純白標籤，左側依「品牌圖示 → 裝置名稱 → 會話保護盾牌 → 顯示器標籤 → + → 訊號與計時器」重排，統一 12px 常規字重與高可讀中性字色。",
+    "【全新「控制中心」與 UU 風格畫質分項】頂部列右上角升級為「控制中心」多級下拉選單；「畫質」分項重構為畫質檔位（自動/原畫/超清 1080P/高清 720P/自訂）、降序影格率（144/120/60/30 幀）、色彩模式（真彩 4:4:4 / 常規色彩 4:2:0）及「僅本次遠控生效」的安全中轉連線開關。",
+    "【畫面呈現、回退回饋與中轉傳輸增強】完善畫質/色彩回退原因與實際尺寸回饋、原始像素 1:1 中鍵平移，限制 TURN 中轉下背景檔案傳輸速率以保障畫面流暢，並引入 NVDEC 壞幀防護與時間線追蹤。"
   ],
   "en-US": [
-    "[Unified Remote Session Window & Relocated Status Icons] Aligned the StreamWindow top bar, floating toolbar (with new linear SVG icons), and popups with the modern Light/Dark design; moved signal/timer and protection shield icons next to left display tabs.",
-    "[Crisp Windows Typography & High-Contrast Ink] Set explicit Microsoft YaHei UI default/fallback fonts and integer metrics to eliminate blur; deepened primary (#111827) and navigation (#1F2937) inks while raising sidebar and action labels to 14px.",
-    "[Enhanced Preview CTA Legibility] Deepened the bottom dark gradient scrim on the hero preview card and added a subtle text drop shadow behind the 'Enter Desktop' prompt."
+    "[Refined Stream Titlebar & Chrome-Style Display Tabs] Updated the remote session titlebar to a crisp silver-gray (#d7dce0, with matching dark theme) and flared concave-bottom pure white display tabs; reordered left controls to Brand -> Device Name -> Security Shield -> Tabs -> + -> Signal & Timer with unified 12px regular typography.",
+    "[New Control Center & Structured Quality Menu] Replaced the top-right trigger with a multi-section Control Center menu; redesigned Quality into Quality Presets (Auto / Original / Ultra HD 1080p / HD 720p / Custom), descending Frame Rates (144/120/60/30 fps), Color Format (True Color 4:4:4 / Standard 4:2:0), and a session-only Safe Relay Connection toggle.",
+    "[Presentation Diagnostics, 1:1 Pan & Relay Pacing] Added actual-size/fallback feedback, middle-drag panning in 1:1 native pixel mode, TURN relay background file-transfer pacing, and NVDEC bad-picture protection."
   ]
 }

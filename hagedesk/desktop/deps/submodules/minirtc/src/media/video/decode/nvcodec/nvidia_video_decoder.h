@@ -61,6 +61,8 @@ class NvidiaVideoDecoder : public MediaCodec {
   uint32_t frame_width_ = 1280;
   uint32_t frame_height_ = 720;
 
+  int64_t last_display_error_log_ms_ = 0;
+
   FILE* file_h264_ = nullptr;
   FILE* file_nv12_ = nullptr;
   std::string h264_file_name_;

@@ -508,6 +508,14 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
           props->color_444_supported_ = false;
           props->video_settings_pending_ = false;
           props->video_settings_failed_ = false;
+          props->video_settings_fallback_reason_ = 0;
+          props->video_settings_change_cause_ = 0;
+          props->video_settings_first_frame_confirmed_ = false;
+          props->observed_video_width_ = 0;
+          props->observed_video_height_ = 0;
+          props->observed_video_color_mode_ = 0;
+          props->baseline_display_width_ = 0;
+          props->baseline_display_height_ = 0;
         }
         {
           std::lock_guard lock(props->display_resolution_mutex_);
@@ -708,11 +716,13 @@ void PeerEventHandler::OnNetStatusReport(
   if (!props) {
     bool report_codecs = false;
     {
-      std::shared_lock lock(runtime->connection_status_mutex_);
+      std::unique_lock lock(runtime->connection_status_mutex_);
       const auto status = runtime->connection_status_.find(remote_id);
-      report_codecs = runtime->codec_status_controllers_.count(remote_id) != 0 &&
-          status != runtime->connection_status_.end() &&
-          status->second == MiniRtcConnectionStatus::MiniRtcConnectionConnected;
+      if (status != runtime->connection_status_.end() &&
+          status->second == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+        runtime->controller_traversal_modes_[remote_id] = mode;
+        report_codecs = runtime->codec_status_controllers_.count(remote_id) != 0;
+      }
     }
     if (net_traffic_stats && report_codecs) {
       RemoteAction action{};
@@ -731,8 +741,15 @@ void PeerEventHandler::OnNetStatusReport(
     return;
   }
   if (props->traversal_mode_ != mode) {
+    const auto prev_mode = props->traversal_mode_.load();
     props->net_traffic_stats_.ResetLatency();
     props->traversal_mode_ = mode;
+    if (prev_mode != MiniRtcTraversalMode::MiniRtcTraversalUnknown &&
+        mode != MiniRtcTraversalMode::MiniRtcTraversalUnknown) {
+      std::lock_guard lock(props->video_settings_mutex_);
+      props->video_settings_change_cause_ =
+          static_cast<int>(VideoSettingsChangeCause::kRouteChange);
+    }
     LOG_INFO("Net mode: [{}]", int(props->traversal_mode_.load()));
   }
 

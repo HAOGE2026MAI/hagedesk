@@ -31,6 +31,8 @@ struct Options {
   bool remove_source = false;
   bool receive_subdirectory = false;
   size_t max_incoming = 0;
+  size_t max_in_flight_bytes = 1024 * 1024;
+  uint32_t max_send_bytes_per_sec = 0;
 };
 
 enum class Status { Idle, Sending, Completed, Failed, Cancelled };
@@ -64,11 +66,24 @@ class Session {
         receive_progress_(std::move(receive_progress)), options_(options) {}
   ~Session() { Clear(); }
 
+  static constexpr size_t kDefaultMaxInFlightBytes = 1024 * 1024;
+  static constexpr size_t kRelayMaxInFlightBytes = 64 * 1024;
+  static constexpr uint32_t kRelayMaxSendBytesPerSec = 96 * 1024;
+
   static uint32_t NextFileId() {
     static std::atomic<uint32_t> next{1};
     uint32_t id;
     do { id = next.fetch_add(1); } while (id == 0);
     return id;
+  }
+  void SetRateLimit(size_t max_in_flight_bytes, uint32_t max_send_bytes_per_sec) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    options_.max_in_flight_bytes =
+        max_in_flight_bytes ? max_in_flight_bytes : kDefaultMaxInFlightBytes;
+    options_.max_send_bytes_per_sec = max_send_bytes_per_sec;
+    if (outgoing_ && max_send_bytes_per_sec == 0) {
+      outgoing_->next_send_at = {};
+    }
   }
   void SetDirectory(std::filesystem::path directory) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -123,8 +138,15 @@ class Session {
       }
       if (outgoing_) {
         auto& file = *outgoing_;
+        const size_t window = options_.max_in_flight_bytes
+                                  ? options_.max_in_flight_bytes
+                                  : kDefaultMaxInFlightBytes;
+        const bool pace_ready =
+            options_.max_send_bytes_per_sec == 0 ||
+            file.next_send_at == Clock::time_point{} ||
+            now >= file.next_send_at;
         if (now - file.updated >= timeout_) FinishSend(false);
-        else if (!file.last && file.sent - file.acked < 1024 * 1024) {
+        else if (!file.last && pace_ready && file.sent - file.acked < window) {
           std::array<char, kFileChunkSize> payload{};
           const auto size = static_cast<uint32_t>((std::min<uint64_t>)(payload.size(), file.total - file.sent));
           if (size) file.input.read(payload.data(), size);
@@ -139,6 +161,13 @@ class Session {
               id = file.id;
               // Reserve before calling transport: an ACK can arrive before Send returns.
               file.sent += size; file.last = last;
+              if (options_.max_send_bytes_per_sec > 0) {
+                const int64_t interval_us = (std::max<int64_t>)(
+                    1000,
+                    static_cast<int64_t>(chunk.size()) * 1000000LL /
+                        static_cast<int64_t>(options_.max_send_bytes_per_sec));
+                file.next_send_at = now + std::chrono::microseconds(interval_us);
+              }
             }
           }
         }
@@ -234,6 +263,7 @@ class Session {
     bool last = false;
     int percent = -1;
     Clock::time_point updated;
+    Clock::time_point next_send_at{};
   };
   struct Incoming {
     std::string name;
@@ -244,6 +274,7 @@ class Session {
     std::map<uint64_t, uint64_t> ranges;
     int percent = -1;
     Clock::time_point updated;
+    Clock::time_point next_send_at{};
   };
   void NotifyReceive(uint32_t id, const Incoming& file, ReceiveStatus status) {
     if (receive_progress_)

@@ -152,6 +152,21 @@ private:
   void UpdateVideoFrameScheduler();
   void SyncStreamKeyboardFocus();
   bool RequestWindowFullscreen(StreamView& view);
+  void SetNativeVideoSize(StreamView& view, bool enabled);
+  void SyncNativeVideoSize(StreamView& view);
+  void LeaveNativeVideoSize(StreamView& view, bool restore_layout);
+  void RestorePendingNativeWindow(StreamView& view);
+  void SetNativeSizeFeedback(StreamView& view, int code);
+  void SyncNativeVideoGeometry(StreamView& view, int source_width, int source_height);
+  void SetNativeVideoPanOrigin(StreamView& view, int source_x, int source_y);
+  void PanNativeVideo(StreamView& view, float delta_x, float delta_y);
+  void SetDwmTrace(StreamView& view, bool enabled);
+  void SetRenderTrace(StreamView& view, bool enabled);
+  void NoteRemoteInputDispatched(const std::string& remote_id);
+  void RecordDwmAfterSwap(StreamView& view, uint64_t sequence,
+                          const VideoLatencyFrame& timing);
+  void TickIsolatedTest();
+  std::string VideoPresentationStats(const StreamView& view, int source_width, int source_height) const;
   bool WindowFullscreenKeyDown();
   void SetStreamKeyboardFocus(StreamView& view, bool focused);
   bool UpdateStreamKeyboardCapture(StreamView& view);

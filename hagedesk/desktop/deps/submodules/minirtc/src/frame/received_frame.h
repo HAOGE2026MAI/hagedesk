@@ -30,9 +30,17 @@ class ReceivedFrame : public VideoFrame {
     captured_timestamp_us_ = captured_timestamp_us;
   }
 
+  uint32_t RtpTimestamp() const { return rtp_timestamp_; }
+  void SetRtpTimestamp(uint32_t rtp_timestamp) { rtp_timestamp_ = rtp_timestamp; }
+
+  bool IsKeyFrame() const { return is_key_frame_; }
+  void SetIsKeyFrame(bool is_key_frame) { is_key_frame_ = is_key_frame; }
+
  private:
   int64_t received_timestamp_us_ = 0;
   int64_t captured_timestamp_us_ = 0;
+  uint32_t rtp_timestamp_ = 0;
+  bool is_key_frame_ = false;
 };
 }  // namespace minirtc
 
