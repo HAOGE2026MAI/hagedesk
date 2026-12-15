@@ -14,8 +14,8 @@ export component LiquidGlassPill inherits Rectangle {
     in property <bool> icon-badge: false;
     in property <brush> icon-badge-bg: HageTheme.sky-soft;
     in property <color> text-color: HageTheme.text-primary;
-    in property <length> font-size: 14px;
-    in property <int> font-weight: 500;
+    in property <length> font-size: 13px;
+    in property <int> font-weight: 400;
     in property <length> icon-size: 14px;
     in property <length> pad-x: 16px;
     in property <length> item-spacing: 7px;
@@ -227,7 +227,7 @@ export component GlassInput inherits Rectangle {
     in property <bool> pill: true;
     in property <bool> password: false;
     in property <bool> enabled: true;
-    in property <length> font-size: 14px;
+    in property <length> font-size: 13px;
     out property <bool> has-focus: inp.has-focus;
     callback edited(string);
     callback accepted();
@@ -342,7 +342,7 @@ export component GlassBadge inherits Rectangle {
     in property <string> text: "";
     in property <string> kind: "online";
     in property <bool> show-dot: true;
-    in property <length> font-size: 12px;
+    in property <length> font-size: 11.5px;
 
     height: 22px;
     width: badge-row.preferred-width;
@@ -375,7 +375,7 @@ export component GlassBadge inherits Rectangle {
                  : root.kind == "danger" ? HageTheme.danger
                  : HageTheme.text-muted;
             font-size: root.font-size;
-            font-weight: 600;
+            font-weight: 400;
             vertical-alignment: center;
         }
     }
@@ -520,8 +520,8 @@ export component GlassModal inherits Rectangle {
                 Text {
                     text: root.title;
                     color: HageTheme.text-primary;
-                    font-size: 16px;
-                    font-weight: 700;
+                    font-size: 15px;
+                    font-weight: 600;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                 }

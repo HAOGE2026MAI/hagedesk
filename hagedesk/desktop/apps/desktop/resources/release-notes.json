@@ -1,17 +1,14 @@
 {
   "zh-CN": [
-    "【远控顶栏布局与标签样式对齐】远控窗口顶栏升级为清透银灰底色（#d7dce0，暗色同步适配）与底部凹角圆弧的浏览器式纯白标签，左侧按「品牌图标 → 设备名 → 会话保护盾牌 → 显示屏标签 → + → 信号与计时器」重排，统一 12px 常规字重与高可读中性字色。",
-    "【全新「控制中心」与 UU 风格画质分项】顶栏右上角升级为「控制中心」多级下拉菜单；「画质」分项重构为画质档位（自动/原画/超清 1080P/高清 720P/自定义）、降序帧率（144/120/60/30 帧）、色彩模式（真彩 4:4:4 / 常规色彩 4:2:0）及「仅本次远控生效」的安全中转连接开关。",
-    "【画面呈现、回退反馈与中转传输增强】完善画质/色彩回退原因与实际尺寸反馈、原始像素 1:1 中键平移，限制 TURN 中转下后台文件传输速率以保障画面流畅，并引入 NVDEC 坏帧防护与时间线追踪。"
+    "【主界面字体字号与字重精细化对齐】优化浅/暗主题文字墨色层级（主文字中性炭黑 #1a1d21、次级 #4e5969、离线/辅助 #86909c）；取消侧边栏、状态标签、进入桌面文案及快速启动等区域的多余加粗，统一为 13px/12px 常规字重，仅突出右侧设备主标题（24px 加粗），整体更清爽精致。",
+    "【远控统计面板分辨率显示精简】悬浮统计面板与顶部连接状态弹窗的「分辨率」改为仅展示简洁源分辨率（如 2560x1440），恢复左右两栏对称排版；缩放比例、4:2:0/4:4:4 色彩采样与弱网策略收纳至「分辨率」行悬停提示，查看更直观不杂乱。"
   ],
   "zh-Hant": [
-    "【遠控頂部列版面與標籤樣式對齊】遠控視窗頂部列升級為清透銀灰底色（#d7dce0，暗色同步適配）與底部凹角圓弧的瀏覽器式純白標籤，左側依「品牌圖示 → 裝置名稱 → 會話保護盾牌 → 顯示器標籤 → + → 訊號與計時器」重排，統一 12px 常規字重與高可讀中性字色。",
-    "【全新「控制中心」與 UU 風格畫質分項】頂部列右上角升級為「控制中心」多級下拉選單；「畫質」分項重構為畫質檔位（自動/原畫/超清 1080P/高清 720P/自訂）、降序影格率（144/120/60/30 幀）、色彩模式（真彩 4:4:4 / 常規色彩 4:2:0）及「僅本次遠控生效」的安全中轉連線開關。",
-    "【畫面呈現、回退回饋與中轉傳輸增強】完善畫質/色彩回退原因與實際尺寸回饋、原始像素 1:1 中鍵平移，限制 TURN 中轉下背景檔案傳輸速率以保障畫面流暢，並引入 NVDEC 壞幀防護與時間線追蹤。"
+    "【主介面字體字號與字重精細化對齊】最佳化淺/暗主題文字墨色層級（主文字中性炭黑 #1a1d21、次級 #4e5969、離線/輔助 #86909c）；取消側邊欄、狀態標籤、進入桌面文案及快速啟動等區域的多餘加粗，統一為 13px/12px 常規字重，僅突出右側裝置主標題（24px 加粗），整體更清爽精緻。",
+    "【遠控統計面板解析度顯示精簡】懸浮統計面板與頂部連線狀態彈窗的「解析度」改為僅展示簡潔來源解析度（如 2560x1440），恢復左右兩欄對稱排版；縮放比例、4:2:0/4:4:4 色彩取樣與弱網策略收納至「解析度」列懸停提示，檢視更直覺不雜亂。"
   ],
   "en-US": [
-    "[Refined Stream Titlebar & Chrome-Style Display Tabs] Updated the remote session titlebar to a crisp silver-gray (#d7dce0, with matching dark theme) and flared concave-bottom pure white display tabs; reordered left controls to Brand -> Device Name -> Security Shield -> Tabs -> + -> Signal & Timer with unified 12px regular typography.",
-    "[New Control Center & Structured Quality Menu] Replaced the top-right trigger with a multi-section Control Center menu; redesigned Quality into Quality Presets (Auto / Original / Ultra HD 1080p / HD 720p / Custom), descending Frame Rates (144/120/60/30 fps), Color Format (True Color 4:4:4 / Standard 4:2:0), and a session-only Safe Relay Connection toggle.",
-    "[Presentation Diagnostics, 1:1 Pan & Relay Pacing] Added actual-size/fallback feedback, middle-drag panning in 1:1 native pixel mode, TURN relay background file-transfer pacing, and NVDEC bad-picture protection."
+    "[Refined Main Workspace Typography & Ink Hierarchy] Tuned light/dark text colors (neutral charcoal #1a1d21 primary, #4e5969 secondary, #86909c muted/offline) and removed excessive bolding across sidebar groups, device rows, status pills, hero overlay, toolbar, and quick launch so only the active device heading (24px bold) stands out cleanly.",
+    "[Cleaner Stream Stats Resolution Display] Simplified the resolution reading in both the floating stats panel and titlebar network popover to concise source dimensions (e.g. 2560x1440) for a balanced two-column layout, while preserving full scaling, chroma (4:2:0/4:4:4), and policy details in a hover tooltip."
   ]
 }

@@ -1711,6 +1711,7 @@ export component StreamWindow inherits Window {
     in property <string> stats-decode-fps: "—";
     in property <string> stats-target-fps: "—";
     in property <string> stats-resolution: "";
+    in property <string> stats-resolution-detail: "";
     in property <string> stats-video-latency: "—";
     in property <string> stats-connection-latency: "—";
     in property <string> stats-connection-mode: "";
@@ -3677,6 +3678,12 @@ export component StreamWindow inherits Window {
                         width: stats-table.details-left-width; height: 20px;
                         clicked => { root.close-control-menus(); }
                     }
+                    resolution-hover := TouchArea {
+                        x: stats-table.details-right-x; y: stats-table.details-y;
+                        width: max(0px, stats-table.width - stats-table.details-right-x - 8px);
+                        height: 20px;
+                        clicked => { root.close-control-menus(); }
+                    }
                 }
                 if fps-hover.has-hover && !fps-hover.pressed && root.window-active
                     && !root.control-menu-open && !root.modal-visible: fps-tip := DetailPopup {
@@ -3706,6 +3713,37 @@ export component StreamWindow inherits Window {
                         x: target-row.x; y: target-row.y + target-row.height; width: target-row.width;
                         label: StreamStrings.decode-fps-label; value: root.stats-decode-fps;
                         label-width: fps-tip.label-width;
+                    }
+                }
+                if resolution-hover.has-hover && !resolution-hover.pressed
+                    && root.stats-resolution-detail != ""
+                    && root.stats-resolution-detail != root.stats-resolution
+                    && root.window-active && !root.control-menu-open && !root.modal-visible: res-tip := DetailPopup {
+                    private property <bool> ready: false;
+                    visible: self.ready;
+                    Timer {
+                        interval: 450ms; running: !res-tip.ready;
+                        triggered => { res-tip.ready = true; }
+                    }
+                    private property <length> pointer-x: resolution-hover.absolute-position.x - video.absolute-position.x + resolution-hover.mouse-x;
+                    private property <length> pointer-y: resolution-hover.absolute-position.y - video.absolute-position.y + resolution-hover.mouse-y;
+                    width: min(max(120px, res-detail-text.preferred-width + 20px), max(120px, video.width - 16px));
+                    height: res-detail-text.preferred-height + 12px;
+                    x: clamp(self.pointer-x + 12px + self.width <= video.width - 4px
+                        ? self.pointer-x + 12px : self.pointer-x - self.width - 12px,
+                        4px, video.width - self.width - 4px) - stats-panel.x;
+                    y: clamp(self.pointer-y + 16px + self.height <= video.height - 4px
+                        ? self.pointer-y + 16px : self.pointer-y - self.height - 8px,
+                        4px, video.height - self.height - 4px) - stats-panel.y;
+                    res-detail-text := Text {
+                        x: 10px; y: 6px;
+                        width: parent.width - 20px;
+                        text: root.stats-resolution-detail;
+                        color: HageTheme.text-primary;
+                        font-size: 11px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
                 }
             }

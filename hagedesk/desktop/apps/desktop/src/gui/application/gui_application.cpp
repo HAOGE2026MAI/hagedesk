@@ -601,6 +601,11 @@ std::string FormatResolution(int width, int height) {
   return std::to_string(width) + " × " + std::to_string(height);
 }
 
+std::string FormatCompactResolution(int width, int height) {
+  if (width <= 0 || height <= 0) return {};
+  return std::to_string(width) + "x" + std::to_string(height);
+}
+
 std::string FormatBitrate(uint32_t bits_per_second) {
   char text[48];
   if (bits_per_second < 1000) {
@@ -4094,7 +4099,9 @@ void GuiApplication::TickIsolatedTest() {
         {"native_crop_height", view->second.native_viewport.crop_height},
         {"native_pan_offset_x", view->second.native_pan_offset_x},
         {"native_pan_offset_y", view->second.native_pan_offset_y},
-        {"stats", std::string(stream.get_stats_resolution())},
+        {"stats", !stream.get_stats_resolution_detail().empty()
+                      ? std::string(stream.get_stats_resolution_detail())
+                      : std::string(stream.get_stats_resolution())},
     };
     if (action == "probe") {
       float probe_x = 0;
@@ -6681,7 +6688,9 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   {
     std::lock_guard lock(props->video_frame_mutex_);
     SyncNativeVideoGeometry(view, props->video_width_, props->video_height_);
-    stream->set_stats_resolution(UiText(VideoPresentationStats(
+    stream->set_stats_resolution(UiText(FormatCompactResolution(
+        props->video_width_, props->video_height_)));
+    stream->set_stats_resolution_detail(UiText(VideoPresentationStats(
         view, props->video_width_, props->video_height_)));
   }
   const auto mode = props->traversal_mode_.load();
@@ -7333,6 +7342,8 @@ void GuiApplication::SyncStreamVideoFrame(
   const auto result = view.presenter.Present(frame);
   if (result.width > 0 && result.height > 0) {
     view.window->set_stats_resolution(UiText(
+        FormatCompactResolution(result.width, result.height)));
+    view.window->set_stats_resolution_detail(UiText(
         VideoPresentationStats(view, result.width, result.height)));
   }
   props->frame_count_ += result.new_frames;

@@ -210,6 +210,44 @@ void RenderStates(RenderTestPlatform& platform, const std::string& directory,
   screen.Settle();
   WritePpm(screen, prefix + "-8-control-center-quality.ppm");
   stream->set_control_center_open(false);
+
+  // Render floating toolbar network stats panel (concise resolution + hover detail)
+  ss.set_stats_in("输入");
+  ss.set_stats_out("输出");
+  ss.set_stats_loss_rate("丢包率");
+  ss.set_display_fps_label("显示帧率");
+  ss.set_stats_resolution("分辨率");
+  ss.set_stats_video_latency("视频延时");
+  ss.set_stats_connection_latency("连接延时");
+  ss.set_stats_connection_mode("连接模式");
+  ss.set_stats_encryption("加密传输");
+  ss.set_stats_encryption_enabled("已开启");
+  ss.set_stats_encoder("被控端编码器");
+  ss.set_stats_decoder("控制端解码器");
+  std::vector<crossdesk::ui::NetworkStatsRow> stats_rows{
+      {"视频", "33 kbps", "4 kbps", "0%"},
+      {"音频", "0 bps", "0 bps", "0%"},
+      {"数据", "11 kbps", "3 kbps", "0%"},
+      {"总计", "45 kbps", "7 kbps", "0%"},
+  };
+  stream->set_stats_rows(
+      std::make_shared<slint::VectorModel<crossdesk::ui::NetworkStatsRow>>(
+          std::move(stats_rows)));
+  stream->set_stats_fps("23");
+  stream->set_stats_video_latency("30 ms");
+  stream->set_stats_connection_latency("17 ms");
+  stream->set_stats_connection_mode("直连");
+  stream->set_stats_encryption_enabled(true);
+  stream->set_stats_resolution("2560x1440");
+  stream->set_stats_resolution_detail(
+      "2560x1440 -> 2418x1360 (94.44%) · 4:2:0 · 保分辨率");
+  stream->set_stats_encoder("NVENC (H.265)");
+  stream->set_stats_decoder("NVDEC (H.265)");
+  screen.Click(19, top + 19);  // expand floating toolbar
+  stream->set_stats_visible(true);
+  screen.Settle();
+  WritePpm(screen, prefix + "-9-stats-panel.ppm");
+  stream->set_stats_visible(false);
 }
 
 void RenderMainWorkspace(RenderTestPlatform& platform,
