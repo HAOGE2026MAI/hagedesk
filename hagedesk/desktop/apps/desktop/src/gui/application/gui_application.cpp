@@ -7646,20 +7646,11 @@ std::string GuiApplication::SessionDisplayName(const std::string& remote) {
 
 void GuiApplication::OpenFileManager(const std::string& remote, bool expand_tasks) {
   if (!transfers_.OpenBrowser(remote)) return;
-  if (!transfers_.BrowserSupported(remote)) {
-    // Host information from older clients omits the capability. Use their
-    // existing file protocol and picker directly, without a directory RPC.
-    const auto generation = transfers_.browser().Generation(remote);
-    OpenFileDialog(std::string(localization::select_file[localization_language_index_]),
-        [this, remote, generation](std::string path) {
-          if (path.empty() || !transfers_.BrowserConnected(remote) ||
-              transfers_.browser().Generation(remote) != generation) return;
-          const auto props = FindRemoteSession(remote);
-          transfers_.ProcessSelectedFile(path, props,
-              props ? props->file_label_ : file_label_, remote);
-        });
-    return;
-  }
+  // Always use the dedicated twin-pane transfer window. Peers that only speak
+  // the legacy single-file protocol keep the local pane and a clear upgrade
+  // notice on the remote pane instead of dropping into a native file picker.
+  if (!transfers_.BrowserSupported(remote))
+    LOG_INFO("Opening file transfer window in compatibility mode for {}", remote);
   auto& browser = ui_->file_browsers[remote];
   if (browser && !browser->Tick()) browser.reset();
   if (!browser) {
@@ -7875,7 +7866,7 @@ void GuiApplication::SyncFileTransferNotifications() {
     rate += info.rate_bps;
     done_files += info.batch ? info.batch->completed : size_t(info.status == Status::Completed);
     file_count += info.batch ? info.batch->files : 1;
-    if (ui_->transfer_details_peer.empty() && transfers_.BrowserSupported(info.remote_id) &&
+    if (ui_->transfer_details_peer.empty() &&
         transfers_.BrowserConnected(info.remote_id))
       ui_->transfer_details_peer = info.remote_id;
   }

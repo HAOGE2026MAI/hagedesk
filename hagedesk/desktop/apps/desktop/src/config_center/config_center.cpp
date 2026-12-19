@@ -66,6 +66,26 @@ bool ValidStreamWindowSize(std::int64_t width, std::int64_t height) {
   return width >= 640 && height >= 360 && width <= 32768 && height <= 32768;
 }
 
+bool ValidBrowserPath(const std::string& path) {
+  return path.size() <= 4096 &&
+         std::none_of(path.begin(), path.end(),
+                      [](unsigned char c) { return c < 32 || c == 127; });
+}
+
+std::vector<std::string> ReadBrowserFavorites(const nlohmann::json& value) {
+  std::vector<std::string> favorites;
+  if (!value.is_array()) return favorites;
+  for (const auto& item : value) {
+    if (!item.is_string()) continue;
+    auto path = item.get<std::string>();
+    if (path.empty() || !ValidBrowserPath(path)) continue;
+    if (std::find(favorites.begin(), favorites.end(), path) == favorites.end())
+      favorites.push_back(std::move(path));
+    if (favorites.size() >= 64) break;
+  }
+  return favorites;
+}
+
 bool IsValidInputSensitivity(std::int64_t percent) {
   return percent >= 10 && percent <= 500;
 }
@@ -427,6 +447,36 @@ int ConfigCenter::Load(LoadMode mode) {
     file_transfer_save_path_ = "";
   }
 
+  const char* last_local_path =
+      ini_->GetValue(section_, "file_browser_last_local_path", "");
+  file_browser_last_local_path_ =
+      ValidBrowserPath(last_local_path) ? std::string(last_local_path) : std::string{};
+  file_browser_last_remote_paths_.clear();
+  const auto remote_paths = nlohmann::json::parse(
+      ini_->GetValue(section_, "file_browser_last_remote_paths", "{}"), nullptr, false);
+  if (remote_paths.is_object()) {
+    for (const auto& [device, value] : remote_paths.items()) {
+      if (!device.empty() && value.is_string()) {
+        const auto path = value.get<std::string>();
+        if (ValidBrowserPath(path))
+          file_browser_last_remote_paths_.emplace(device, path);
+      }
+    }
+  }
+  file_browser_local_favorites_ = ReadBrowserFavorites(nlohmann::json::parse(
+      ini_->GetValue(section_, "file_browser_local_favorites", "[]"), nullptr, false));
+  file_browser_remote_favorites_.clear();
+  const auto remote_favorites = nlohmann::json::parse(
+      ini_->GetValue(section_, "file_browser_remote_favorites", "{}"), nullptr, false);
+  if (remote_favorites.is_object()) {
+    for (const auto& [device, value] : remote_favorites.items()) {
+      if (device.empty() || !value.is_array()) continue;
+      auto favorites = ReadBrowserFavorites(value);
+      if (!favorites.empty())
+        file_browser_remote_favorites_.emplace(device, std::move(favorites));
+    }
+  }
+
   hub_server_url_ = ini_->GetValue(section_, "hub_server_url", "");
   if (ContainsControlChars(hub_server_url_)) hub_server_url_.clear();
   {
@@ -583,6 +633,14 @@ int ConfigCenter::Save() {
 
   ini_->SetValue(section_, "file_transfer_save_path",
                 file_transfer_save_path_.c_str());
+  ini_->SetValue(section_, "file_browser_last_local_path",
+                file_browser_last_local_path_.c_str());
+  ini_->SetValue(section_, "file_browser_last_remote_paths",
+                nlohmann::json(file_browser_last_remote_paths_).dump().c_str());
+  ini_->SetValue(section_, "file_browser_local_favorites",
+                nlohmann::json(file_browser_local_favorites_).dump().c_str());
+  ini_->SetValue(section_, "file_browser_remote_favorites",
+                nlohmann::json(file_browser_remote_favorites_).dump().c_str());
   ini_->SetValue(section_, "hub_server_url", hub_server_url_.c_str());
   ini_->SetValue(section_, "tls_ca_pem", tls_ca_pem_.c_str());
   ini_->SetValue(section_, "tls_pin_sha256", tls_pin_sha256_.c_str());
@@ -1298,6 +1356,67 @@ int ConfigCenter::SetFileTransferSavePath(const std::string& path) {
 std::string ConfigCenter::GetFileTransferSavePath() const {
   std::lock_guard<std::mutex> lock(file_path_mutex_);
   return file_transfer_save_path_;
+}
+
+std::string ConfigCenter::GetFileBrowserLastPath(bool remote,
+                                                 const std::string& device) const {
+  if (!remote) return file_browser_last_local_path_;
+  const auto it = file_browser_last_remote_paths_.find(device);
+  return it == file_browser_last_remote_paths_.end() ? std::string{} : it->second;
+}
+
+int ConfigCenter::SetFileBrowserLastPath(bool remote, const std::string& device,
+                                         const std::string& path) {
+  if (!ValidBrowserPath(path)) return -1;
+  if (remote && device.empty()) return -1;
+  if (!remote) {
+    if (file_browser_last_local_path_ == path) return 0;
+    if (StoreValues({{"file_browser_last_local_path", path}}) != 0) return -1;
+    file_browser_last_local_path_ = path;
+    return 0;
+  }
+  auto paths = file_browser_last_remote_paths_;
+  if (path.empty()) paths.erase(device);
+  else paths[device] = path;
+  if (StoreValues({{"file_browser_last_remote_paths", nlohmann::json(paths).dump()}}) != 0)
+    return -1;
+  file_browser_last_remote_paths_ = std::move(paths);
+  return 0;
+}
+
+std::vector<std::string> ConfigCenter::GetFileBrowserFavorites(
+    bool remote, const std::string& device) const {
+  if (!remote) return file_browser_local_favorites_;
+  const auto it = file_browser_remote_favorites_.find(device);
+  return it == file_browser_remote_favorites_.end() ? std::vector<std::string>{}
+                                                    : it->second;
+}
+
+int ConfigCenter::SetFileBrowserFavorites(
+    bool remote, const std::string& device, const std::vector<std::string>& paths) {
+  if (remote && device.empty()) return -1;
+  std::vector<std::string> cleaned;
+  for (const auto& path : paths) {
+    if (path.empty() || !ValidBrowserPath(path)) return -1;
+    if (std::find(cleaned.begin(), cleaned.end(), path) == cleaned.end()) {
+      cleaned.push_back(path);
+      if (cleaned.size() > 64) return -1;
+    }
+  }
+  if (!remote) {
+    if (file_browser_local_favorites_ == cleaned) return 0;
+    if (StoreValues({{"file_browser_local_favorites", nlohmann::json(cleaned).dump()}}) != 0)
+      return -1;
+    file_browser_local_favorites_ = std::move(cleaned);
+    return 0;
+  }
+  auto favorites = file_browser_remote_favorites_;
+  if (cleaned.empty()) favorites.erase(device);
+  else favorites[device] = cleaned;
+  if (StoreValues({{"file_browser_remote_favorites", nlohmann::json(favorites).dump()}}) != 0)
+    return -1;
+  file_browser_remote_favorites_ = std::move(favorites);
+  return 0;
 }
 
 int ConfigCenter::SetHubServerUrl(const std::string& url) {

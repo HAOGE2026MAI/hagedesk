@@ -116,6 +116,13 @@ class ConfigCenter {
   int SetPortableServicePromptSuppressed(bool suppressed);
   int SetLastPresentedRelease(const std::string& version);
   int SetFileTransferSavePath(const std::string& path);
+  // File transfer window navigation memory and favorites. Remote entries are
+  // keyed by peer device id; the local side uses an empty device id.
+  std::string GetFileBrowserLastPath(bool remote, const std::string& device) const;
+  int SetFileBrowserLastPath(bool remote, const std::string& device, const std::string& path);
+  std::vector<std::string> GetFileBrowserFavorites(bool remote, const std::string& device) const;
+  int SetFileBrowserFavorites(bool remote, const std::string& device,
+                              const std::vector<std::string>& paths);
   int SetHubServerUrl(const std::string& url);
   int SetTlsCustomCaPem(const std::string& pem);
   int SetTlsSpkiPinSha256(const std::string& pin);
@@ -270,6 +277,10 @@ class ConfigCenter {
   bool portable_service_prompt_suppressed_ = false;
   std::string last_presented_release_;
   std::string file_transfer_save_path_ = "";
+  std::string file_browser_last_local_path_;
+  std::map<std::string, std::string> file_browser_last_remote_paths_;
+  std::vector<std::string> file_browser_local_favorites_;
+  std::map<std::string, std::vector<std::string>> file_browser_remote_favorites_;
 };
 }  // namespace crossdesk
 #endif

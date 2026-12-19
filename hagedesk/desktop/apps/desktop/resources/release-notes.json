@@ -1,14 +1,14 @@
 {
   "zh-CN": [
-    "【主界面字体字号与字重精细化对齐】优化浅/暗主题文字墨色层级（主文字中性炭黑 #1a1d21、次级 #4e5969、离线/辅助 #86909c）；取消侧边栏、状态标签、进入桌面文案及快速启动等区域的多余加粗，统一为 13px/12px 常规字重，仅突出右侧设备主标题（24px 加粗），整体更清爽精致。",
-    "【远控统计面板分辨率显示精简】悬浮统计面板与顶部连接状态弹窗的「分辨率」改为仅展示简洁源分辨率（如 2560x1440），恢复左右两栏对称排版；缩放比例、4:2:0/4:4:4 色彩采样与弱网策略收纳至「分辨率」行悬停提示，查看更直观不杂乱。"
+    "【文件传输改为专用双栏窗口】点击「文件传输」不再弹出原生文件选择框并直接发送到远端桌面，而是始终打开本机/远端双栏传输窗口，支持文件与文件夹的选择、拖拽和双向发送；修复刚建连时主机能力包晚到导致回退到原生选择框的竞态，旧版被控端在远端栏显示升级提示。",
+    "【记忆上次路径与收藏常用路径】自动记住本机及每台远端设备上次打开的目录，下次打开传输窗口自动显示上次路径；每个面板新增 ★ 收藏当前路径与书签式收藏标签条，点击即可回填路径并跳转，支持一键移除。"
   ],
   "zh-Hant": [
-    "【主介面字體字號與字重精細化對齊】最佳化淺/暗主題文字墨色層級（主文字中性炭黑 #1a1d21、次級 #4e5969、離線/輔助 #86909c）；取消側邊欄、狀態標籤、進入桌面文案及快速啟動等區域的多餘加粗，統一為 13px/12px 常規字重，僅突出右側裝置主標題（24px 加粗），整體更清爽精緻。",
-    "【遠控統計面板解析度顯示精簡】懸浮統計面板與頂部連線狀態彈窗的「解析度」改為僅展示簡潔來源解析度（如 2560x1440），恢復左右兩欄對稱排版；縮放比例、4:2:0/4:4:4 色彩取樣與弱網策略收納至「解析度」列懸停提示，檢視更直覺不雜亂。"
+    "【檔案傳輸改為專用雙欄視窗】點擊「檔案傳輸」不再彈出原生檔案選擇框並直接傳送到遠端桌面，而是始終開啟本機/遠端雙欄傳輸視窗，支援檔案與資料夾的選擇、拖曳和雙向傳送；修復剛連線時主機能力封包晚到導致回退到原生選擇框的競態，舊版被控端在遠端欄顯示升級提示。",
+    "【記憶上次路徑與收藏常用路徑】自動記住本機及每台遠端裝置上次開啟的目錄，下次開啟傳輸視窗自動顯示上次路徑；每個面板新增 ★ 收藏目前路徑與書籤式收藏標籤列，點擊即可回填路徑並跳轉，支援一鍵移除。"
   ],
   "en-US": [
-    "[Refined Main Workspace Typography & Ink Hierarchy] Tuned light/dark text colors (neutral charcoal #1a1d21 primary, #4e5969 secondary, #86909c muted/offline) and removed excessive bolding across sidebar groups, device rows, status pills, hero overlay, toolbar, and quick launch so only the active device heading (24px bold) stands out cleanly.",
-    "[Cleaner Stream Stats Resolution Display] Simplified the resolution reading in both the floating stats panel and titlebar network popover to concise source dimensions (e.g. 2560x1440) for a balanced two-column layout, while preserving full scaling, chroma (4:2:0/4:4:4), and policy details in a hover tooltip."
+    "[Dedicated Twin-Pane File Transfer Window] Clicking File Transfer no longer opens a native file picker and sends to the remote desktop; it always opens the dedicated local/remote twin-pane window with file and folder selection, drag-and-drop, and bidirectional transfer. Fixed the race where the host capability packet arrived just after the window opened and forced the old picker fallback; legacy hosts now show an upgrade notice in the remote pane.",
+    "[Remember Last Paths & Favorites] The last opened folder is remembered locally and per remote device, and restored in the path bar the next time the transfer window opens. Each pane now has a star button and bookmark-style favorite chips that fill the path and jump immediately, with one-click removal."
   ]
 }

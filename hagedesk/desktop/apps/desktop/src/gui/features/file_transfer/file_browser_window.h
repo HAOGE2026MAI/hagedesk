@@ -44,14 +44,17 @@ class FileBrowserWindow {
     SortColumn sort_column = SortColumn::Name;
     bool sort_descending = false;
     std::vector<Entry> entries;
+    std::vector<std::string> favorites;
     std::set<std::string> selected, expanded;
     std::map<std::string, std::vector<ui::BrowserEntry>> directories;
     std::shared_ptr<slint::VectorModel<ui::BrowserEntry>> rows =
         std::make_shared<slint::VectorModel<ui::BrowserEntry>>();
     std::shared_ptr<slint::VectorModel<ui::BrowserTreeEntry>> tree =
         std::make_shared<slint::VectorModel<ui::BrowserTreeEntry>>();
+    std::shared_ptr<slint::VectorModel<ui::BrowserFavorite>> favorite_rows =
+        std::make_shared<slint::VectorModel<ui::BrowserFavorite>>();
   };
-  struct Request { bool remote, tree; std::string path; };
+  struct Request { bool remote, tree; std::string path; bool restored = false; };
   struct DragPayload {
     std::weak_ptr<int> owner;
     uint64_t epoch = 0;
@@ -60,13 +63,20 @@ class FileBrowserWindow {
     std::string source_directory, target_directory;
     std::shared_ptr<const std::vector<std::string>> paths;
   };
-  void Navigate(bool remote, const std::string& path, bool tree = false);
+  void Navigate(bool remote, const std::string& path, bool tree = false, bool restored = false);
   void OpenDirectory(bool remote, const std::string& path);
   bool CenterOnScreen();
   void ShowWhenReady();
   void UpdatePane(bool remote);
   void SortEntries(Pane& pane);
   void UpdateTree(bool remote);
+  void UpdateFavorites(bool remote);
+  void UpdateFavoriteState(bool remote);
+  void ToggleFavorite(bool remote);
+  void RemoveFavorite(bool remote, const std::string& path);
+  void OpenFavorite(bool remote, const std::string& path);
+  void RetryRemote();
+  bool SendLegacy(const std::vector<std::string>& paths);
   bool TransferReady() const;
   bool SessionConnected() const;
   void UpdateAvailability();
@@ -87,6 +97,7 @@ class FileBrowserWindow {
   std::string remote_;
   uint64_t connection_generation_;
   bool chinese_;
+  bool remote_browsable_ = false;
   bool disconnected_ = false;
   bool show_pending_ = false;
   slint::ComponentHandle<ui::FileBrowserWindow> window_ = ui::FileBrowserWindow::create();

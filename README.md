@@ -20,7 +20,7 @@ Self-hosted remote desktop suite (Windows Desktop client + MiniRTC media stack +
 
 ## Synced Local Commits
 
-- `hagedesk/desktop` (`hagedesk`): `7ab775e (2026-12-15) chore(release): bump version to v1.3.1 and update release notes`
+- `hagedesk/desktop` (`hagedesk`): `1a9e4f8 (2026-12-19) chore(release): bump version to v1.3.2 and update release notes`
 - `hagedesk/desktop/deps/submodules/minirtc` (`hagedesk`): `d602a1d (2026-12-13) feat(transport): add read-only dual-endpoint timeline trace callback`
 
 ## Excluded From GitHub Mirror

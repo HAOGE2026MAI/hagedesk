@@ -58,6 +58,18 @@ class FileTransferManager {
                    int x, int y, FileBrowser::DropError error);
   std::vector<FileTransferState::FileTransferInfo> TransferTasks(const std::string& remote = {});
   void CancelBrowserTransfer(const std::string& remote, uint32_t file_id);
+  // File browser window navigation memory and favorites.
+  std::string BrowserLastPath(bool remote, const std::string& remote_id) const;
+  void RememberBrowserPath(bool remote, const std::string& remote_id,
+                           const std::string& path);
+  std::vector<std::string> BrowserFavorites(bool remote,
+                                            const std::string& remote_id) const;
+  void RememberBrowserFavorites(bool remote, const std::string& remote_id,
+                                const std::vector<std::string>& paths);
+  // Sends regular files through the pre-browser protocol so a host that only
+  // advertises the legacy file stream can still receive from the transfer UI.
+  bool SendLegacyFiles(const std::string& remote,
+                       const std::vector<std::string>& paths);
 
  private:
   void DisconnectBrowser(const std::string& remote);
@@ -111,6 +123,8 @@ class FileTransferManager {
   std::mutex browser_mutex_;
   std::map<std::string, std::shared_ptr<PeerEventHandler>> browser_peers_;
   std::set<std::string> browser_opened_;
+  // Opened before the host capability frame arrived on the same connection.
+  std::set<std::string> browser_pending_open_;
   struct BrowserCapabilities { bool supported; HostPlatform platform; };
   std::map<std::string, BrowserCapabilities> browser_capabilities_;
   FileBrowser browser_;

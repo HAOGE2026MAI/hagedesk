@@ -1789,6 +1789,11 @@ bool RunSuiteMisc(const std::filesystem::path& base_dir) {
     cc.SetTurnMode(crossdesk::ConfigCenter::TURN_MODE::FORCE_UDP);
     cc.SetServerEndpoint("desk.hage.pw", 9099);
     cc.SetFileTransferSavePath("C:\\HageDeskDownloads");
+    cc.SetFileBrowserLastPath(false, "", "C:\\Users\\admin\\Desktop");
+    cc.SetFileBrowserLastPath(true, "peer-1", "D:\\Projects\\HageDesk");
+    cc.SetFileBrowserFavorites(false, "",
+        {"C:\\Users\\admin\\Desktop", "D:\\Work"});
+    cc.SetFileBrowserFavorites(true, "peer-1", {"D:\\Projects\\HageDesk"});
     cc.SetLastPresentedRelease("1.2.6");
     cc.SetPortableServicePromptSuppressed(true);
     cc.SetClipboardSyncEnabled(false);
@@ -1804,6 +1809,14 @@ bool RunSuiteMisc(const std::filesystem::path& base_dir) {
              cc2.GetSignalServerHost() == "desk.hage.pw" &&
              cc2.GetSignalServerPort() == 9099 &&
              cc2.GetFileTransferSavePath() == "C:\\HageDeskDownloads" &&
+             cc2.GetFileBrowserLastPath(false, "") == "C:\\Users\\admin\\Desktop" &&
+             cc2.GetFileBrowserLastPath(true, "peer-1") == "D:\\Projects\\HageDesk" &&
+             cc2.GetFileBrowserLastPath(true, "unknown").empty() &&
+             cc2.GetFileBrowserFavorites(false, "") ==
+                 std::vector<std::string>{"C:\\Users\\admin\\Desktop", "D:\\Work"} &&
+             cc2.GetFileBrowserFavorites(true, "peer-1") ==
+                 std::vector<std::string>{"D:\\Projects\\HageDesk"} &&
+             cc2.GetFileBrowserFavorites(true, "unknown").empty() &&
              cc2.GetLastPresentedRelease() == "1.2.6" &&
              cc2.IsPortableServicePromptSuppressed() &&
              !cc2.IsClipboardSyncEnabled();

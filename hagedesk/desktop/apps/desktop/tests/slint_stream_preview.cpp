@@ -511,6 +511,23 @@ void RenderFileBrowser(RenderTestPlatform& platform,
   fb->set_tasks_expanded(true);
   fb->set_active_task_count(1);
   fb->set_task_summary("已传输 4 个文件 · 1 个进行中");
+  const bool legacy = tag == "legacy";
+  fb->set_remote_legacy(legacy);
+  std::vector<crossdesk::ui::BrowserFavorite> local_favorites{
+      {"Desktop", "C:\\Users\\admin\\Desktop"},
+      {"Downloads", "C:\\Users\\admin\\Downloads"},
+      {"HageDesk 项目", "D:\\Projects\\HageDesk"},
+  };
+  std::vector<crossdesk::ui::BrowserFavorite> remote_favorites{
+      {"HageDesk", "D:\\Projects\\HageDesk"},
+      {"发布包", "D:\\Projects\\HageDesk\\builds"},
+  };
+  fb->set_local_favorites(std::make_shared<slint::VectorModel<crossdesk::ui::BrowserFavorite>>(
+      std::move(local_favorites)));
+  fb->set_remote_favorites(std::make_shared<slint::VectorModel<crossdesk::ui::BrowserFavorite>>(
+      std::move(remote_favorites)));
+  fb->set_local_is_favorite(true);
+  fb->set_remote_is_favorite(!legacy);
 
   std::vector<crossdesk::ui::BrowserEntry> local_entries{
       {"release-v1.2.2", "C:\\Users\\admin\\Desktop\\release-v1.2.2", true, false, "", "2026/12/09 17:45", "文件夹", false},
@@ -563,6 +580,7 @@ int main(int argc, char** argv) {
   RenderGalleryWall(*backend, argv[1]);
   RenderFileBrowser(*backend, argv[1], "light", false);
   RenderFileBrowser(*backend, argv[1], "dark", true);
+  RenderFileBrowser(*backend, argv[1], "legacy", false);
   RenderMainWorkspace(*backend, argv[1], "dark", true);
   RenderStates(*backend, argv[1], "caption", true, false);
   RenderStates(*backend, argv[1], "caption-dark", true, true);

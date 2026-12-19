@@ -20,6 +20,9 @@ export struct BrowserTask {
     can-cancel: bool, receiving: bool, directory: bool,
     group: bool, expanded: bool, child: bool,
 }
+export struct BrowserFavorite {
+    name: string, path: string,
+}
 
 component BrowserButton inherits WorkbenchButton {
     mouse-cursor: pointer;
@@ -205,8 +208,12 @@ component BrowserPane inherits WorkbenchCard {
     in property <int> drag-count;
     in property <bool> dragging;
     in property <bool> drop-hover;
+    in property <bool> legacy: false;
+    in property <bool> can-favorite: true;
+    in property <bool> is-favorite: false;
     in property <[BrowserEntry]> entries;
     in property <[BrowserTreeEntry]> tree;
+    in property <[BrowserFavorite]> favorites;
     in property <int> sort-column;
     in property <bool> sort-descending;
     private property <length> modified-column-width: 96px;
@@ -226,6 +233,10 @@ component BrowserPane inherits WorkbenchCard {
     callback filter(string);
     callback toggle-hidden;
     callback sort(int);
+    callback favorite-toggle;
+    callback favorite-open(string);
+    callback favorite-remove(string);
+    callback retry-remote;
     pure callback drag-data(string, int) -> data-transfer;
     callback drag-start(data-transfer, BrowserEntry);
     callback drag-move(length, length);
@@ -254,7 +265,7 @@ component BrowserPane inherits WorkbenchCard {
                 tooltip: root.chinese ? "上一级目录" : "Parent folder";
                 tooltip-above: true; tooltip-align-left: true;
                 accessible-label: self.tooltip;
-                enabled: root.can-up && !root.busy && root.enabled && !root.dragging;
+                enabled: root.can-up && !root.busy && root.enabled && !root.legacy && !root.dragging;
                 clicked => { root.up(); }
             }
             BrowserButton {
@@ -262,16 +273,28 @@ component BrowserPane inherits WorkbenchCard {
                 tooltip: root.chinese ? "刷新当前目录" : "Refresh folder";
                 tooltip-above: true;
                 accessible-label: self.tooltip;
-                enabled: root.enabled && !root.busy && !root.dragging;
+                enabled: root.enabled && !root.legacy && !root.busy && !root.dragging;
                 clicked => { root.refresh(); }
             }
             tree-trigger := BrowserButton {
                 width: 28px; height: 30px; quiet: true; icon: FontAwesomeIcons.folder-open;
-                tooltip: root.chinese ? "快捷位置 / 目录树" : "Quick folders & tree";
+                tooltip: root.chinese ? "快捷位置 / 收藏夹 / 目录树" : "Quick folders, favorites & tree";
                 tooltip-above: true;
-                enabled: root.enabled && !root.dragging;
+                enabled: root.enabled && !root.legacy && !root.dragging;
                 accessible-label: self.tooltip;
                 clicked => { if directory-popup.is-open { directory-popup.close(); } else { directory-popup.show(); } }
+            }
+            BrowserButton {
+                width: 28px; height: 30px; quiet: true; icon: FontAwesomeIcons.star;
+                icon-color: root.is-favorite ? HageTheme.accent : WorkbenchStyle.muted;
+                tooltip: root.is-favorite
+                    ? (root.chinese ? "取消收藏当前路径" : "Remove current path from favorites")
+                    : (root.chinese ? "收藏当前路径" : "Add current path to favorites");
+                tooltip-above: true;
+                accessible-label: self.tooltip;
+                enabled: root.enabled && !root.legacy && root.can-favorite && !root.busy && root.error == ""
+                    && !root.dragging && root.current-path != "" && root.current-path != "@roots";
+                clicked => { root.favorite-toggle(); }
             }
             path-focus := FocusScope {
                 horizontal-stretch: 1; height: 30px;
@@ -289,7 +312,7 @@ component BrowserPane inherits WorkbenchCard {
                     tint-opacity: 0.16;
                     surrounding-background: WorkbenchStyle.surface;
                     placeholder-text: root.chinese ? "此电脑 · 输入路径按回车打开" : "This PC · Enter path";
-                    enabled: root.enabled && !root.dragging;
+                    enabled: root.enabled && !root.legacy && !root.dragging;
                     accepted => { root.navigate(self.text); self.clear-focus(); }
                 }
                 // Trailing quick-jump chevron inside path box
@@ -310,7 +333,7 @@ component BrowserPane inherits WorkbenchCard {
                         vertical-alignment: center;
                     }
                     path-drop-touch := TouchArea {
-                        enabled: root.enabled && !root.dragging;
+                        enabled: root.enabled && !root.legacy && !root.dragging;
                         mouse-cursor: pointer;
                         clicked => { if directory-popup.is-open { directory-popup.close(); } else { directory-popup.show(); } }
                     }
@@ -321,9 +344,71 @@ component BrowserPane inherits WorkbenchCard {
                 text <=> root.filter-text; tint-opacity: 0.14;
                 surrounding-background: WorkbenchStyle.surface;
                 placeholder-text: root.chinese ? "筛选..." : "Filter...";
-                enabled: root.enabled && !root.busy && !root.dragging;
+                enabled: root.enabled && !root.legacy && !root.busy && !root.dragging;
                 edited => { root.filter(self.text); }
                 accepted => { self.clear-focus(); }
+            }
+        }
+
+        // Bookmark-style favorites strip: one click fills the path and jumps.
+        if root.favorites.length > 0 && !root.legacy: Rectangle {
+            height: 26px;
+            clip: true;
+            fav-flick := Flickable {
+                width: parent.width; height: parent.height;
+                content-width: fav-row.preferred-width;
+                content-height: parent.height;
+                fav-row := HorizontalLayout {
+                    spacing: 5px;
+                    alignment: start;
+                    for fav in root.favorites: Rectangle {
+                        height: 24px;
+                        width: min(220px, min(fav-chip-label.preferred-width, 168px) + 52px);
+                        border-radius: 6px;
+                        background: fav-chip-touch.pressed ? HageTheme.accent-soft-hover
+                            : fav-chip-touch.has-hover ? HageTheme.pill-hover : HageTheme.pill-bg;
+                        border-width: 1px;
+                        border-color: fav.path == root.current-path ? HageTheme.accent-border : transparent;
+                        Text {
+                            x: 8px; y: (parent.height - self.height) / 2;
+                            text: FontAwesomeIcons.star;
+                            font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 10px;
+                            color: HageTheme.accent;
+                            vertical-alignment: center;
+                        }
+                        fav-chip-label := Text {
+                            x: 22px; y: (parent.height - self.height) / 2;
+                            width: parent.width - 46px;
+                            text: fav.name;
+                            color: fav.path == root.current-path ? HageTheme.accent-text : WorkbenchStyle.text;
+                            font-size: 11.5px; font-weight: 500;
+                            vertical-alignment: center; overflow: elide;
+                        }
+                        fav-chip-remove := Rectangle {
+                            x: parent.width - 22px; y: 3px; width: 18px; height: 18px;
+                            border-radius: 5px;
+                            background: fav-chip-remove-touch.has-hover ? HageTheme.danger-soft : transparent;
+                            Text {
+                                width: parent.width; height: parent.height;
+                                text: FontAwesomeIcons.xmark;
+                                font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 9px;
+                                color: fav-chip-remove-touch.has-hover ? HageTheme.danger : WorkbenchStyle.muted;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            fav-chip-remove-touch := TouchArea {
+                                enabled: root.enabled && !root.dragging;
+                                mouse-cursor: pointer;
+                                clicked => { root.favorite-remove(fav.path); }
+                            }
+                        }
+                        fav-chip-touch := TouchArea {
+                            enabled: root.enabled && !root.dragging;
+                            x: 0px; y: 0px; width: parent.width - 24px; height: parent.height;
+                            mouse-cursor: pointer;
+                            clicked => { root.favorite-open(fav.path); }
+                        }
+                    }
+                }
             }
         }
 
@@ -516,6 +601,41 @@ component BrowserPane inherits WorkbenchCard {
                     }
                 }
             }
+            if root.legacy: Rectangle {
+                width: parent.width; height: parent.height; background: WorkbenchStyle.surface;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 18px; spacing: 10px; alignment: center;
+                    Rectangle {
+                        width: 42px; height: 42px; border-radius: 12px; background: HageTheme.pill-bg;
+                        Text {
+                            width: parent.width; height: parent.height;
+                            text: FontAwesomeIcons.folder-open;
+                            font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 18px;
+                            color: HageTheme.accent;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: root.chinese ? "远端版本较旧，暂不支持目录浏览"
+                            : "Update the remote app to browse its folders";
+                        color: WorkbenchStyle.text; font-size: ImGuiFontStyle.base; font-weight: 600;
+                        horizontal-alignment: center; wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.chinese
+                            ? "升级被控端到支持文件浏览的版本后，可在此浏览远端目录并双向传输文件与文件夹。你仍可选择左侧文件发送到远端默认接收目录。"
+                            : "Update the remote app to a version with folder browsing to browse and transfer files and folders here. You can still send files from the left pane to the remote default folder.";
+                        color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.body;
+                        wrap: word-wrap; horizontal-alignment: center; max-width: 360px;
+                    }
+                    BrowserButton {
+                        width: 120px; height: 28px; text-size: ImGuiFontStyle.base;
+                        text: root.chinese ? "重新检测" : "Check again";
+                        clicked => { root.retry-remote(); }
+                    }
+                }
+            }
             if root.busy: Rectangle {
                 width: parent.width; height: parent.height; background: WorkbenchStyle.surface.with-alpha(0.9);
                 VerticalLayout { alignment: center; spacing: 12px; Spinner { width: 24px; height: 24px; } Text { text: root.status; horizontal-alignment: center; color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.base; } }
@@ -573,6 +693,7 @@ component BrowserPane inherits WorkbenchCard {
                 show-label: true;
                 label: root.chinese ? "显示隐藏项" : "Show hidden";
                 checked: root.show-hidden;
+                enabled: root.enabled && !root.legacy;
                 toggled => { root.toggle-hidden(); }
             }
         }
@@ -588,6 +709,75 @@ component BrowserPane inherits WorkbenchCard {
             drop-shadow-blur: 24px; drop-shadow-offset-y: 8px; drop-shadow-color: HageTheme.glass-shadow;
             VerticalLayout {
                 padding: 12px; spacing: 8px;
+                if root.favorites.length > 0: VerticalLayout {
+                    spacing: 4px;
+                    HorizontalLayout {
+                        height: 22px; spacing: 6px;
+                        Text {
+                            text: FontAwesomeIcons.star;
+                            font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 11px;
+                            color: HageTheme.accent; vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.chinese ? "收藏夹" : "Favorites";
+                            color: WorkbenchStyle.text; font-size: 12px; font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: root.chinese ? "点击跳转" : "Click to open";
+                            color: WorkbenchStyle.muted; font-size: 10.5px; vertical-alignment: center;
+                        }
+                    }
+                    fav-popup-list := Rectangle {
+                        height: min(140px, root.favorites.length * 28px);
+                        clip: true;
+                        ListView {
+                            width: parent.width; height: parent.height;
+                            content-width: self.visible-width;
+                            horizontal-scrollbar-policy: always-off;
+                            for pfav in root.favorites: Rectangle {
+                                height: 28px; border-radius: UiRadius.control;
+                                background: pop-row-touch.has-hover ? HageTheme.nav-hover-bg : transparent;
+                                Text {
+                                    x: 4px; width: 16px; height: parent.height;
+                                    text: FontAwesomeIcons.star;
+                                    font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 10px;
+                                    color: HageTheme.accent;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    x: 24px; y: 0px; width: parent.width - 56px; height: parent.height;
+                                    text: pfav.name + "  ·  " + pfav.path;
+                                    color: WorkbenchStyle.text; font-size: ImGuiFontStyle.body;
+                                    vertical-alignment: center; overflow: elide;
+                                }
+                                pop-remove := Rectangle {
+                                    x: parent.width - 26px; y: 4px; width: 20px; height: 20px;
+                                    border-radius: 5px;
+                                    background: pop-remove-touch.has-hover ? HageTheme.danger-soft : transparent;
+                                    Text {
+                                        width: parent.width; height: parent.height;
+                                        text: FontAwesomeIcons.xmark;
+                                        font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 9px;
+                                        color: pop-remove-touch.has-hover ? HageTheme.danger : WorkbenchStyle.muted;
+                                        horizontal-alignment: center; vertical-alignment: center;
+                                    }
+                                    pop-remove-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.favorite-remove(pfav.path); }
+                                    }
+                                }
+                                pop-row-touch := TouchArea {
+                                    x: 0px; y: 0px; width: parent.width - 28px; height: parent.height;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.favorite-open(pfav.path); directory-popup.close(); }
+                                }
+                            }
+                        }
+                    }
+                    SurfaceSeparator { width: parent.width - 24px; outline-color: HageTheme.divider; }
+                }
                 HorizontalLayout {
                     height: 28px; spacing: 8px;
                     BrowserButton { text: root.chinese ? "此电脑 / 磁盘" : "This PC / Drives"; quiet: true; height: 28px; width: root.chinese ? 104px : 118px; clicked => { root.navigate("@roots"); directory-popup.close(); } }
@@ -663,6 +853,11 @@ export component FileBrowserWindow inherits Window {
     in property <[BrowserEntry]> remote-entries;
     in property <[BrowserTreeEntry]> local-tree;
     in property <[BrowserTreeEntry]> remote-tree;
+    in property <[BrowserFavorite]> local-favorites;
+    in property <[BrowserFavorite]> remote-favorites;
+    in property <bool> local-is-favorite: false;
+    in property <bool> remote-is-favorite: false;
+    in property <bool> remote-legacy: false;
     in property <[BrowserTask]> tasks;
     in property <string> task-summary;
     in property <int> active-task-count: 0;
@@ -704,6 +899,10 @@ export component FileBrowserWindow inherits Window {
     callback filter(bool, string);
     callback toggle-hidden(bool);
     callback sort(bool, int);
+    callback favorite-toggle(bool);
+    callback favorite-open(bool, string);
+    callback favorite-remove(bool, string);
+    callback retry-remote;
     callback transfer(bool);
     callback cancel-task(int);
     callback cancel-all;
@@ -857,6 +1056,10 @@ export component FileBrowserWindow inherits Window {
                     open-directory(path) => { root.open-directory(false, path); }
                     current-path: root.local-current-path; filter-text <=> root.local-filter;
                     can-up: root.local-up; all-selected: root.local-all; entries: root.local-entries; tree: root.local-tree;
+                    favorites: root.local-favorites; is-favorite: root.local-is-favorite; can-favorite: true;
+                    favorite-toggle => { root.favorite-toggle(false); }
+                    favorite-open(path) => { root.favorite-open(false, path); }
+                    favorite-remove(path) => { root.favorite-remove(false, path); }
                     show-hidden: root.local-hidden; toggle-hidden => { root.toggle-hidden(false); }
                     sort-column: root.local-sort-column; sort-descending: root.local-sort-descending;
                     sort(column) => { root.sort(false, column); }
@@ -882,11 +1085,17 @@ export component FileBrowserWindow inherits Window {
                 remote-pane := BrowserPane {
                     width: (parent.width - 12px) / 2;
                     horizontal-stretch: 1; chinese: root.chinese; enabled: root.connected;
+                    legacy: root.remote-legacy;
                     path <=> root.remote-path; status: root.remote-status; error: root.remote-error; busy: root.remote-busy;
                     open-directory-text: root.open-directory-text;
                     open-directory(path) => { root.open-directory(true, path); }
                     current-path: root.remote-current-path; filter-text <=> root.remote-filter;
                     can-up: root.remote-up; all-selected: root.remote-all; entries: root.remote-entries; tree: root.remote-tree;
+                    favorites: root.remote-favorites; is-favorite: root.remote-is-favorite; can-favorite: !root.remote-legacy;
+                    favorite-toggle => { root.favorite-toggle(true); }
+                    favorite-open(path) => { root.favorite-open(true, path); }
+                    favorite-remove(path) => { root.favorite-remove(true, path); }
+                    retry-remote => { root.retry-remote(); }
                     show-hidden: root.remote-hidden; toggle-hidden => { root.toggle-hidden(true); }
                     sort-column: root.remote-sort-column; sort-descending: root.remote-sort-descending;
                     sort(column) => { root.sort(true, column); }

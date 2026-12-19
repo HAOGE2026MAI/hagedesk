@@ -57,6 +57,18 @@ std::string PathUtf8(const std::filesystem::path& path) {
   const auto u8 = path.u8string();
   return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
 }
+std::filesystem::path NativePath(const std::string& value) {
+#ifdef _WIN32
+  return std::filesystem::path(std::u8string_view(
+      reinterpret_cast<const char8_t*>(value.data()), value.size()));
+#else
+  return std::filesystem::path(value);
+#endif
+}
+std::string FavoriteName(const std::string& path) {
+  const auto name = Name(path);
+  return name.empty() ? path : name;
+}
 std::string DefaultLocalHostName() {
 #ifdef _WIN32
   wchar_t buf[MAX_COMPUTERNAME_LENGTH + 1]{};
@@ -107,6 +119,8 @@ FileBrowserWindow::FileBrowserWindow(FileTransferManager& transfers, std::string
   window_->set_remote_role(S(controller ? Tr("被控端", "Host") : Tr("控制端", "Controller")));
   window_->set_local_entries(panes_[0].rows); window_->set_local_tree(panes_[0].tree);
   window_->set_remote_entries(panes_[1].rows); window_->set_remote_tree(panes_[1].tree);
+  window_->set_local_favorites(panes_[0].favorite_rows);
+  window_->set_remote_favorites(panes_[1].favorite_rows);
   window_->set_tasks(tasks_);
   window_->on_navigate([this](bool remote, slint::SharedString path) { Navigate(remote, std::string(path)); });
   window_->on_refresh([this](bool remote) { Navigate(remote, panes_[remote].path); });
@@ -261,12 +275,33 @@ FileBrowserWindow::FileBrowserWindow(FileTransferManager& transfers, std::string
         dismissed_.insert(id);
     next_sync_ = {};
   });
+  window_->on_favorite_toggle([this](bool remote) { ToggleFavorite(remote); });
+  window_->on_favorite_open([this](bool remote, slint::SharedString path) {
+    OpenFavorite(remote, std::string(path));
+  });
+  window_->on_favorite_remove([this](bool remote, slint::SharedString path) {
+    RemoveFavorite(remote, std::string(path));
+  });
+  window_->on_retry_remote([this] { RetryRemote(); });
   window_->window().on_close_requested([this] {
     show_pending_ = false;
     CancelDrag();
     window_->hide(); return slint::CloseRequestResponse::KeepWindowShown;
   });
-  Navigate(false, ""); Navigate(true, "");
+  remote_browsable_ = transfers_.BrowserSupported(remote_);
+  window_->set_remote_legacy(!remote_browsable_);
+  for (int side = 0; side < 2; ++side) {
+    panes_[side].favorites = transfers_.BrowserFavorites(side == 1, remote_);
+    UpdateFavorites(side == 1);
+  }
+  const auto local_path = transfers_.BrowserLastPath(false, remote_);
+  Navigate(false, local_path, false, !local_path.empty());
+  if (remote_browsable_) {
+    const auto remote_path = transfers_.BrowserLastPath(true, remote_);
+    Navigate(true, remote_path, false, !remote_path.empty());
+  } else {
+    UpdatePane(true);
+  }
 }
 void FileBrowserWindow::SetLocalName(const std::string& name) {
   const auto text = S(name.empty() ? Tr("本机电脑", "This PC") : name);
@@ -355,7 +390,7 @@ void FileBrowserWindow::Show(bool expand_tasks) {
     show_pending_ = true;
     ShowWhenReady();
   }
-  if (!panes_[1].busy && !panes_[1].error.empty()) Navigate(true, panes_[1].path);
+  if (remote_browsable_ && !panes_[1].busy && !panes_[1].error.empty()) Navigate(true, panes_[1].path);
 }
 void FileBrowserWindow::ShowWhenReady() {
   if (!show_pending_ || !NativeWindowReady(window_->window())) return;
@@ -376,7 +411,8 @@ void FileBrowserWindow::OpenDirectory(bool remote, const std::string& path) {
   });
   if (entry != pane.entries.end()) Navigate(remote, path);
 }
-void FileBrowserWindow::Navigate(bool remote, const std::string& path, bool tree) {
+void FileBrowserWindow::Navigate(bool remote, const std::string& path, bool tree, bool restored) {
+  if (remote && !remote_browsable_) return;
   if (window_->get_drag_active()) CancelDrag();
   if (remote && !transfers_.BrowserConnected(remote_)) { Notice(Error("disconnected"), true); return; }
   auto& pane = panes_[remote];
@@ -388,10 +424,17 @@ void FileBrowserWindow::Navigate(bool remote, const std::string& path, bool tree
     } else ++it;
   }
   const auto id = transfers_.browser().List(remote_, path, !remote);
-  requests_[id] = {remote, tree, path};
+  requests_[id] = {remote, tree, path, restored};
   if (!tree) {
     pane.request = id; pane.busy = true; pane.error.clear(); pane.loading.clear();
-    pane.selected.clear(); UpdatePane(remote);
+    pane.selected.clear();
+    // Show a typed or restored directory in the address box immediately.
+    if (!path.empty()) {
+      if (remote) window_->set_remote_path(S(path)); else window_->set_local_path(S(path));
+    } else {
+      if (remote) window_->set_remote_path(S(pane.path)); else window_->set_local_path(S(pane.path));
+    }
+    UpdatePane(remote);
   }
 }
 void FileBrowserWindow::SortEntries(Pane& pane) {
@@ -453,7 +496,117 @@ void FileBrowserWindow::UpdatePane(bool remote) {
     window_->set_local_error(S(pane.error)); window_->set_local_up(up);
     window_->set_local_selected(static_cast<int>(pane.selected.size())); window_->set_local_all(all);
   }
+  UpdateFavoriteState(remote);
   UpdateAvailability();
+}
+
+void FileBrowserWindow::UpdateFavorites(bool remote) {
+  auto& pane = panes_[remote];
+  std::vector<ui::BrowserFavorite> rows;
+  rows.reserve(pane.favorites.size());
+  for (const auto& path : pane.favorites) {
+    ui::BrowserFavorite favorite{};
+    favorite.path = S(path);
+    favorite.name = S(FavoriteName(path));
+    rows.push_back(std::move(favorite));
+  }
+  ui::UpdateModelRows(*pane.favorite_rows, std::move(rows));
+  if (remote) window_->set_remote_favorites(pane.favorite_rows);
+  else window_->set_local_favorites(pane.favorite_rows);
+}
+
+void FileBrowserWindow::UpdateFavoriteState(bool remote) {
+  auto& pane = panes_[remote];
+  const bool favorite = !pane.path.empty() && pane.path != "@roots" &&
+      std::find(pane.favorites.begin(), pane.favorites.end(), pane.path) != pane.favorites.end();
+  if (remote) window_->set_remote_is_favorite(favorite);
+  else window_->set_local_is_favorite(favorite);
+}
+
+void FileBrowserWindow::ToggleFavorite(bool remote) {
+  if (remote && !remote_browsable_) return;
+  auto& pane = panes_[remote];
+  if (!pane.loaded || pane.busy || !pane.error.empty() ||
+      pane.path.empty() || pane.path == "@roots") return;
+  const auto it = std::find(pane.favorites.begin(), pane.favorites.end(), pane.path);
+  if (it != pane.favorites.end()) {
+    pane.favorites.erase(it);
+    Notice(Tr("已取消收藏此路径", "Removed from favorites"), false);
+  } else {
+    if (pane.favorites.size() >= 64) {
+      Notice(Tr("收藏夹已满（最多 64 个）", "Favorites are full (64 max)"), true);
+      return;
+    }
+    pane.favorites.push_back(pane.path);
+    Notice(Tr("已收藏此路径", "Added to favorites"), false);
+  }
+  transfers_.RememberBrowserFavorites(remote, remote_, pane.favorites);
+  UpdateFavorites(remote);
+  UpdateFavoriteState(remote);
+}
+
+void FileBrowserWindow::RemoveFavorite(bool remote, const std::string& path) {
+  auto& pane = panes_[remote];
+  if (std::erase(pane.favorites, path) == 0) return;
+  transfers_.RememberBrowserFavorites(remote, remote_, pane.favorites);
+  UpdateFavorites(remote);
+  UpdateFavoriteState(remote);
+  Notice(Tr("已取消收藏此路径", "Removed from favorites"), false);
+}
+
+void FileBrowserWindow::OpenFavorite(bool remote, const std::string& path) {
+  if (path.empty() || (remote && !remote_browsable_)) return;
+  if (!SessionConnected()) return;
+  if (remote) window_->set_remote_path(S(path));
+  else window_->set_local_path(S(path));
+  Navigate(remote, path);
+}
+
+void FileBrowserWindow::RetryRemote() {
+  if (!SessionConnected()) return;
+  if (!transfers_.BrowserSupported(remote_)) {
+    Notice(Tr("远端仍不支持目录浏览，请升级被控端后重试。",
+              "The remote app still does not support folder browsing. Update it and retry."), true);
+    return;
+  }
+  remote_browsable_ = true;
+  window_->set_remote_legacy(false);
+  const auto path = transfers_.BrowserLastPath(true, remote_);
+  Navigate(true, path, false, !path.empty());
+  UpdateFavorites(true);
+  UpdateAvailability();
+  Notice(Tr("远端已支持目录浏览", "Remote folder browsing is available"), false);
+}
+
+bool FileBrowserWindow::SendLegacy(const std::vector<std::string>& paths) {
+  if (paths.empty() || !SessionConnected()) return false;
+  std::vector<std::string> files;
+  files.reserve(paths.size());
+  for (const auto& path : paths) {
+    std::error_code ec;
+    const auto native = NativePath(path);
+    if (!std::filesystem::is_regular_file(native, ec)) {
+      if (!ec && std::filesystem::is_directory(native, ec)) {
+        Notice(Tr("远端版本较旧，暂不支持发送文件夹，请先升级被控端。",
+                  "The remote app is too old to receive folders. Update the remote app first."), true);
+      } else {
+        Notice(Error("file_unreadable"), true);
+      }
+      return false;
+    }
+    files.push_back(path);
+  }
+  if (!transfers_.SendLegacyFiles(remote_, files)) {
+    Notice(Error("unknown"), true);
+    return false;
+  }
+  const auto destination = Tr("远端默认接收目录", "Remote default folder");
+  for (const auto& path : files)
+    route_by_name_[Name(path)] = {panes_[0].path, destination};
+  next_sync_ = {};
+  window_->set_tasks_expanded(true);
+  Notice(Tr("正在发送到远端默认接收目录", "Sending to the remote default folder"), false);
+  return true;
 }
 
 void FileBrowserWindow::UpdateTree(bool remote) {
@@ -479,10 +632,12 @@ void FileBrowserWindow::UpdateTree(bool remote) {
   ui::UpdateModelRows(*pane.tree, std::move(rows));
 }
 bool FileBrowserWindow::TransferReady() const {
-  return window_->get_connected() && panes_[0].loaded && panes_[1].loaded &&
-      !panes_[0].busy && !panes_[1].busy && panes_[0].error.empty() && panes_[1].error.empty() &&
-      panes_[0].path != "@roots" && panes_[1].path != "@roots" &&
-      std::string(window_->get_local_path()) == panes_[0].path &&
+  if (!window_->get_connected() || !panes_[0].loaded || panes_[0].busy ||
+      !panes_[0].error.empty() || panes_[0].path == "@roots" ||
+      std::string(window_->get_local_path()) != panes_[0].path) return false;
+  if (!remote_browsable_) return true;
+  return panes_[1].loaded && !panes_[1].busy && panes_[1].error.empty() &&
+      panes_[1].path != "@roots" &&
       std::string(window_->get_remote_path()) == panes_[1].path;
 }
 bool FileBrowserWindow::SessionConnected() const {
@@ -493,9 +648,11 @@ bool FileBrowserWindow::SessionConnected() const {
 }
 void FileBrowserWindow::UpdateAvailability() {
   const bool ready = TransferReady();
-  window_->set_transfer_ready(ready);
+  // Dragging targets a remote directory, so it is only available in twin-pane
+  // mode; the legacy path still enables the Send button for local files.
+  window_->set_transfer_ready(ready && remote_browsable_);
   window_->set_can_upload(ready && !panes_[0].selected.empty());
-  window_->set_can_download(ready && !panes_[1].selected.empty());
+  window_->set_can_download(ready && remote_browsable_ && !panes_[1].selected.empty());
   // All selected rows share one immutable list, so selecting a large folder
   // doesn't allocate a copy of the entire selection for every draggable row.
   for (int side = 0; side < 2; ++side)
@@ -564,8 +721,16 @@ bool FileBrowserWindow::QueueTransfer(bool download, const std::vector<std::stri
 }
 void FileBrowserWindow::Transfer(bool download) {
   if (!TransferReady()) return;
+  if (download && !remote_browsable_) return;
   auto& source = panes_[download];
   const std::vector<std::string> paths(source.selected.begin(), source.selected.end());
+  if (!remote_browsable_) {
+    if (!download && SendLegacy(paths)) {
+      panes_[0].selected.clear();
+      UpdatePane(false);
+    }
+    return;
+  }
   QueueTransfer(download, paths, panes_[!download].path);
 }
 void FileBrowserWindow::Notice(const std::string& message, bool error) {
@@ -608,7 +773,10 @@ ui::BrowserTask FileBrowserWindow::TaskRow(const FileInfo& task) const {
                             : (route_it != route_by_name_.end()
                                    ? Join(route_it->second.source_dir, task.file_name)
                                    : panes_[0].path));
-    row.target_path = S(route_it != route_by_name_.end() ? route_it->second.target_dir : panes_[1].path);
+    row.target_path = S(route_it != route_by_name_.end()
+                            ? route_it->second.target_dir
+                            : (remote_browsable_ ? panes_[1].path
+                                                 : Tr("远端默认接收目录", "Remote default folder")));
   } else {
     row.source_path = S(route_it != route_by_name_.end()
                             ? Join(route_it->second.source_dir, task.file_name)
@@ -702,6 +870,14 @@ bool FileBrowserWindow::Tick() {
     window_->hide();
     return false;
   }
+  if (!remote_browsable_ && transfers_.BrowserSupported(remote_)) {
+    remote_browsable_ = true;
+    window_->set_remote_legacy(false);
+    const auto path = transfers_.BrowserLastPath(true, remote_);
+    Navigate(true, path, false, !path.empty());
+    UpdateFavorites(true);
+    UpdateAvailability();
+  }
   ShowWhenReady();
   const auto now = std::chrono::steady_clock::now();
   if (now < next_sync_) return true;
@@ -734,6 +910,14 @@ bool FileBrowserWindow::Tick() {
     requests_.erase(found);
     if (!request.tree) pane.busy = false;
     if (!event.result.value("ok", false)) {
+      if (!request.tree && request.restored) {
+        // The remembered directory disappeared or is no longer accessible;
+        // forget it and fall back to the pane's home directory once.
+        transfers_.RememberBrowserPath(request.remote, remote_, "");
+        if (request.remote) window_->set_remote_path(S("")); else window_->set_local_path(S(""));
+        Navigate(request.remote, "");
+        continue;
+      }
       pane.error = Error(event.result.value("error", "unknown"));
       if (request.tree) pane.expanded.erase(request.path);
     } else {
@@ -779,6 +963,8 @@ bool FileBrowserWindow::Tick() {
           pane.entries = std::move(sortable); pane.error.clear(); pane.loaded = true;
           SortEntries(pane);
           pane.expanded.insert(path);
+          if (pane.path != "@roots")
+            transfers_.RememberBrowserPath(request.remote, remote_, pane.path);
         }
       } catch (...) { pane.error = Error("unknown"); }
     }
@@ -796,7 +982,8 @@ bool FileBrowserWindow::Tick() {
         Navigate(side, panes_[side].path);
   }
   const bool ready = TransferReady();
-  if (window_->get_transfer_ready() != ready) UpdateAvailability();
+  const bool drag_ready = ready && remote_browsable_;
+  if (window_->get_transfer_ready() != drag_ready) UpdateAvailability();
   return true;
 }
 

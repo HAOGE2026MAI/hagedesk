@@ -528,6 +528,7 @@ void FileTransferManager::Poll() {
 void FileTransferManager::DisconnectBrowser(const std::string& remote) {
   browser_.Disconnect(remote);
   browser_opened_.erase(remote);
+  browser_pending_open_.erase(remote);
   browser_capabilities_.erase(remote);
   std::lock_guard lock(received_state_.file_transfer_list_mutex_);
   for (auto& [_, task] : batches_) {
@@ -560,6 +561,9 @@ void FileTransferManager::SetBrowserSupport(PeerEventHandler* handler,
   }
   browser_peers_[remote] = events;
   browser_capabilities_[remote] = {supported, platform};
+  if (supported && browser_pending_open_.erase(remote)) browser_opened_.insert(remote);
+  LOG_INFO("File browser support for {}: supported={} platform={}",
+           remote, supported, static_cast<int>(platform));
 }
 
 bool FileTransferManager::BrowserSupported(const std::string& remote) {
@@ -580,9 +584,14 @@ bool FileTransferManager::OpenBrowser(const std::string& remote) {
     DisconnectBrowser(remote);
   }
   browser_peers_[remote] = events;
-  // Opening the legacy file picker authorizes a send, not disk browsing.
+  // Remember the explicit open even if the host capability frame has not
+  // arrived yet; the peer authorizes disk browsing once support is reported.
+  browser_pending_open_.insert(remote);
   if (const auto it = browser_capabilities_.find(remote);
-      it != browser_capabilities_.end() && it->second.supported) browser_opened_.insert(remote);
+      it != browser_capabilities_.end() && it->second.supported) {
+    browser_opened_.insert(remote);
+    browser_pending_open_.erase(remote);
+  }
   return true;
 }
 
@@ -879,6 +888,42 @@ FileTransferManager::BrowserTransfers(const std::string& remote) {
     for (const auto& [_, props] : owner_.remote_sessions_) if (props) collect(props->file_transfer_);
   } else if (auto props = owner_.FindRemoteSession(remote)) collect(props->file_transfer_);
   return result;
+}
+
+std::string FileTransferManager::BrowserLastPath(bool remote,
+                                                 const std::string& remote_id) const {
+  return owner_.config_center_
+      ? owner_.config_center_->GetFileBrowserLastPath(remote, remote_id) : std::string{};
+}
+
+void FileTransferManager::RememberBrowserPath(bool remote, const std::string& remote_id,
+                                              const std::string& path) {
+  if (owner_.config_center_)
+    owner_.config_center_->SetFileBrowserLastPath(remote, remote_id, path);
+}
+
+std::vector<std::string> FileTransferManager::BrowserFavorites(
+    bool remote, const std::string& remote_id) const {
+  return owner_.config_center_
+      ? owner_.config_center_->GetFileBrowserFavorites(remote, remote_id)
+      : std::vector<std::string>{};
+}
+
+void FileTransferManager::RememberBrowserFavorites(
+    bool remote, const std::string& remote_id, const std::vector<std::string>& paths) {
+  if (owner_.config_center_)
+    owner_.config_center_->SetFileBrowserFavorites(remote, remote_id, paths);
+}
+
+bool FileTransferManager::SendLegacyFiles(const std::string& remote,
+                                          const std::vector<std::string>& paths) {
+  if (stopping_ || paths.empty()) return false;
+  const auto props = owner_.FindRemoteSession(remote);
+  bool queued = false;
+  for (const auto& path : paths) {
+    if (ProcessSelectedFile(path, props, owner_.file_label_, remote)) queued = true;
+  }
+  return queued;
 }
 
 }  // namespace crossdesk
